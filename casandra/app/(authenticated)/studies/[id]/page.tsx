@@ -7,10 +7,14 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Loading03Icon,
   Delete02Icon,
+  MoreHorizontalIcon,
+  Edit02Icon,
+  Link01Icon,
+  Copy01Icon,
+  ArrowTurnBackwardIcon,
 } from "@hugeicons/core-free-icons";
 import { PageHeader, MainPanel } from "@/components/dashboard";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -18,6 +22,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,8 +39,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { api, type Study } from "@/lib/api";
-import { ShareStudyModal } from "@/components/studies";
-import { TaskFlowTab } from "./tabs/task-flow-tab";
+import { TaskFlowV2Tab } from "./tabs/task-flow-v2-tab";
 import { ResponsesTab } from "./tabs/responses-tab";
 import { AnalysisTab } from "./tabs/analysis-tab";
 import { OverviewTab } from "./tabs/overview-tab";
@@ -42,11 +51,17 @@ export default function StudyDetailPage() {
 
   const [study, setStudy] = useState<Study | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("task-flow");
+  const [activeTab, setActiveTab] = useState(() => {
+    // Load last selected tab from localStorage (client-side only)
+    if (typeof window !== "undefined") {
+      return localStorage.getItem(`study-tab-${studyId}`) || "task-flow";
+    }
+    return "task-flow";
+  });
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const [showShareModal, setShowShareModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [autoStartStudy, setAutoStartStudy] = useState(false);
 
   // Title editing state
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -54,6 +69,13 @@ export default function StudyDetailPage() {
 
   const tabsRef = useRef<HTMLDivElement>(null);
   const hasAnimated = useRef(false);
+
+  // Save selected tab to localStorage
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem(`study-tab-${studyId}`, activeTab);
+    }
+  }, [activeTab, studyId]);
 
   const fetchStudy = useCallback(async () => {
     try {
@@ -123,6 +145,53 @@ export default function StudyDetailPage() {
     window.open(`/preview/study/${studyId}`, "_blank");
   };
 
+  const handleCopyLink = async () => {
+    const studyLink = `${window.location.origin}/preview/study/${studyId}`;
+    try {
+      await navigator.clipboard.writeText(studyLink);
+    } catch {
+      // Handle error
+    }
+  };
+
+  const handleRename = () => {
+    if (study) {
+      setEditingTitle(study.name);
+      setIsEditingTitle(true);
+    }
+  };
+
+  const handleDuplicate = async () => {
+    if (!study) return;
+    try {
+      const response = await api.createStudy({
+        product_id: study.product_id,
+        name: `${study.name} (Copy)`,
+        study_type: study.study_type,
+        goal: study.goal || undefined,
+        instructions: study.instructions || undefined,
+      });
+      if (response.success && response.data) {
+        router.push(`/studies/${response.data.id}`);
+      }
+    } catch {
+      // Handle error
+    }
+  };
+
+  const handleStartStudyClick = () => {
+    // Navigate to the start-study tab and trigger auto-start
+    setActiveTab("start-study");
+    setAutoStartStudy(true);
+  };
+
+  const handleStartComplete = (success: boolean) => {
+    setAutoStartStudy(false);
+    if (success) {
+      fetchStudy(); // Refresh study data
+    }
+  };
+
   // Title editing handlers
   const handleTitleDoubleClick = () => {
     if (study) {
@@ -159,28 +228,15 @@ export default function StudyDetailPage() {
     setEditingTitle("");
   };
 
-  const getStatusBadge = (status: string) => {
-    const statusConfig: Record<string, { variant: "default" | "secondary" | "outline" | "destructive"; label: string }> = {
-      draft: { variant: "secondary", label: "Draft" },
-      active: { variant: "default", label: "Live" },
-      paused: { variant: "outline", label: "Paused" },
-      completed: { variant: "secondary", label: "Completed" },
-      archived: { variant: "outline", label: "Archived" },
+  const getStatusText = (status: string) => {
+    const statusLabels: Record<string, string> = {
+      draft: "Draft",
+      active: "Live",
+      paused: "Paused",
+      completed: "Completed",
+      archived: "Archived",
     };
-    const config = statusConfig[status] || { variant: "outline", label: status };
-    return (
-      <Badge variant={config.variant} className="text-xs">
-        {config.label}
-      </Badge>
-    );
-  };
-
-  // Get product name for breadcrumb
-  const getProductBreadcrumb = () => {
-    if (study?.product) {
-      return { label: study.product.name, href: `/products/${study.product_id}` };
-    }
-    return { label: "Products", href: "/home" };
+    return statusLabels[status] || status;
   };
 
   if (isLoading) {
@@ -227,7 +283,7 @@ export default function StudyDetailPage() {
     <>
       <PageHeader
         breadcrumbs={[
-          getProductBreadcrumb(),
+          { label: "Home", href: "/home" },
           { label: study.name },
         ]}
         onTitleDoubleClick={handleTitleDoubleClick}
@@ -238,22 +294,46 @@ export default function StudyDetailPage() {
         onEditingCancel={handleTitleEditCancel}
       >
         <div className="flex items-center gap-2">
-          {/* Status badge in header */}
-          {getStatusBadge(study.status)}
-          
-          <Tooltip>
-            <TooltipTrigger asChild>
+          {/* Status text in header */}
+          <span className="text-xs text-muted-foreground">{getStatusText(study.status)}</span>
+
+          {/* More dropdown */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
               <Button
-                variant="ghost"
+                variant="outline"
                 size="icon"
-                className="size-8 cursor-pointer"
-                onClick={() => setShowDeleteDialog(true)}
+                className="size-7.5 cursor-pointer rounded-sm data-[state=open]:bg-foreground/10"
               >
-                <HugeiconsIcon icon={Delete02Icon} size={16} strokeWidth={2} className="text-destructive" />
+                <HugeiconsIcon icon={MoreHorizontalIcon} size={18} strokeWidth={2} />
               </Button>
-            </TooltipTrigger>
-            <TooltipContent>Delete study</TooltipContent>
-          </Tooltip>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="min-w-44 bg-background dark:bg-muted border-[0.5px] border-border rounded-lg shadow-lg"
+            >
+              <DropdownMenuItem onClick={handleRename} className="cursor-pointer hover:bg-foreground/10!">
+                <HugeiconsIcon icon={Edit02Icon} size={16} strokeWidth={2} />
+                <span>Rename</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={handleCopyLink} className="cursor-pointer hover:bg-foreground/10!">
+                <HugeiconsIcon icon={Link01Icon} size={16} strokeWidth={2} />
+                <span>Copy link</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem className="cursor-pointer hover:bg-foreground/10!">
+                <HugeiconsIcon icon={ArrowTurnBackwardIcon} size={16} strokeWidth={2} />
+                <span>Move study</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={handleDuplicate} className="cursor-pointer hover:bg-foreground/10!">
+                <HugeiconsIcon icon={Copy01Icon} size={16} strokeWidth={2} />
+                <span>Duplicate</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setShowDeleteDialog(true)} className="cursor-pointer hover:bg-foreground/10!">
+                <HugeiconsIcon icon={Delete02Icon} size={16} strokeWidth={2} />
+                <span>Delete</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
 
           <Tooltip>
             <TooltipTrigger asChild>
@@ -287,15 +367,17 @@ export default function StudyDetailPage() {
             </Tooltip>
           )}
 
-          {/* Share is the primary action - opens modal for audience/rewards config and start */}
+          {/* Start study - validates and starts the study */}
           <Button
             size="lg"
             className="cursor-pointer bg-blue-600 text-white hover:bg-blue-700 rounded-sm"
-            onClick={() => setShowShareModal(true)}
-            disabled={study.status === "completed" || study.status === "archived"}
+            onClick={handleStartStudyClick}
+            disabled={study.status === "active" || study.status === "completed" || study.status === "archived"}
           >
-            Publish
+            {study.status === "active" ? "Study Running" : "Start study"}
           </Button>
+
+          
         </div>
       </PageHeader>
 
@@ -305,38 +387,43 @@ export default function StudyDetailPage() {
           <div ref={tabsRef} className="border-b border-border bg-background px-4 py-1.5">
             <TabsList variant="line" className="h-auto p-0 gap-6">
               <TabsTrigger
-                value="overview"
-                className="px-1 py-4.5 text-sm cursor-pointer after:bg-blue-500!"
-              >
-                Overview
-              </TabsTrigger>
-              <TabsTrigger
                 value="task-flow"
-                className="px-1 py-4.5 text-sm cursor-pointer after:bg-blue-500!"
+                className="px-1 py-4.5 text-[13px] cursor-pointer after:bg-blue-500!"
               >
                 Task Flow
               </TabsTrigger>
               <TabsTrigger
                 value="responses"
-                className="px-1 py-4.5 text-sm cursor-pointer after:bg-blue-500!"
+                className="px-1 py-4.5 text-[13px] cursor-pointer after:bg-blue-500!"
               >
                 Responses
               </TabsTrigger>
               <TabsTrigger
                 value="analysis"
-                className="px-1 py-4.5 text-sm cursor-pointer after:bg-blue-500!"
+                className="px-1 py-4.5 text-[13px] cursor-pointer after:bg-blue-500!"
               >
                 Analysis
+              </TabsTrigger>
+              <TabsTrigger
+                value="start-study"
+                className="px-1 py-4.5 text-[13px] cursor-pointer after:bg-blue-500!"
+              >
+                Configuration
               </TabsTrigger>
             </TabsList>
           </div>
 
           {/* Tab content - full height canvas */}
-          <TabsContent value="overview" className="flex-1 m-0 overflow-auto">
-            <OverviewTab study={study} onUpdate={fetchStudy} />
+          <TabsContent value="start-study" className="flex-1 m-0 overflow-auto">
+            <OverviewTab 
+              study={study} 
+              onUpdate={fetchStudy} 
+              autoStart={autoStartStudy}
+              onStartComplete={handleStartComplete}
+            />
           </TabsContent>
-          <TabsContent value="task-flow" className="flex-1 m-0">
-            <TaskFlowTab study={study} onUpdate={fetchStudy} />
+          <TabsContent value="task-flow" className="flex-1 m-0 overflow-hidden relative">
+            <TaskFlowV2Tab study={study} onUpdate={fetchStudy} />
           </TabsContent>
           <TabsContent value="responses" className="flex-1 m-0 overflow-hidden min-w-0">
             <ResponsesTab study={study} />
@@ -373,13 +460,6 @@ export default function StudyDetailPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Share Modal */}
-      <ShareStudyModal
-        study={study}
-        open={showShareModal}
-        onOpenChange={setShowShareModal}
-        onUpdate={fetchStudy}
-      />
     </>
   );
 }

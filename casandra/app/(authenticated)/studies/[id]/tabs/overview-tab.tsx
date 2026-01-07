@@ -1,57 +1,139 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import gsap from "gsap";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  Edit02Icon,
-  Calendar01Icon,
-  Target01Icon,
+  Copy01Icon,
+  Tick02Icon,
+  Cancel01Icon,
+  Add01Icon,
   UserGroupIcon,
-  Clock01Icon,
-  GiftIcon,
-  Loading03Icon,
+  UserIcon,
 } from "@hugeicons/core-free-icons";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Progress } from "@/components/ui/progress";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import { api, type Study } from "@/lib/api";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { api, type Study, type TesterGroup, type Vendor, type Participant, type TargetAudienceMember } from "@/lib/api";
+import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
+
+type RewardType = "cash" | "coupon" | "none";
+type EndCondition = "end_date" | "min_responses" | "either" | "both";
 
 interface OverviewTabProps {
   study: Study;
   onUpdate: () => void;
+  autoStart?: boolean;
+  onStartComplete?: (success: boolean) => void;
 }
 
-export function OverviewTab({ study, onUpdate }: OverviewTabProps) {
-  const [showEditDialog, setShowEditDialog] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
-  const [editData, setEditData] = useState({
-    name: study.name,
-    goal: study.goal || "",
-    instructions: study.instructions || "",
-  });
+interface ShareFormData {
+  target_responses: number | null;
+  end_date: Date | undefined;
+  end_condition: EndCondition;
+  reward_type: RewardType;
+  reward_amount: number | null;
+  reward_vendor_id: string;
+  selected_targets: TargetAudienceMember[];
+  ask_for_availability: boolean;
+}
+
+export function OverviewTab({ study, onUpdate, autoStart, onStartComplete }: OverviewTabProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const hasAnimated = useRef(false);
+  const searchRef = useRef<HTMLDivElement>(null);
+  const autoSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const isInitialMount = useRef(true);
 
-  // Check if study has audience/rewards config (study has been shared/started)
-  const hasAudienceConfig = study.status !== "draft" || 
-    study.target_responses !== null || 
-    study.end_date !== null || 
-    study.tester_group_id !== null;
-  
-  const hasRewardsConfig = study.status !== "draft" || 
-    (study.reward_type !== "none" && study.reward_type !== null);
+  // Share/Start study form state
+  const [groups, setGroups] = useState<TesterGroup[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [participants, setParticipants] = useState<Participant[]>([]);
+  const [isLoadingData, setIsLoadingData] = useState(true);
+  const [isStarting, setIsStarting] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showSearchResults, setShowSearchResults] = useState(false);
+  const [showErrors, setShowErrors] = useState(false);
+
+  const [formData, setFormData] = useState<ShareFormData>({
+    target_responses: study.target_responses,
+    end_date: study.end_date ? new Date(study.end_date) : undefined,
+    end_condition: "either",
+    reward_type: study.reward_type || "none",
+    reward_amount: study.reward_amount,
+    reward_vendor_id: study.reward_vendor_id || "",
+    selected_targets: study.target_audience || [],
+    ask_for_availability: study.ask_for_availability ?? true,
+  });
+
+  const studyLink = typeof window !== "undefined" 
+    ? `${window.location.origin}/preview/study/${study.id}` 
+    : "";
+
+  const fetchData = useCallback(async () => {
+    setIsLoadingData(true);
+    try {
+      const [groupsRes, vendorsRes, participantsRes] = await Promise.all([
+        api.getTesterGroups(),
+        api.getActiveVendors(),
+        api.getParticipants({ limit: 100, status: "active" }),
+      ]);
+
+      if (groupsRes.success && groupsRes.data) {
+        setGroups(groupsRes.data);
+      }
+      if (vendorsRes.success && vendorsRes.data) {
+        setVendors(vendorsRes.data);
+      }
+      if (participantsRes.success && participantsRes.data) {
+        setParticipants(participantsRes.data.items);
+      }
+    } catch {
+      // Handle error
+    } finally {
+      setIsLoadingData(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  useEffect(() => {
+    setFormData({
+      target_responses: study.target_responses,
+      end_date: study.end_date ? new Date(study.end_date) : undefined,
+      end_condition: "either",
+      reward_type: study.reward_type || "none",
+      reward_amount: study.reward_amount,
+      reward_vendor_id: study.reward_vendor_id || "",
+      selected_targets: study.target_audience || [],
+      ask_for_availability: study.ask_for_availability ?? true,
+    });
+    // Reset initial mount flag when study changes to prevent auto-save on tab switch
+    isInitialMount.current = true;
+  }, [study]);
+
+  // Close search results when clicking outside
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
+        setShowSearchResults(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   useEffect(() => {
     if (!hasAnimated.current && contentRef.current) {
@@ -71,296 +153,480 @@ export function OverviewTab({ study, onUpdate }: OverviewTabProps) {
     }
   }, []);
 
-  const handleSave = async () => {
-    setIsEditing(true);
+  const updateFormData = <K extends keyof ShareFormData>(field: K, value: ShareFormData[K]) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleCopyLink = async () => {
     try {
-      await api.updateStudy(study.id, {
-        name: editData.name,
-        goal: editData.goal || null,
-        instructions: editData.instructions || null,
-      });
-      setShowEditDialog(false);
-      onUpdate();
+      await navigator.clipboard.writeText(studyLink);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2000);
     } catch {
       // Handle error
-    } finally {
-      setIsEditing(false);
     }
   };
 
-  const getCompletionRate = () => {
-    if (!study.target_responses || study.target_responses === 0) return null;
-    return Math.min(100, Math.round((study.total_responses / study.target_responses) * 100));
+  // Validation check
+  const hasValidationErrors = useCallback(() => {
+    // Target audience is required
+    if (formData.selected_targets.length === 0) return true;
+    // If reward type is not none, amount is required
+    if (formData.reward_type !== "none" && (!formData.reward_amount || formData.reward_amount <= 0)) return true;
+    // If coupon, vendor is required
+    if (formData.reward_type === "coupon" && !formData.reward_vendor_id) return true;
+    return false;
+  }, [formData.selected_targets.length, formData.reward_type, formData.reward_amount, formData.reward_vendor_id]);
+
+  // Auto-save settings with debounce
+  const autoSaveSettings = useCallback(async () => {
+    try {
+      await api.updateStudy(study.id, {
+        target_responses: formData.target_responses || undefined,
+        end_date: formData.end_date ? formData.end_date.toISOString().split("T")[0] : undefined,
+        reward_type: formData.reward_type,
+        reward_amount: formData.reward_amount || undefined,
+        reward_vendor_id: formData.reward_vendor_id || undefined,
+        ask_for_availability: formData.ask_for_availability,
+        target_audience: formData.selected_targets,
+      });
+    } catch {
+      // Handle error silently for auto-save
+    }
+  }, [study.id, formData.target_responses, formData.end_date, formData.reward_type, formData.reward_amount, formData.reward_vendor_id, formData.ask_for_availability, formData.selected_targets]);
+
+  // Debounced auto-save effect - skip initial mount
+  useEffect(() => {
+    if (isLoadingData) return;
+    
+    // Skip auto-save on initial mount after data loads
+    if (isInitialMount.current) {
+      isInitialMount.current = false;
+      return;
+    }
+    
+    if (autoSaveTimeoutRef.current) {
+      clearTimeout(autoSaveTimeoutRef.current);
+    }
+    
+    autoSaveTimeoutRef.current = setTimeout(() => {
+      autoSaveSettings();
+      onUpdate(); // Refresh parent data after save
+    }, 1000);
+
+    return () => {
+      if (autoSaveTimeoutRef.current) {
+        clearTimeout(autoSaveTimeoutRef.current);
+      }
+    };
+  }, [autoSaveSettings, isLoadingData, onUpdate]);
+
+  const handleStartStudy = useCallback(async () => {
+    // Validate before starting
+    if (hasValidationErrors()) {
+      setShowErrors(true);
+      onStartComplete?.(false);
+      return;
+    }
+
+    setIsStarting(true);
+    try {
+      await api.updateStudy(study.id, {
+        target_responses: formData.target_responses || undefined,
+        end_date: formData.end_date ? formData.end_date.toISOString().split("T")[0] : undefined,
+        reward_type: formData.reward_type,
+        reward_amount: formData.reward_amount || undefined,
+        reward_vendor_id: formData.reward_vendor_id || undefined,
+        ask_for_availability: formData.ask_for_availability,
+        target_audience: formData.selected_targets,
+        status: "active",
+      });
+
+      // Get target participants from selected targets
+      const targetEmails: string[] = [];
+      
+      for (const target of formData.selected_targets) {
+        if (target.type === "participant") {
+          const participant = participants.find(p => p.id === target.id);
+          if (participant?.email) {
+            targetEmails.push(participant.email);
+          }
+        } else if (target.type === "group") {
+          const groupParticipants = participants.filter(p => p.group_id === target.id);
+          groupParticipants.forEach(p => {
+            if (p.email && !targetEmails.includes(p.email)) {
+              targetEmails.push(p.email);
+            }
+          });
+        }
+      }
+
+      // Send invitation emails
+      for (const email of targetEmails) {
+        await api.sendEmail(email, {
+          subject: `You're invited to participate in: ${study.name}`,
+          message: `You've been invited to participate in a study. Click here to start: ${studyLink}`,
+        });
+      }
+
+      onUpdate();
+      onStartComplete?.(true);
+    } catch {
+      onStartComplete?.(false);
+    } finally {
+      setIsStarting(false);
+    }
+  }, [study.id, study.name, formData, participants, studyLink, hasValidationErrors, onUpdate, onStartComplete]);
+
+  // Handle autoStart prop
+  useEffect(() => {
+    if (autoStart && !isLoadingData && !isStarting) {
+      handleStartStudy();
+    }
+  }, [autoStart, isLoadingData, isStarting, handleStartStudy]);
+
+  const addTarget = (target: TargetAudienceMember) => {
+    if (!formData.selected_targets.find(t => t.id === target.id && t.type === target.type)) {
+      updateFormData("selected_targets", [...formData.selected_targets, target]);
+    }
+    setSearchQuery("");
+    setShowSearchResults(false);
   };
 
-  const formatDate = (dateStr: string | null) => {
-    if (!dateStr) return "Not set";
-    return new Date(dateStr).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    });
+  const removeTarget = (targetId: string, targetType: "group" | "participant") => {
+    updateFormData(
+      "selected_targets",
+      formData.selected_targets.filter(t => !(t.id === targetId && t.type === targetType))
+    );
   };
 
-  const completionRate = getCompletionRate();
+  // Filter search results - show all when empty, filter when typing
+  const searchResults = [
+    ...groups
+      .filter(g => 
+        (!searchQuery.trim() || g.name.toLowerCase().includes(searchQuery.toLowerCase())) &&
+        !formData.selected_targets.find(t => t.id === g.id && t.type === "group")
+      )
+      .map(g => ({
+        id: g.id,
+        type: "group" as const,
+        name: g.name,
+        color: g.color || "#3B82F6",
+        count: g.tester_count,
+      })),
+    ...participants
+      .filter(p => 
+        (!searchQuery.trim() || 
+         p.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+         p.full_name?.toLowerCase().includes(searchQuery.toLowerCase())) &&
+        !formData.selected_targets.find(t => t.id === p.id && t.type === "participant")
+      )
+      .map(p => ({
+        id: p.id,
+        type: "participant" as const,
+        name: p.full_name || p.email,
+        email: p.full_name ? p.email : undefined,
+      })),
+  ];
+
+  // Calculate total participants from selected targets
+  const totalParticipants = formData.selected_targets.reduce((sum, target) => {
+    if (target.type === "group") {
+      return sum + (target.count || 0);
+    }
+    return sum + 1; // Individual participant
+  }, 0);
+
+  // Calculate estimated cost
+  const estimatedCost = formData.reward_type !== "none" && formData.reward_amount
+    ? totalParticipants * formData.reward_amount
+    : 0;
+
+  const inputClassName = "h-8 text-xs border-[0.5px] border-border bg-muted/40 dark:bg-white/5 w-[160px] text-foreground [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none";
+  const selectTriggerClassName = "h-8 text-xs border-[0.5px] border-border bg-muted/40 dark:bg-white/5 w-[160px]";
+  const labelClassName = "text-muted-foreground";
 
   return (
-    <div ref={contentRef} className="p-6 space-y-6 max-w-4xl mx-auto">
-      {/* Study Details */}
-      <Card className="animate-item">
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="text-sm">Study Details</CardTitle>
-            <CardDescription>Basic information about this study</CardDescription>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowEditDialog(true)}
-            className="cursor-pointer"
-          >
-            <HugeiconsIcon icon={Edit02Icon} size={16} strokeWidth={2} />
-            Edit
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <p className="text-xs text-muted-foreground mb-1">Name</p>
-              <p className="text-sm font-medium">{study.name}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground mb-1">Product</p>
-              <p className="text-sm font-medium flex items-center gap-2">
-                {study.product?.name || "Unknown"}
-                <Badge variant="outline" className="text-xs">
-                  {study.product?.id?.slice(0, 8)}...
-                </Badge>
-              </p>
-            </div>
-          </div>
-          {study.goal && (
-            <div>
-              <p className="text-xs text-muted-foreground mb-1">Goal</p>
-              <p className="text-sm">{study.goal}</p>
-            </div>
-          )}
-          {study.instructions && (
-            <div>
-              <p className="text-xs text-muted-foreground mb-1">Instructions for Testers</p>
-              <p className="text-sm whitespace-pre-wrap">{study.instructions}</p>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Progress - Only show when study has started or has responses */}
-      {(study.status !== "draft" || study.total_responses > 0) && (
-        <Card className="animate-item">
-          <CardHeader>
-            <CardTitle className="text-sm">Progress</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-1.5 text-muted-foreground">
-                  <HugeiconsIcon icon={UserGroupIcon} size={14} strokeWidth={2} />
-                  <span className="text-xs">Responses</span>
+    <div ref={contentRef} className="p-6 max-w-3xl mx-auto text-[13px]">
+      {/* Study Information */}
+      <div className="space-y-10">
+          {/* Configuration Section - Forms for configuring and starting the study */}
+          <section className="animate-item">
+            <div className="flex items-center justify-between mb-2 pb-3">
+              <h2 className="text-base font-semibold">Configuration</h2>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs text-blue-500 hover:text-blue-400 hover:bg-blue-500/10 cursor-pointer gap-1.5"
+                onClick={handleCopyLink}
+              >
+                <HugeiconsIcon 
+                  icon={linkCopied ? Tick02Icon : Copy01Icon} 
+                  size={14} 
+                  strokeWidth={2} 
+                />
+                {linkCopied ? "Copied!" : "Copy link"}
+              </Button>
                 </div>
-                <p className="text-2xl font-semibold">{study.total_responses || 0}</p>
-              </div>
-              {study.target_responses && (
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 text-muted-foreground">
-                    <HugeiconsIcon icon={Target01Icon} size={14} strokeWidth={2} />
-                    <span className="text-xs">Target</span>
+
+              <div className="space-y-6">
+                {/* Configuration Settings */}
+                <div className="space-y-3">
+                  {/* Minimum Responses */}
+                  <div className="flex items-center justify-between">
+                    <span className={labelClassName}>Minimum responses needed</span>
+                    <Input
+                      type="number"
+                      min="1"
+                      value={formData.target_responses || ""}
+                      onChange={(e) =>
+                        updateFormData(
+                          "target_responses",
+                          e.target.value ? parseInt(e.target.value) : null
+                        )
+                      }
+                      placeholder="e.g., 50"
+                      className={inputClassName}
+                    />
                   </div>
-                  <p className="text-2xl font-semibold">{study.target_responses}</p>
-                </div>
-              )}
-              <div className="space-y-1">
-                <div className="flex items-center gap-1.5 text-muted-foreground">
-                  <HugeiconsIcon icon={Clock01Icon} size={14} strokeWidth={2} />
-                  <span className="text-xs">Avg. Duration</span>
-                </div>
-                <p className="text-2xl font-semibold">
-                  {study.average_completion_time
-                    ? `${Math.round(study.average_completion_time / 60)}m`
-                    : "--"}
-                </p>
-              </div>
-              {study.end_date && (
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 text-muted-foreground">
-                    <HugeiconsIcon icon={Calendar01Icon} size={14} strokeWidth={2} />
-                    <span className="text-xs">End Date</span>
+
+                  {/* End Date */}
+                  <div className="flex items-center justify-between">
+                    <span className={labelClassName}>Study end date</span>
+                    <DatePicker
+                      value={formData.end_date}
+                      onChange={(date) => updateFormData("end_date", date)}
+                      placeholder="Select date"
+                      minDate={new Date()}
+                      className="w-[160px]"
+                    />
                   </div>
-                  <p className="text-lg font-medium">
-                    {new Date(study.end_date).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                    })}
-                  </p>
-                </div>
-              )}
-            </div>
 
-            {completionRate !== null && (
-              <div className="space-y-2">
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Completion</span>
-                  <span className="font-medium">{completionRate}%</span>
-                </div>
-                <Progress value={completionRate} className="h-2" />
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
+                  {/* End Condition */}
+                  <div className="flex items-center justify-between">
+                    <span className={labelClassName}>End study when it reaches</span>
+                    <Select
+                      value={formData.end_condition}
+                      onValueChange={(value) => updateFormData("end_condition", value as EndCondition)}
+                    >
+                      <SelectTrigger className={selectTriggerClassName}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="end_date">End Date</SelectItem>
+                        <SelectItem value="min_responses">Min Responses</SelectItem>
+                        <SelectItem value="either">One of the above</SelectItem>
+                        <SelectItem value="both">Both</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-      {/* Audience Settings - Only show when configured */}
-      {hasAudienceConfig && (
-        <Card className="animate-item">
-          <CardHeader>
-            <CardTitle className="text-sm flex items-center gap-2">
-              <HugeiconsIcon icon={UserGroupIcon} size={16} strokeWidth={2} />
-              Audience
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-              {study.target_responses && (
-                <div>
-                  <p className="text-xs text-muted-foreground mb-1">Target Responses</p>
-                  <p className="text-sm font-medium">{study.target_responses}</p>
-                </div>
-              )}
-              {study.end_date && (
-                <div>
-                  <p className="text-xs text-muted-foreground mb-1">End Date</p>
-                  <p className="text-sm font-medium">{formatDate(study.end_date)}</p>
-                </div>
-              )}
-              <div>
-                <p className="text-xs text-muted-foreground mb-1">Target Group</p>
-                <p className="text-sm font-medium">
-                  {study.tester_group_id ? "Specific Group" : "All Participants"}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                  
 
-      {/* Rewards - Only show when configured */}
-      {hasRewardsConfig && (
-        <Card className="animate-item">
-          <CardHeader>
-            <CardTitle className="text-sm flex items-center gap-2">
-              <HugeiconsIcon icon={GiftIcon} size={16} strokeWidth={2} />
-              Rewards
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <p className="text-xs text-muted-foreground mb-1">Type</p>
-                <p className="text-sm font-medium capitalize">{study.reward_type || "None"}</p>
-              </div>
-              {study.reward_type !== "none" && study.reward_amount && (
-                <div>
-                  <p className="text-xs text-muted-foreground mb-1">Amount</p>
-                  <p className="text-sm font-medium">${study.reward_amount.toFixed(2)}</p>
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                  {/* Participant Reward - Combined textbox + dropdown */}
+                  <div className="flex items-center justify-between">
+                    <span className={labelClassName}>Participant reward</span>
+                    <div className="flex items-stretch">
+                      {/* Amount Input - only visible when reward type is not "none" */}
+                      {formData.reward_type !== "none" && (
+                        <div className="relative flex">
+                          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground z-10">
+                            $
+                          </span>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={formData.reward_amount || ""}
+                            onChange={(e) =>
+                              updateFormData(
+                                "reward_amount",
+                                e.target.value ? parseFloat(e.target.value) : null
+                              )
+                            }
+                            className={cn(inputClassName, "w-[60px] pl-6 rounded-r-none border-r-0")}
+                            placeholder="0.00"
+                          />
+                        </div>
+                      )}
+                      {/* Reward Type Dropdown */}
+                      <Select
+                        value={formData.reward_type}
+                        onValueChange={(value) => updateFormData("reward_type", value as RewardType)}
+                      >
+                        <SelectTrigger 
+                          className={cn(
+                            "text-xs border-[0.5px] border-border bg-muted/40 dark:bg-white/5 w-[100px] h-8!",
+                            formData.reward_type !== "none" && "rounded-l-none"
+                          )}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">None</SelectItem>
+                          <SelectItem value="cash">Cash</SelectItem>
+                          <SelectItem value="coupon">Coupon</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
 
-      {/* Timeline */}
-      <Card className="animate-item">
-        <CardHeader>
-          <CardTitle className="text-sm">Timeline</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <p className="text-xs text-muted-foreground mb-1">Created</p>
-              <p className="text-sm">{formatDate(study.created_at)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground mb-1">Last Updated</p>
-              <p className="text-sm">{formatDate(study.updated_at)}</p>
-            </div>
-            {study.end_date && (
-              <div>
-                <p className="text-xs text-muted-foreground mb-1">End Date</p>
-                <p className="text-sm">{formatDate(study.end_date)}</p>
+                  {/* Vendor - only show when coupon is selected */}
+                  {formData.reward_type === "coupon" && (
+                    <div className="flex items-center justify-between">
+                      <span className={labelClassName}>Vendor</span>
+                      <Select
+                        value={formData.reward_vendor_id}
+                        onValueChange={(value) => updateFormData("reward_vendor_id", value)}
+                      >
+                        <SelectTrigger className={selectTriggerClassName}>
+                          <SelectValue placeholder="Select vendor" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {vendors.map((vendor) => (
+                            <SelectItem key={vendor.id} value={vendor.id}>
+                              {vendor.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                  {/* Total Estimated Cost */}
+                  <div className="flex items-center justify-between">
+                    <span className={labelClassName}>Total estimated cost</span>
+                    <span className="text-lg text-muted-foreground">
+                      {formData.reward_type === "none" 
+                        ? "—" 
+                        : `$${estimatedCost.toFixed(2)} `
+                      }
+                    </span>
+                  </div>
+
+                  {/* Ask for Availability */}
+                  <div className="flex items-center justify-between">
+                    <span className={labelClassName}>Ask for interview availability</span>
+                    <Checkbox
+                      checked={formData.ask_for_availability}
+                      onCheckedChange={(checked) => updateFormData("ask_for_availability", !!checked)}
+                      className="cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <Separator />
+                {/* Target Audience */}
+                <div className="space-y-3">
+                <div className="flex items-center justify-between mb-2 pb-3">
+              <h2 className="text-base font-semibold">Participants</h2>
               </div>
-            )}
-            <div>
-              <p className="text-xs text-muted-foreground mb-1">Status</p>
-              <Badge variant="outline" className="capitalize">
-                {study.status}
-              </Badge>
-            </div>
+                  {/* Target Audience Row */}
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex-1 w-full">
+                      <div ref={searchRef} className="relative">
+                        <Input
+                          placeholder="Search groups or participants..."
+                          value={searchQuery}
+                          onChange={(e) => {
+                            setSearchQuery(e.target.value);
+                            setShowSearchResults(true);
+                          }}
+                          onFocus={() => setShowSearchResults(true)}
+                          className={inputClassName + " w-full"}
+                        />
+                        
+                        {/* Search Results Dropdown */}
+                        {showSearchResults && searchResults.length > 0 && (
+                          <div className="absolute top-full left-0 right-0 mt-1 bg-background dark:bg-muted border-[0.5px] border-border rounded-lg shadow-lg z-50 max-h-48 overflow-auto">
+                            {searchResults.map((result) => (
+                              <button
+                                key={`${result.type}-${result.id}`}
+                                type="button"
+                                onClick={() => addTarget({
+                                  id: result.id,
+                                  type: result.type,
+                                  name: result.name,
+                                  email: result.type === "participant" ? result.email : undefined,
+                                  color: result.type === "group" ? result.color : undefined,
+                                  count: result.type === "group" ? result.count : undefined,
+                                })}
+                                className="w-full flex items-center gap-3 px-3 py-2 hover:bg-foreground/10 cursor-pointer transition-colors text-left"
+                              >
+                                {result.type === "group" ? (
+                                  <div className="flex size-6 items-center justify-center rounded bg-muted/50">
+                                    <HugeiconsIcon icon={UserGroupIcon} size={12} className="text-muted-foreground" />
+                                  </div>
+                                ) : (
+                                  <div className="flex size-6 items-center justify-center rounded-full bg-muted/50">
+                                    <HugeiconsIcon icon={UserIcon} size={12} className="text-muted-foreground" />
+                                  </div>
+                                )}
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-xs truncate">{result.name}</p>
+                                  {result.type === "group" && result.count !== undefined && (
+                                    <p className="text-[11px] text-muted-foreground">{result.count} people</p>
+                                  )}
+                                  {result.type === "participant" && result.email && (
+                                    <p className="text-[11px] text-muted-foreground truncate">{result.email}</p>
+                                  )}
+                                </div>
+                                <HugeiconsIcon icon={Add01Icon} size={12} className="text-muted-foreground shrink-0" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Selected Targets */}
+                      {formData.selected_targets.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {formData.selected_targets.map((target) => (
+                            <div
+                              key={`${target.type}-${target.id}`}
+                              className="flex items-center gap-1.5 pl-2 pr-1 py-0.5 bg-foreground/10 rounded text-xs"
+                            >
+                              {target.type === "group" && target.color && (
+                                <div 
+                                  className="size-2 rounded-full" 
+                                  style={{ backgroundColor: target.color }}
+                                />
+                              )}
+                              <span>{target.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => removeTarget(target.id, target.type)}
+                                className="size-4 flex items-center justify-center rounded hover:bg-muted/50 cursor-pointer transition-colors"
+                              >
+                                <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={2} className="text-muted-foreground" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Help text / Error */}
+                      {showErrors && formData.selected_targets.length === 0 ? (
+                        <p className="text-[11px] text-destructive mt-1.5">
+                          Please select at least one group or participant
+                        </p>
+                      ) : formData.selected_targets.length > 0 ? (
+                        <p className="text-[11px] text-muted-foreground mt-1.5">
+                          {formData.selected_targets.length} selected
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              </div>
+          </section>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Edit Dialog */}
-      <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Edit Study</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="name">Name</Label>
-              <Input
-                id="name"
-                value={editData.name}
-                onChange={(e) => setEditData({ ...editData, name: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="goal">Goal</Label>
-              <Textarea
-                id="goal"
-                value={editData.goal}
-                onChange={(e) => setEditData({ ...editData, goal: e.target.value })}
-                rows={3}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="instructions">Instructions</Label>
-              <Textarea
-                id="instructions"
-                value={editData.instructions}
-                onChange={(e) => setEditData({ ...editData, instructions: e.target.value })}
-                rows={4}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setShowEditDialog(false)}
-              className="cursor-pointer"
-            >
-              Cancel
-            </Button>
-            <Button onClick={handleSave} disabled={isEditing} className="cursor-pointer">
-              {isEditing && (
-                <HugeiconsIcon icon={Loading03Icon} className="size-4 animate-spin" />
-              )}
-              Save Changes
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
+
+
+
+
+
+
 

@@ -57,6 +57,16 @@ export interface Product {
   total_responses?: number;
 }
 
+// Target audience types
+export interface TargetAudienceMember {
+  id: string;
+  type: "group" | "participant";
+  name: string;
+  email?: string;
+  color?: string;
+  count?: number; // Number of members in a group
+}
+
 // Study types
 export interface Study {
   id: string;
@@ -72,6 +82,7 @@ export interface Study {
   reward_amount: number | null;
   reward_vendor_id: string | null;
   tester_group_id: string | null;
+  target_audience: TargetAudienceMember[] | null;
   ask_for_availability: boolean;
   created_by: string;
   total_responses: number;

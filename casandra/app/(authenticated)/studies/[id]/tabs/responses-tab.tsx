@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import gsap from "gsap";
 import {
   useReactTable,
   getCoreRowModel,
@@ -27,8 +26,16 @@ import {
   ArrowLeft01Icon,
   Cancel01Icon,
   RefreshIcon,
+  SidebarRight01Icon,
 } from "@hugeicons/core-free-icons";
 import { ChevronRight } from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  ResponsiveContainer,
+  XAxis,
+  Tooltip as RechartsTooltip,
+} from "recharts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -53,8 +60,39 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { EmptyState } from "@/components/shared";
+import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { api, type Study, type StudyResponse } from "@/lib/api";
+
+// Generate response data for the chart based on study data
+function generateResponseData(study: Study) {
+  const createdDate = new Date(study.created_at);
+  const today = new Date();
+  const daysDiff = Math.max(1, Math.ceil((today.getTime() - createdDate.getTime()) / (1000 * 60 * 60 * 24)));
+  const totalResponses = study.total_responses || 0;
+  
+  const data = [];
+  let cumulative = 0;
+  
+  for (let i = 0; i <= Math.min(daysDiff, 30); i++) {
+    const date = new Date(createdDate);
+    date.setDate(date.getDate() + i);
+    
+    if (i < daysDiff && totalResponses > 0) {
+      const progress = i / daysDiff;
+      cumulative = Math.round(totalResponses * Math.pow(progress, 0.7));
+    } else if (i === daysDiff) {
+      cumulative = totalResponses;
+    }
+    
+    data.push({
+      date: date.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      responses: cumulative,
+    });
+  }
+  
+  return data;
+}
 
 interface ResponsesTabProps {
   study: Study;
@@ -82,6 +120,34 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
   const [searchInput, setSearchInput] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const searchDebounceRef = useRef<NodeJS.Timeout | null>(null);
+  const [isPanelOpen, setIsPanelOpen] = useState(true);
+  const [panelWidth, setPanelWidth] = useState(320);
+  const isResizing = useRef(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  
+  const chartData = useMemo(() => generateResponseData(study), [study]);
+  
+  // Panel resize handlers
+  const handleMouseMove = useCallback((e: MouseEvent) => {
+    if (!isResizing.current || !panelRef.current) return;
+    const containerRect = panelRef.current.parentElement?.getBoundingClientRect();
+    if (!containerRect) return;
+    const newWidth = containerRect.right - e.clientX;
+    setPanelWidth(Math.min(Math.max(280, newWidth), 500)); // min 280, max 500
+  }, []);
+  
+  const handleMouseUp = useCallback(() => {
+    isResizing.current = false;
+    document.removeEventListener('mousemove', handleMouseMove);
+    document.removeEventListener('mouseup', handleMouseUp);
+  }, [handleMouseMove]);
+  
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+    isResizing.current = true;
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+    e.preventDefault();
+  }, [handleMouseMove, handleMouseUp]);
 
   // Table state
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -95,7 +161,6 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
   const tablePrefsKey = `responses-table-prefs-${study.id}`;
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
-  const hasAnimated = useRef(false);
 
   // Fetch responses and task flow
   const fetchData = useCallback(async () => {
@@ -162,17 +227,6 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
     fetchData();
   }, [fetchData]);
 
-  // Animate table on first load
-  useEffect(() => {
-    if (!isLoading && !hasAnimated.current && tableContainerRef.current) {
-      hasAnimated.current = true;
-      gsap.fromTo(
-        tableContainerRef.current,
-        { opacity: 0, y: 10 },
-        { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" }
-      );
-    }
-  }, [isLoading]);
 
   // Format helpers
   const formatDuration = (seconds: number | null) => {
@@ -646,9 +700,11 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
   const hasResponses = responses.length > 0 || searchInput || statusFilter !== "all";
 
   return (
-    <div className="h-full w-full flex flex-col overflow-hidden overscroll-contain min-w-0">
-      {/* Toolbar */}
-      <div className="shrink-0 h-12 px-3 border-b-[0.5px] border-border bg-background flex items-center gap-3">
+    <div className="h-full w-full flex overflow-hidden overscroll-contain min-w-0">
+      {/* Left side: Toolbar + Table */}
+      <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+        {/* Toolbar */}
+        <div className="shrink-0 h-12 px-3 border-b-[0.5px] border-border bg-background flex items-center gap-3">
         {/* Search */}
         <div className="relative flex items-center bg-foreground/10 rounded-sm px-2 py-1 min-w-[180px]">
           <HugeiconsIcon
@@ -739,11 +795,11 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
-                size="sm"
-                className="h-8 w-8 p-0 cursor-pointer"
+                size="icon"
+                className="size-8 cursor-pointer"
                 onClick={() => fetchData()}
               >
-                <HugeiconsIcon icon={RefreshIcon} size={16} className={isLoading || isSearching ? "animate-spin" : ""} />
+                <HugeiconsIcon icon={RefreshIcon} size={18} className={isLoading || isSearching ? "animate-spin" : ""} />
               </Button>
             </TooltipTrigger>
             <TooltipContent>Refresh</TooltipContent>
@@ -755,11 +811,11 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
-                size="sm"
-                className="h-8 w-8 p-0 cursor-pointer"
+                size="icon"
+                className="size-8 cursor-pointer"
                 onClick={handleExport}
               >
-                <HugeiconsIcon icon={Download01Icon} size={16} />
+                <HugeiconsIcon icon={Download01Icon} size={18} />
               </Button>
             </TooltipTrigger>
             <TooltipContent>Export CSV</TooltipContent>
@@ -768,8 +824,8 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
           {/* Column visibility */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="h-8 w-8 p-0 cursor-pointer">
-                <HugeiconsIcon icon={Settings01Icon} size={16} />
+              <Button variant="ghost" size="icon" className="size-8 cursor-pointer">
+                <HugeiconsIcon icon={Settings01Icon} size={18} />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56 max-h-80 overflow-auto">
@@ -802,183 +858,380 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
                 })}
             </DropdownMenuContent>
           </DropdownMenu>
+
+          {/* Stats panel toggle */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant={isPanelOpen ? "secondary" : "ghost"}
+                size="icon"
+                className="size-8 cursor-pointer"
+                onClick={() => setIsPanelOpen(!isPanelOpen)}
+              >
+                <HugeiconsIcon icon={SidebarRight01Icon} size={18} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Statistics Panel</TooltipContent>
+          </Tooltip>
             </>
           )}
         </div>
-      </div>
+        </div>
 
-      {/* Table container */}
-      <div ref={tableContainerRef} className="flex-1 overflow-auto overscroll-contain min-w-0">
-        {responses.length === 0 && !isSearching && !searchInput && statusFilter === "all" ? (
-          <div className="flex items-center justify-center h-full p-8">
-            <EmptyState
-              icon={UserIcon}
-              title="No responses yet"
-              description="Responses will appear here when participants complete your study."
-            />
-          </div>
-        ) : responses.length === 0 && !isSearching && (searchInput || statusFilter !== "all") ? (
-          <div className="flex items-center justify-center py-16">
-            <div className="text-center">
-              <HugeiconsIcon icon={Search01Icon} size={32} className="mx-auto text-muted-foreground mb-2" />
-              <p className="text-sm text-muted-foreground">No responses match your filters</p>
+        {/* Table container */}
+        <div ref={tableContainerRef} className="flex-1 overflow-auto overscroll-contain min-w-0">
+          {responses.length === 0 && !isSearching && !searchInput && statusFilter === "all" ? (
+            <div className="flex items-center justify-center h-full p-8">
+              <EmptyState
+                icon={UserIcon}
+                title="No responses yet"
+                description="Responses will appear here when participants complete your study."
+              />
             </div>
-          </div>
-        ) : (
-        <table
-          className="w-full border-collapse"
-          style={{ minWidth: table.getTotalSize() }}
-        >
-          <thead className="sticky top-0 z-10">
-            {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id} className="group">
-                {headerGroup.headers.map((header, headerIndex) => {
-                  const canSort = header.column.getCanSort();
-                  const isSorted = header.column.getIsSorted();
-                  const isLastHeader = headerIndex === headerGroup.headers.length - 1;
-                  const isFirstColumn = header.column.id === "rowNumber";
-                  
-                  return (
-                    <th
-                      key={header.id}
-            className={cn(
-                        "relative text-left text-xs font-medium text-muted-foreground",
-                          "py-2",
-                          isFirstColumn ? "px-0" : "px-3",
-                          "border-b border-border",
-                          !isLastHeader && "border-r border-border/60",
-                        isFirstColumn 
-                            ? "sticky left-0 z-20 bg-background shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]" 
-                          : "bg-muted/20 dark:bg-muted/10",
-                        canSort && "cursor-pointer select-none hover:bg-muted/40"
-                      )}
-                      style={{ width: header.getSize() }}
-                      onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
-                    >
-                      <div className="flex items-center gap-1">
-                        {header.isPlaceholder
-                          ? null
-                          : flexRender(header.column.columnDef.header, header.getContext())}
-                        {canSort && isSorted && (
-                          <HugeiconsIcon
-                            icon={isSorted === "asc" ? ArrowUp01Icon : ArrowDown01Icon}
-                            size={12}
-                            className="text-foreground"
-                          />
-                        )}
-                  </div>
-                      {/* Resize handle */}
-                      {header.column.getCanResize() && (
-                        <div
-                          onMouseDown={header.getResizeHandler()}
-                          onTouchStart={header.getResizeHandler()}
-                          onDoubleClick={() => header.column.resetSize()}
-                          className={cn(
-                            "absolute right-0 top-0 h-full w-[3px] cursor-col-resize select-none touch-none",
-                            "hover:bg-primary/50",
-                            header.column.getIsResizing() && "bg-primary"
-                          )}
-                        />
-                      )}
-                    </th>
-                  );
-                })}
-              </tr>
-            ))}
-          </thead>
-          <tbody>
-            {table.getRowModel().rows.map((row) => {
-              const visibleCells = row.getVisibleCells();
-              const isSelected = row.getIsSelected();
-              return (
-                <tr
-                  key={row.id}
-                  className={cn(
-                    "group transition-colors",
-                      "border-b border-border/60",
-                    isSelected 
-                      ? "bg-blue-50/50 dark:bg-blue-950/20" 
-                      : "bg-background hover:bg-muted/20"
-                  )}
-                >
-                  {visibleCells.map((cell, cellIndex) => {
-                    const isFirstColumn = cell.column.id === "rowNumber";
-                    const isLastColumn = cellIndex === visibleCells.length - 1;
+          ) : responses.length === 0 && !isSearching && (searchInput || statusFilter !== "all") ? (
+            <div className="flex items-center justify-center py-16">
+              <div className="text-center">
+                <HugeiconsIcon icon={Search01Icon} size={32} className="mx-auto text-muted-foreground mb-2" />
+                <p className="text-sm text-muted-foreground">No responses match your filters</p>
+              </div>
+            </div>
+          ) : (
+          <table
+            className="w-full border-collapse"
+            style={{ minWidth: table.getTotalSize() }}
+          >
+            <thead className="sticky top-0 z-10">
+              {table.getHeaderGroups().map((headerGroup) => (
+                <tr key={headerGroup.id} className="group">
+                  {headerGroup.headers.map((header, headerIndex) => {
+                    const canSort = header.column.getCanSort();
+                    const isSorted = header.column.getIsSorted();
+                    const isLastHeader = headerIndex === headerGroup.headers.length - 1;
+                    const isFirstColumn = header.column.id === "rowNumber";
+                    
                     return (
-                      <td
-                        key={cell.id}
+                      <th
+                        key={header.id}
                         className={cn(
+                          "relative text-left text-xs font-medium text-muted-foreground",
                             "py-2",
                             isFirstColumn ? "px-0" : "px-3",
-                            !isLastColumn && "border-r border-border/50",
-                            isFirstColumn && "sticky left-0 z-10 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]",
-                            isFirstColumn && isSelected && "bg-blue-50 dark:bg-blue-950/30",
-                            isFirstColumn && !isSelected && "bg-background group-hover:bg-muted/30"
+                            "border-b border-border",
+                            !isLastHeader && "border-r border-border/60",
+                          isFirstColumn 
+                              ? "sticky left-0 z-20 bg-background shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]" 
+                            : "bg-muted/20 dark:bg-muted/10",
+                          canSort && "cursor-pointer select-none hover:bg-muted/40"
                         )}
-                        style={{ width: cell.column.getSize() }}
+                        style={{ width: header.getSize() }}
+                        onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
                       >
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </td>
+                        <div className="flex items-center gap-1">
+                          {header.isPlaceholder
+                            ? null
+                            : flexRender(header.column.columnDef.header, header.getContext())}
+                          {canSort && isSorted && (
+                            <HugeiconsIcon
+                              icon={isSorted === "asc" ? ArrowUp01Icon : ArrowDown01Icon}
+                              size={12}
+                              className="text-foreground"
+                            />
+                          )}
+                        </div>
+                        {/* Resize handle */}
+                        {header.column.getCanResize() && (
+                          <div
+                            onMouseDown={header.getResizeHandler()}
+                            onTouchStart={header.getResizeHandler()}
+                            onDoubleClick={() => header.column.resetSize()}
+                            className={cn(
+                              "absolute right-0 top-0 h-full w-[3px] cursor-col-resize select-none touch-none",
+                              "hover:bg-primary/50",
+                              header.column.getIsResizing() && "bg-primary"
+                            )}
+                          />
+                        )}
+                      </th>
                     );
                   })}
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              ))}
+            </thead>
+            <tbody>
+              {table.getRowModel().rows.map((row) => {
+                const visibleCells = row.getVisibleCells();
+                const isSelected = row.getIsSelected();
+                return (
+                  <tr
+                    key={row.id}
+                    className={cn(
+                      "group transition-colors",
+                        "border-b border-border/60",
+                      isSelected 
+                        ? "bg-blue-50/50 dark:bg-blue-950/20" 
+                        : "bg-background hover:bg-muted/20"
+                    )}
+                  >
+                    {visibleCells.map((cell, cellIndex) => {
+                      const isFirstColumn = cell.column.id === "rowNumber";
+                      const isLastColumn = cellIndex === visibleCells.length - 1;
+                      return (
+                        <td
+                          key={cell.id}
+                          className={cn(
+                              "py-2",
+                              isFirstColumn ? "px-0" : "px-3",
+                              !isLastColumn && "border-r border-border/50",
+                              isFirstColumn && "sticky left-0 z-10 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]",
+                              isFirstColumn && isSelected && "bg-blue-50 dark:bg-blue-950/30",
+                              isFirstColumn && !isSelected && "bg-background group-hover:bg-muted/30"
+                          )}
+                          style={{ width: cell.column.getSize() }}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          )}
+        </div>
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="shrink-0 p-3 border-t-[0.5px] border-border bg-background flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">Rows per page:</span>
+              <Select
+                value={pageSize.toString()}
+                onValueChange={(v) => {
+                  setPageSize(parseInt(v));
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-16 h-8">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="25">25</SelectItem>
+                  <SelectItem value="50">50</SelectItem>
+                  <SelectItem value="100">100</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">
+                Page {page} of {totalPages}
+              </span>
+              <div className="flex gap-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 w-8 p-0 cursor-pointer"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page === 1}
+                >
+                  <HugeiconsIcon icon={ArrowLeft01Icon} size={16} />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 w-8 p-0 cursor-pointer"
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page === totalPages}
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </div>
+            </div>
+          </div>
         )}
-                  </div>
+      </div>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="shrink-0 p-3 border-t-[0.5px] border-border bg-background flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground">Rows per page:</span>
-            <Select
-              value={pageSize.toString()}
-              onValueChange={(v) => {
-                setPageSize(parseInt(v));
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="w-16 h-8">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="25">25</SelectItem>
-                <SelectItem value="50">50</SelectItem>
-                <SelectItem value="100">100</SelectItem>
-              </SelectContent>
-            </Select>
+      {/* Statistics Panel */}
+      <div 
+        ref={panelRef}
+        className={cn(
+          "shrink-0 border-l border-border bg-background overflow-hidden text-[13px] relative transition-[width,opacity] duration-300 ease-out flex flex-col",
+          isPanelOpen ? "opacity-100" : "opacity-0 pointer-events-none",
+          !isPanelOpen && "border-l-0"
+        )}
+        style={{ width: isPanelOpen ? panelWidth : 0 }}
+      >
+        {/* Resize handle */}
+        <div
+          onMouseDown={handleMouseDown}
+          className="absolute left-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-primary/50 transition-colors z-10"
+        />
+        
+        {/* Panel Header */}
+        <div 
+          className={cn(
+            "shrink-0 h-12 px-5 border-b-[0.5px] border-border bg-background flex items-center justify-between transition-opacity duration-300 ease-out",
+            isPanelOpen ? "opacity-100" : "opacity-0"
+          )}
+          style={{ width: panelWidth }}
+        >
+          <h2 className="text-sm font-semibold">Statistics</h2>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 w-7 p-0 cursor-pointer"
+            onClick={() => setIsPanelOpen(false)}
+          >
+            <HugeiconsIcon icon={Cancel01Icon} size={14} />
+          </Button>
+        </div>
+        
+        {/* Panel Content */}
+        <div 
+          className={cn(
+            "flex-1 p-5 space-y-8 overflow-y-auto transition-opacity duration-300 ease-out",
+            isPanelOpen ? "opacity-100" : "opacity-0"
+          )}
+          style={{ width: panelWidth }}
+        >
+          {/* Progress Section */}
+          <section>
+            <div className="mb-2 pb-3">
+              <h2 className="text-base font-semibold">Progress</h2>
+            </div>
+            <Separator className="mb-5" />
+                
+                {/* Stats Row */}
+                <div className="grid grid-cols-3 gap-4 mb-5">
+                  <div>
+                    <p className="text-muted-foreground mb-1">Responses</p>
+                    <p className="text-xl font-semibold">{study.total_responses || 0}</p>
                   </div>
+                  
+                  <div>
+                    <p className="text-muted-foreground mb-1">Target</p>
+                    <p className="text-xl font-semibold">{study.target_responses || "—"}</p>
+                  </div>
+                  
+                  <div>
+                    <p className="text-muted-foreground mb-1">Done</p>
+                    <p className="text-xl font-semibold">
+                      {study.target_responses 
+                        ? `${Math.min(100, Math.round((study.total_responses / study.target_responses) * 100))}%`
+                        : "—"}
+                    </p>
+                  </div>
+                </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground">
-              Page {page} of {totalPages}
-            </span>
-            <div className="flex gap-1">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 w-8 p-0 cursor-pointer"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page === 1}
-              >
-                <HugeiconsIcon icon={ArrowLeft01Icon} size={16} />
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 w-8 p-0 cursor-pointer"
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={page === totalPages}
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-                    </div>
+                {/* Response Chart */}
+                <div>
+                  <p className="text-muted-foreground mb-3">Response Growth</p>
+                  <div className="h-32">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={chartData} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
+                        <defs>
+                          <linearGradient id="panelResponseGradient" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.3} />
+                            <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
+                        <XAxis 
+                          dataKey="date" 
+                          axisLine={false}
+                          tickLine={false}
+                          tick={{ fontSize: 10, fill: "#9ca3af" }}
+                          interval="preserveStartEnd"
+                          ticks={chartData.length > 1 ? [chartData[0].date, chartData[chartData.length - 1].date] : undefined}
+                        />
+                        <RechartsTooltip
+                          contentStyle={{
+                            backgroundColor: "#222222",
+                            border: "none",
+                            borderRadius: "8px",
+                            fontSize: "12px",
+                          }}
+                          labelStyle={{ color: "#d1d5db" }}
+                          itemStyle={{ color: "#93c5fd" }}
+                          cursor={false}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="responses"
+                          stroke="#3b82f6"
+                          strokeWidth={2}
+                          fill="url(#panelResponseGradient)"
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              </section>
+
+              {/* Performance Section */}
+              <section>
+                <div className="mb-2 pb-3">
+                  <h2 className="text-base font-semibold">Performance</h2>
+                </div>
+                <Separator className="mb-5" />
+                
+                <div className="space-y-3">
+                  <div className="flex items-center py-1.5">
+                    <span className="text-muted-foreground w-36 shrink-0">Avg. Time</span>
+                    <span className="font-medium">
+                      {study.average_completion_time
+                        ? `${Math.round(study.average_completion_time / 60)} min`
+                        : "—"}
+                    </span>
+                  </div>
+                  
+                  <div className="flex items-center py-1.5">
+                    <span className="text-muted-foreground w-36 shrink-0">Completion</span>
+                    <span className="font-medium">
+                      {study.target_responses 
+                        ? `${Math.min(100, Math.round((study.total_responses / study.target_responses) * 100))}%`
+                        : "—"}
+                    </span>
+                  </div>
+                  
+                  <div className="flex items-center py-1.5">
+                    <span className="text-muted-foreground w-36 shrink-0">Days Active</span>
+                    <span className="font-medium">
+                      {Math.ceil((new Date().getTime() - new Date(study.created_at).getTime()) / (1000 * 60 * 60 * 24))}
+                    </span>
+                  </div>
+                </div>
+            </section>
+
+            {/* Timeline Section */}
+            <section>
+              <div className="mb-2 pb-3">
+                <h2 className="text-base font-semibold">Timeline</h2>
+              </div>
+              <Separator className="mb-5" />
+              
+              <div className="space-y-3">
+                <div className="flex items-center py-1.5">
+                  <span className="text-muted-foreground w-36 shrink-0">Started</span>
+                  <span className="font-medium">
+                    {study.status === "draft" 
+                      ? "Not started" 
+                      : new Date(study.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                  </span>
+                </div>
+                
+                <div className="flex items-center py-1.5">
+                  <span className="text-muted-foreground w-36 shrink-0">End Date</span>
+                  <span className="font-medium">
+                    {study.end_date 
+                      ? new Date(study.end_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                      : "—"}
+                  </span>
                 </div>
               </div>
-      )}
+            </section>
+          </div>
+        </div>
     </div>
   );
 }

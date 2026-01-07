@@ -4,6 +4,15 @@ import { requireAuth, AuthenticatedRequest } from "../middleware/auth";
 
 const router = Router();
 
+interface TargetAudienceMember {
+  id: string;
+  type: "group" | "participant";
+  name: string;
+  email?: string;
+  color?: string;
+  count?: number; // Number of members in a group
+}
+
 interface Study {
   id: string;
   product_id: string;
@@ -18,6 +27,7 @@ interface Study {
   reward_amount: number | null;
   reward_vendor_id: string | null;
   tester_group_id: string | null;
+  target_audience: TargetAudienceMember[] | null;
   ask_for_availability: boolean;
   created_by: string;
   total_responses: number;
@@ -298,6 +308,7 @@ router.put(
         reward_vendor_id,
         tester_group_id,
         ask_for_availability,
+        target_audience,
       } = req.body;
 
       const { data: study, error } = await supabaseAdmin
@@ -315,6 +326,7 @@ router.put(
           reward_vendor_id,
           tester_group_id,
           ask_for_availability,
+          target_audience,
           updated_at: new Date().toISOString(),
         })
         .eq("id", id)

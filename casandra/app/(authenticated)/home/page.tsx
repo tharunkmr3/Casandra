@@ -337,23 +337,35 @@ export default function HomePage() {
                               onCancel={() => setEditingStudyId(null)}
                             />
                             
-                            {/* Line 2: Status · Product name */}
+                            {/* Line 2: Product name · Edited date */}
                             <div className="flex items-center gap-1.5 mt-1">
-                              <span className="text-xs text-muted-foreground capitalize">
-                                {study.status}
-                              </span>
-                              <span className="w-1 h-1 bg-muted-foreground/50 rounded-full"></span>
                               <span className="text-xs text-muted-foreground truncate">
                                 {getProductName(study.product_id)}
                               </span>
+                              <span className="w-1 h-1 bg-muted-foreground/50 rounded-full shrink-0"></span>
+                              <span className="text-xs text-muted-foreground/70 whitespace-nowrap">
+                                Edited {new Date(study.updated_at || study.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                              </span>
                             </div>
 
-                            {/* Line 3: Response count tag */}
+                            {/* Line 3: Status tag or Response count (only when active) */}
                             <div className="mt-2">
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-muted text-xs tabular-nums text-muted-foreground">
-                                {study.total_responses || 0}
-                                {study.target_responses && <span className="text-muted-foreground/50">/{study.target_responses}</span>}
-                            </span>
+                              {study.status === "active" ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-emerald-500/10 text-xs tabular-nums text-emerald-600 dark:text-emerald-400">
+                                  {study.total_responses || 0}
+                                  {study.target_responses && <span className="text-emerald-600/50 dark:text-emerald-400/50">/{study.target_responses}</span>}
+                                </span>
+                              ) : (
+                                <span className={cn(
+                                  "inline-flex items-center px-2 py-0.5 rounded-sm text-xs capitalize",
+                                  study.status === "draft" && "bg-muted text-muted-foreground",
+                                  study.status === "paused" && "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+                                  study.status === "completed" && "bg-blue-500/10 text-blue-600 dark:text-blue-400",
+                                  study.status === "archived" && "bg-muted text-muted-foreground"
+                                )}>
+                                  {study.status}
+                                </span>
+                              )}
                             </div>
                         </div>
                         </div>
@@ -382,23 +394,35 @@ export default function HomePage() {
                               onCancel={() => setEditingStudyId(null)}
                             />
                             
-                            {/* Line 2: Status · Product name */}
+                            {/* Line 2: Product name · Edited date */}
                             <div className="flex items-center gap-1.5 mt-1">
-                              <span className="text-xs text-muted-foreground capitalize">
-                              {study.status}
-                              </span>
-                              <span className="w-1 h-1 bg-muted-foreground/50 rounded-full"></span>
                               <span className="text-xs text-muted-foreground truncate">
                                 {getProductName(study.product_id)}
                               </span>
+                              <span className="w-1 h-1 bg-muted-foreground/50 rounded-full shrink-0"></span>
+                              <span className="text-xs text-muted-foreground/70 whitespace-nowrap">
+                                Edited {new Date(study.updated_at || study.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                              </span>
                             </div>
 
-                            {/* Line 3: Response count tag */}
+                            {/* Line 3: Status tag or Response count (only when active) */}
                             <div className="mt-2">
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-muted text-xs tabular-nums text-muted-foreground">
-                                {study.total_responses || 0}
-                                {study.target_responses && <span className="text-muted-foreground/50">/{study.target_responses}</span>}
-                              </span>
+                              {study.status === "active" ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-emerald-500/10 text-xs tabular-nums text-emerald-600 dark:text-emerald-400">
+                                  {study.total_responses || 0}
+                                  {study.target_responses && <span className="text-emerald-600/50 dark:text-emerald-400/50">/{study.target_responses}</span>}
+                                </span>
+                              ) : (
+                                <span className={cn(
+                                  "inline-flex items-center px-2 py-0.5 rounded-sm text-xs capitalize",
+                                  study.status === "draft" && "bg-muted text-muted-foreground",
+                                  study.status === "paused" && "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+                                  study.status === "completed" && "bg-blue-500/10 text-blue-600 dark:text-blue-400",
+                                  study.status === "archived" && "bg-muted text-muted-foreground"
+                                )}>
+                                  {study.status}
+                                </span>
+                              )}
                             </div>
                           </div>
                           {/* Menu button - show on hover or when open */}
