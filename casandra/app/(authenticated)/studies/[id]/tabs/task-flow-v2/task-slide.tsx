@@ -6,17 +6,7 @@ import {
   InformationCircleIcon,
   Delete02Icon,
 } from "@hugeicons/core-free-icons";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { TaskFlowNode } from "./types";
 import { MediaViewer } from "./media-viewer";
 import { PrototypeViewer } from "./prototype-viewer";
@@ -34,6 +24,7 @@ interface TaskSlideProps {
   onDelete?: () => void;
   onUpdateTask?: (updates: Partial<TaskFlowNode["data"]>) => void;
   showEditor?: boolean;
+  onStartEditing?: () => void;
 }
 
 export function TaskSlide({ 
@@ -46,10 +37,15 @@ export function TaskSlide({
   onFinishEditing, 
   onDelete,
   onUpdateTask,
-  showEditor = true
+  showEditor = true,
+  onStartEditing
 }: TaskSlideProps) {
   const [editValue, setEditValue] = useState(task.data.label || "Untitled Task");
+  const [isEditingLocal, setIsEditingLocal] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  
+  // Combined editing state (external or local)
+  const isCurrentlyEditing = isEditing || isEditingLocal;
   
   const hasMedia = task.data.type === "media" && (task.data.mediaItems?.length || 0) > 0;
   const hasPrototype = task.data.type === "prototype" && task.data.prototypeUrl;
@@ -63,25 +59,33 @@ export function TaskSlide({
   
   // Focus and select input when editing starts
   useEffect(() => {
-    if (isEditing && inputRef.current) {
+    if (isCurrentlyEditing && inputRef.current) {
       inputRef.current.focus();
       inputRef.current.select();
     }
-  }, [isEditing]);
+  }, [isCurrentlyEditing]);
   
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       onUpdateLabel?.(editValue);
+      setIsEditingLocal(false);
       onFinishEditing?.();
     } else if (e.key === "Escape") {
       setEditValue(task.data.label || "Untitled Task");
+      setIsEditingLocal(false);
       onFinishEditing?.();
     }
   };
   
   const handleBlur = () => {
     onUpdateLabel?.(editValue);
+    setIsEditingLocal(false);
     onFinishEditing?.();
+  };
+  
+  const handleDoubleClick = () => {
+    setIsEditingLocal(true);
+    onStartEditing?.();
   };
 
   // Render editor view
@@ -92,7 +96,7 @@ export function TaskSlide({
         <div className="py-1 flex items-center justify-between bg-background/50 shrink-0">
           <div className="flex items-center gap-1">
             <div>
-              {isEditing ? (
+              {isCurrentlyEditing ? (
                 <input
                   ref={inputRef}
                   type="text"
@@ -105,14 +109,9 @@ export function TaskSlide({
                 />
               ) : (
                 <h3 
-                  className="font-semibold text-[12px] text-foreground cursor-pointer hover:text-blue-500 transition-colors"
-                  onClick={() => {
-                    // Make title editable on click
-                    if (inputRef.current) {
-                      inputRef.current.focus();
-                      inputRef.current.select();
-                    }
-                  }}
+                  className="font-semibold text-[12px] text-foreground cursor-pointer hover:text-blue-500 transition-colors select-none"
+                  onDoubleClick={handleDoubleClick}
+                  title="Double-click to rename"
                 >
                   {task.data.label || "Untitled Task"}
                 </h3>
@@ -123,29 +122,19 @@ export function TaskSlide({
             <span className="text-[12px] text-muted-foreground">
               Task {index + 1} of {totalTasks}
             </span>
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <button
-                  className="opacity-0 group-hover/slide:opacity-100 p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all cursor-pointer"
-                >
-                  <HugeiconsIcon icon={Delete02Icon} size={14} />
-                </button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Delete task?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Are you sure you want to delete &quot;{task.data.label || "Untitled Task"}&quot;? This action cannot be undone.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction variant="destructive" onClick={onDelete}>
-                    Delete
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={onDelete}
+                    className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all cursor-pointer"
+                  >
+                    <HugeiconsIcon icon={Delete02Icon} size={14} />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Delete task</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
           </div>
         </div>
 
@@ -166,36 +155,45 @@ export function TaskSlide({
       <div className="py-1 flex items-center justify-between bg-background/50 shrink-0">
         <div className="flex items-center gap-1">
           <div>
-            <h3 className="font-semibold text-[12px] text-foreground">{task.data.label || "Untitled Task"}</h3>
+            {isCurrentlyEditing ? (
+              <input
+                ref={inputRef}
+                type="text"
+                value={editValue}
+                onChange={(e) => setEditValue(e.target.value)}
+                onKeyDown={handleKeyDown}
+                onBlur={handleBlur}
+                className="font-semibold text-[12px] text-blue-500 bg-transparent border-none outline-none"
+                placeholder="Enter task name..."
+              />
+            ) : (
+              <h3 
+                className="font-semibold text-[12px] text-foreground cursor-pointer hover:text-blue-500 transition-colors select-none"
+                onDoubleClick={handleDoubleClick}
+                title="Double-click to rename"
+              >
+                {task.data.label || "Untitled Task"}
+              </h3>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-[12px] text-muted-foreground">
             Task {index + 1} of {totalTasks}
           </span>
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <button
-                className="opacity-0 group-hover/slide:opacity-100 p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all cursor-pointer"
-              >
-                <HugeiconsIcon icon={Delete02Icon} size={14} />
-              </button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Delete task?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Are you sure you want to delete &quot;{task.data.label || "Untitled Task"}&quot;? This action cannot be undone.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction variant="destructive" onClick={onDelete}>
-                  Delete
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={onDelete}
+                  className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all cursor-pointer"
+                >
+                  <HugeiconsIcon icon={Delete02Icon} size={14} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>Delete task</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         </div>
       </div>
 

@@ -128,4 +128,21 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /* Text selection styles */
+  ::selection {
+    background-color: oklch(0.623 0.214 259.815 / 25%);
+    color: oklch(0.546 0.245 262.881);
+  }
+  ::-moz-selection {
+    background-color: oklch(0.623 0.214 259.815 / 25%);
+    color: oklch(0.546 0.245 262.881);
+  }
+
+  /* Text cursor (caret) color for inputs */
+  input,
+  textarea,
+  [contenteditable="true"] {
+    caret-color: oklch(0.546 0.245 262.881);
+  }
 }

@@ -174,11 +174,11 @@ export function AppSidebar() {
       <SidebarHeader className="p-2">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="flex w-full items-center justify-between gap-2 rounded-lg p-1 pr-2 text-left transition-colors hover:bg-foreground/10 data-[state=open]:bg-foreground/10 cursor-pointer overflow-hidden outline-none focus:outline-none focus-visible:outline-none ring-0 focus:ring-0 focus-visible:ring-0 border-none">
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                <Avatar size="lg" className="rounded-lg after:rounded-md border-none shrink-0">
+            <button className="flex w-full items-center justify-between gap-2 rounded-lg p-1 pr-2 text-left transition-colors hover:bg-foreground/10 data-[state=open]:bg-foreground/10 cursor-pointer overflow-hidden outline-none focus:outline-none focus-visible:outline-none ring-0 focus:ring-0 focus-visible:ring-0 border-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:rounded-md">
+              <div className="flex items-center gap-3 min-w-0 flex-1 group-data-[collapsible=icon]:flex-none">
+                <Avatar size="lg" className="rounded-lg after:rounded-md border-none shrink-0 group-data-[collapsible=icon]:size-6 group-data-[collapsible=icon]:text-[10px] group-data-[collapsible=icon]:rounded-md group-data-[collapsible=icon]:after:rounded-md ">
                   <AvatarImage src="" alt={user?.name || user?.email} className="rounded-md border-none" />
-                  <AvatarFallback className="text-xs rounded-md border-none bg-muted">
+                  <AvatarFallback className="text-xs rounded-md border-none bg-muted text-foreground/70">
                     {getInitials(user?.name, user?.email)}
                   </AvatarFallback>
                 </Avatar>
@@ -233,14 +233,14 @@ export function AppSidebar() {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
-              className="w-full cursor-pointer h-9 dark:hover:bg-foreground/10 dark:bg-muted animate-in fade-in-0 duration-300"
+              className="w-full cursor-pointer h-9 dark:hover:bg-foreground/10 dark:bg-muted animate-in fade-in-0 duration-300 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:rounded-md"
               variant="secondary"
               disabled={isCreatingStudy}
             >
               {isCreatingStudy ? (
-                <HugeiconsIcon icon={Loading03Icon} size={20} strokeWidth={2} className="animate-spin -ml-4" />
+                <HugeiconsIcon icon={Loading03Icon} size={16} strokeWidth={2} className="animate-spin -ml-4 group-data-[collapsible=icon]:ml-0 group-data-[collapsible=icon]:size-4" />
               ) : (
-                <HugeiconsIcon icon={Add01Icon} size={24} strokeWidth={3} className="-ml-4" />
+                <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} className="-ml-4 group-data-[collapsible=icon]:ml-0 group-data-[collapsible=icon]:size-4" />
               )}
               <span className="group-data-[collapsible=icon]:hidden text-[13px]">New study</span>
             </Button>

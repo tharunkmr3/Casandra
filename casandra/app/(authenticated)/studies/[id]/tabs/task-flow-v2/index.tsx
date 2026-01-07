@@ -5,7 +5,8 @@ import gsap from "gsap";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { DragDropVerticalIcon } from "@hugeicons/core-free-icons";
 import { Skeleton } from "@/components/ui/skeleton";
-import { motion, useMotionValue } from "motion/react";
+import { motion, useMotionValue, AnimatePresence } from "motion/react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { api, type Study, type TaskFlowNode as ApiTaskFlowNode } from "@/lib/api";
 import type { TaskFlowNode } from "./types";
@@ -13,6 +14,12 @@ import { DockCircle } from "./dock-circle";
 import { AddStepDivider } from "./add-step-divider";
 import { IntroSlide } from "./intro-slide";
 import { TaskSlide } from "./task-slide";
+
+interface PendingDeletion {
+  task: TaskFlowNode;
+  position: number;
+  timeoutId: NodeJS.Timeout;
+}
 
 interface TaskFlowV2TabProps {
   study: Study;
@@ -24,11 +31,21 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [activeStep, setActiveStep] = useState(-1);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [pendingDeletions, setPendingDeletions] = useState<Map<string, PendingDeletion>>(new Map());
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const slidesRef = useRef<Record<number, HTMLDivElement>>({});
   
   const mouseY = useMotionValue(Infinity);
+
+  // Cleanup pending deletion timeouts on unmount
+  useEffect(() => {
+    return () => {
+      pendingDeletions.forEach((deletion) => {
+        clearTimeout(deletion.timeoutId);
+      });
+    };
+  }, [pendingDeletions]);
 
   // Fetch task flow data
   const fetchTaskFlow = useCallback(async () => {
@@ -211,28 +228,84 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
     setEditingTaskId(null);
   }, []);
 
-  // Delete task
-  const deleteTask = useCallback(async (taskId: string) => {
+  // Soft delete task (with undo capability)
+  const softDeleteTask = useCallback((taskId: string) => {
+    const taskIndex = tasks.findIndex((t) => t.id === taskId);
+    if (taskIndex === -1) return;
+    
+    const taskToDelete = tasks[taskIndex];
+    
+    // Remove from display immediately
     setTasks((prevTasks) => prevTasks.filter((task) => task.id !== taskId));
     
-    try {
-      const response = await api.getTaskFlow(study.id);
-      if (response.success && response.data) {
-        const updatedNodes = response.data.nodes.filter((node) => node.id !== taskId);
-        const updatedEdges = response.data.edges.filter(
-          (edge) => edge.source !== taskId && edge.target !== taskId
-        );
-        
-        await api.saveTaskFlow(study.id, {
-          nodes: updatedNodes,
-          edges: updatedEdges,
-        });
-        onUpdate();
+    // Set up the actual deletion after 5 seconds
+    const timeoutId = setTimeout(async () => {
+      // Actually delete from API
+      try {
+        const response = await api.getTaskFlow(study.id);
+        if (response.success && response.data) {
+          const updatedNodes = response.data.nodes.filter((node) => node.id !== taskId);
+          const updatedEdges = response.data.edges.filter(
+            (edge) => edge.source !== taskId && edge.target !== taskId
+          );
+          
+          await api.saveTaskFlow(study.id, {
+            nodes: updatedNodes,
+            edges: updatedEdges,
+          });
+          onUpdate();
+        }
+      } catch (error) {
+        console.error("Failed to delete task:", error);
       }
-    } catch (error) {
-      console.error("Failed to delete task:", error);
-    }
-  }, [study.id, onUpdate]);
+      
+      // Remove from pending deletions
+      setPendingDeletions((prev) => {
+        const next = new Map(prev);
+        next.delete(taskId);
+        return next;
+      });
+    }, 5000);
+    
+    // Store pending deletion
+    setPendingDeletions((prev) => {
+      const next = new Map(prev);
+      next.set(taskId, {
+        task: taskToDelete,
+        position: taskIndex,
+        timeoutId,
+      });
+      return next;
+    });
+    
+    // Show toast with undo
+    toast.message(`"${taskToDelete.data.label || "Untitled Task"}" deleted`, {
+      duration: 5000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          // Cancel the deletion timeout (using the one captured in this closure)
+          clearTimeout(timeoutId);
+          
+          // Restore the task to its original position
+          setTasks((prevTasks) => {
+            const newTasks = [...prevTasks];
+            // Insert at original position (or at end if position is out of bounds)
+            const insertAt = Math.min(taskIndex, newTasks.length);
+            newTasks.splice(insertAt, 0, taskToDelete);
+            return newTasks;
+          });
+          
+          // Remove from pending deletions
+          setPendingDeletions((prev) => {
+            const next = new Map(prev);
+            next.delete(taskId);
+            return next;
+          });
+        },
+      },
+    });
+  }, [tasks, study.id, onUpdate]);
 
   // Update task data (instructions, questions, media, prototype)
   const updateTask = useCallback(async (taskId: string, updates: Partial<TaskFlowNode["data"]>) => {
@@ -408,33 +481,42 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
           <AddStepDivider position={0} onAddStep={addStep} />
           
           {/* Task Slides */}
-          {tasks.map((task, index) => (
-            <div key={task.id}>
-              <div
-                ref={(el) => {
-                  if (el) slidesRef.current[index] = el;
-                }}
-                className={cn(
-                  "p-8 pl-0 py-4",
-                  editingTaskId !== task.id && "opacity-0"
-                )}
+          <AnimatePresence mode="popLayout">
+            {tasks.map((task, index) => (
+              <motion.div 
+                key={task.id}
+                layout
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={{ duration: 0.3, ease: "easeOut" }}
               >
-                <TaskSlide
-                  task={task}
-                  index={index}
-                  totalTasks={tasks.length}
-                  studyId={study.id}
-                  isEditing={editingTaskId === task.id}
-                  onUpdateLabel={(label) => updateTaskLabel(task.id, label)}
-                  onFinishEditing={finishEditing}
-                  onDelete={() => deleteTask(task.id)}
-                  onUpdateTask={(updates) => updateTask(task.id, updates)}
-                  showEditor={true}
-                />
-              </div>
-              <AddStepDivider position={index + 1} onAddStep={addStep} />
-            </div>
-          ))}
+                <div
+                  ref={(el) => {
+                    if (el) slidesRef.current[index] = el;
+                  }}
+                  className={cn(
+                    "p-8 pl-0 py-4",
+                    editingTaskId !== task.id && "opacity-0"
+                  )}
+                >
+                  <TaskSlide
+                    task={task}
+                    index={index}
+                    totalTasks={tasks.length}
+                    studyId={study.id}
+                    isEditing={editingTaskId === task.id}
+                    onUpdateLabel={(label) => updateTaskLabel(task.id, label)}
+                    onFinishEditing={finishEditing}
+                    onDelete={() => softDeleteTask(task.id)}
+                    onUpdateTask={(updates) => updateTask(task.id, updates)}
+                    showEditor={true}
+                  />
+                </div>
+                <AddStepDivider position={index + 1} onAddStep={addStep} />
+              </motion.div>
+            ))}
+          </AnimatePresence>
         </div>
       </div>
     </div>
