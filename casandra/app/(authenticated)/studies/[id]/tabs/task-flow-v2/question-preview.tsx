@@ -11,7 +11,7 @@ interface QuestionPreviewProps {
 
 export function QuestionPreview({ question, index }: QuestionPreviewProps) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 max-w-md mx-auto">
       <div className="flex items-start gap-3">
         <span className="text-xs text-muted-foreground font-mono shrink-0 mt-0.5 w-5">
           {index + 1}.

@@ -81,3 +81,4 @@ export function DockCircle({ index, mouseY, isActive, onClick, label }: DockCirc
   );
 }
 
+

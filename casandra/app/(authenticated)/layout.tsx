@@ -79,7 +79,7 @@ export default function DashboardLayout({
     <TooltipProvider delayDuration={0}>
       <SidebarProvider>
         <AppSidebar />
-        <SidebarInset className="overflow-x-hidden min-w-0">{children}</SidebarInset>
+        <SidebarInset className="overflow-hidden min-w-0 h-svh">{children}</SidebarInset>
       </SidebarProvider>
     </TooltipProvider>
   );

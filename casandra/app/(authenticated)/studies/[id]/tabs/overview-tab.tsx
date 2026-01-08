@@ -26,7 +26,7 @@ import { api, type Study, type TesterGroup, type Vendor, type Participant, type 
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
-type RewardType = "cash" | "coupon" | "none";
+type RewardType = "cash" | "giftcard" | "none";
 type EndCondition = "end_date" | "min_responses" | "either" | "both";
 
 interface OverviewTabProps {
@@ -173,8 +173,8 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete }: Ove
     if (formData.selected_targets.length === 0) return true;
     // If reward type is not none, amount is required
     if (formData.reward_type !== "none" && (!formData.reward_amount || formData.reward_amount <= 0)) return true;
-    // If coupon, vendor is required
-    if (formData.reward_type === "coupon" && !formData.reward_vendor_id) return true;
+    // If giftcard, vendor is required
+    if (formData.reward_type === "giftcard" && !formData.reward_vendor_id) return true;
     return false;
   }, [formData.selected_targets.length, formData.reward_type, formData.reward_amount, formData.reward_vendor_id]);
 
@@ -465,14 +465,14 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete }: Ove
                         <SelectContent>
                           <SelectItem value="none">None</SelectItem>
                           <SelectItem value="cash">Cash</SelectItem>
-                          <SelectItem value="coupon">Coupon</SelectItem>
+                          <SelectItem value="giftcard">Gift Card</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
                   </div>
 
-                  {/* Vendor - only show when coupon is selected */}
-                  {formData.reward_type === "coupon" && (
+                  {/* Vendor - only show when giftcard is selected */}
+                  {formData.reward_type === "giftcard" && (
                     <div className="flex items-center justify-between">
                       <span className={labelClassName}>Vendor</span>
                       <Select

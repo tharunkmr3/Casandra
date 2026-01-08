@@ -41,7 +41,7 @@ import {
 import { api, type Study } from "@/lib/api";
 import { TaskFlowV2Tab } from "./tabs/task-flow-v2-tab";
 import { ResponsesTab } from "./tabs/responses-tab";
-import { AnalysisTab } from "./tabs/analysis-tab";
+import { InsightsTab } from "./tabs/insights-tab";
 import { OverviewTab } from "./tabs/overview-tab";
 
 export default function StudyDetailPage() {
@@ -399,10 +399,10 @@ export default function StudyDetailPage() {
                 Responses
               </TabsTrigger>
               <TabsTrigger
-                value="analysis"
+                value="insights"
                 className="px-1 py-4.5 text-[13px] cursor-pointer after:bg-blue-500!"
               >
-                Analysis
+                Insights
               </TabsTrigger>
               <TabsTrigger
                 value="start-study"
@@ -428,8 +428,8 @@ export default function StudyDetailPage() {
           <TabsContent value="responses" className="flex-1 m-0 overflow-hidden min-w-0">
             <ResponsesTab study={study} />
           </TabsContent>
-          <TabsContent value="analysis" className="flex-1 m-0 overflow-auto">
-            <AnalysisTab study={study} />
+          <TabsContent value="insights" className="flex-1 m-0 overflow-auto">
+            <InsightsTab study={study} />
           </TabsContent>
         </Tabs>
       </MainPanel>

@@ -26,16 +26,8 @@ import {
   ArrowLeft01Icon,
   Cancel01Icon,
   RefreshIcon,
-  SidebarRight01Icon,
 } from "@hugeicons/core-free-icons";
 import { ChevronRight } from "lucide-react";
-import {
-  Area,
-  AreaChart,
-  ResponsiveContainer,
-  XAxis,
-  Tooltip as RechartsTooltip,
-} from "recharts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -60,39 +52,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { EmptyState } from "@/components/shared";
-import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { api, type Study, type StudyResponse } from "@/lib/api";
-
-// Generate response data for the chart based on study data
-function generateResponseData(study: Study) {
-  const createdDate = new Date(study.created_at);
-  const today = new Date();
-  const daysDiff = Math.max(1, Math.ceil((today.getTime() - createdDate.getTime()) / (1000 * 60 * 60 * 24)));
-  const totalResponses = study.total_responses || 0;
-  
-  const data = [];
-  let cumulative = 0;
-  
-  for (let i = 0; i <= Math.min(daysDiff, 30); i++) {
-    const date = new Date(createdDate);
-    date.setDate(date.getDate() + i);
-    
-    if (i < daysDiff && totalResponses > 0) {
-      const progress = i / daysDiff;
-      cumulative = Math.round(totalResponses * Math.pow(progress, 0.7));
-    } else if (i === daysDiff) {
-      cumulative = totalResponses;
-    }
-    
-    data.push({
-      date: date.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-      responses: cumulative,
-    });
-  }
-  
-  return data;
-}
 
 interface ResponsesTabProps {
   study: Study;
@@ -120,34 +81,6 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
   const [searchInput, setSearchInput] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const searchDebounceRef = useRef<NodeJS.Timeout | null>(null);
-  const [isPanelOpen, setIsPanelOpen] = useState(true);
-  const [panelWidth, setPanelWidth] = useState(320);
-  const isResizing = useRef(false);
-  const panelRef = useRef<HTMLDivElement>(null);
-  
-  const chartData = useMemo(() => generateResponseData(study), [study]);
-  
-  // Panel resize handlers
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    if (!isResizing.current || !panelRef.current) return;
-    const containerRect = panelRef.current.parentElement?.getBoundingClientRect();
-    if (!containerRect) return;
-    const newWidth = containerRect.right - e.clientX;
-    setPanelWidth(Math.min(Math.max(280, newWidth), 500)); // min 280, max 500
-  }, []);
-  
-  const handleMouseUp = useCallback(() => {
-    isResizing.current = false;
-    document.removeEventListener('mousemove', handleMouseMove);
-    document.removeEventListener('mouseup', handleMouseUp);
-  }, [handleMouseMove]);
-  
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    isResizing.current = true;
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
-    e.preventDefault();
-  }, [handleMouseMove, handleMouseUp]);
 
   // Table state
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -297,7 +230,7 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
               }
               onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
               aria-label="Select all"
-              className="cursor-pointer"
+              className="cursor-pointer transition-transform duration-150 active:scale-95"
             />
           </div>
         ),
@@ -307,7 +240,7 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
           return (
             <div className="flex items-center justify-center relative">
               <span className={cn(
-                "text-xs text-muted-foreground/50 tabular-nums transition-opacity",
+                "text-xs text-muted-foreground/50 tabular-nums transition-opacity duration-150",
                 "group-hover:opacity-0",
                 isSelected && "opacity-0"
               )}>
@@ -318,7 +251,7 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
                 onCheckedChange={(value) => row.toggleSelected(!!value)}
                 aria-label="Select row"
                 className={cn(
-                  "cursor-pointer absolute transition-opacity",
+                  "cursor-pointer absolute transition-all duration-150 active:scale-95",
                   isSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
                 )}
               />
@@ -858,21 +791,6 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
                 })}
             </DropdownMenuContent>
           </DropdownMenu>
-
-          {/* Stats panel toggle */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant={isPanelOpen ? "secondary" : "ghost"}
-                size="icon"
-                className="size-8 cursor-pointer"
-                onClick={() => setIsPanelOpen(!isPanelOpen)}
-              >
-                <HugeiconsIcon icon={SidebarRight01Icon} size={18} />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Statistics Panel</TooltipContent>
-          </Tooltip>
             </>
           )}
         </div>
@@ -897,10 +815,10 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
             </div>
           ) : (
           <table
-            className="w-full border-collapse"
+            className="w-full border-separate border-spacing-0"
             style={{ minWidth: table.getTotalSize() }}
           >
-            <thead className="sticky top-0 z-10">
+            <thead className="sticky top-0 z-20 shadow-[0_1px_3px_0_rgba(0,0,0,0.1),0_1px_2px_-1px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_0_rgba(0,0,0,0.3),0_1px_2px_-1px_rgba(0,0,0,0.2)]">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id} className="group">
                   {headerGroup.headers.map((header, headerIndex) => {
@@ -914,14 +832,12 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
                         key={header.id}
                         className={cn(
                           "relative text-left text-xs font-medium text-muted-foreground",
-                            "py-2",
-                            isFirstColumn ? "px-0" : "px-3",
-                            "border-b border-border",
-                            !isLastHeader && "border-r border-border/60",
-                          isFirstColumn 
-                              ? "sticky left-0 z-20 bg-background shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]" 
-                            : "bg-muted/20 dark:bg-muted/10",
-                          canSort && "cursor-pointer select-none hover:bg-muted/40"
+                          "py-2 bg-muted",
+                          isFirstColumn ? "px-0" : "px-3",
+                          "border-b border-border",
+                          !isLastHeader && "border-r border-border/60",
+                          isFirstColumn && "sticky left-0 z-30 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]",
+                          canSort && "cursor-pointer select-none hover:bg-muted/50"
                         )}
                         style={{ width: header.getSize() }}
                         onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
@@ -979,12 +895,13 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
                         <td
                           key={cell.id}
                           className={cn(
-                              "py-2",
+                              "py-2 transition-colors duration-150 border-b border-border/40",
                               isFirstColumn ? "px-0" : "px-3",
                               !isLastColumn && "border-r border-border/50",
                               isFirstColumn && "sticky left-0 z-10 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]",
-                              isFirstColumn && isSelected && "bg-blue-50 dark:bg-blue-950/30",
-                              isFirstColumn && !isSelected && "bg-background group-hover:bg-muted/30"
+                              isSelected 
+                                ? "bg-blue-50 dark:bg-blue-950/30" 
+                                : "bg-background group-hover:bg-[#252525]"
                           )}
                           style={{ width: cell.column.getSize() }}
                         >
@@ -1051,187 +968,6 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
           </div>
         )}
       </div>
-
-      {/* Statistics Panel */}
-      <div 
-        ref={panelRef}
-        className={cn(
-          "shrink-0 border-l border-border bg-background overflow-hidden text-[13px] relative transition-[width,opacity] duration-300 ease-out flex flex-col",
-          isPanelOpen ? "opacity-100" : "opacity-0 pointer-events-none",
-          !isPanelOpen && "border-l-0"
-        )}
-        style={{ width: isPanelOpen ? panelWidth : 0 }}
-      >
-        {/* Resize handle */}
-        <div
-          onMouseDown={handleMouseDown}
-          className="absolute left-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-primary/50 transition-colors z-10"
-        />
-        
-        {/* Panel Header */}
-        <div 
-          className={cn(
-            "shrink-0 h-12 px-5 border-b-[0.5px] border-border bg-background flex items-center justify-between transition-opacity duration-300 ease-out",
-            isPanelOpen ? "opacity-100" : "opacity-0"
-          )}
-          style={{ width: panelWidth }}
-        >
-          <h2 className="text-sm font-semibold">Statistics</h2>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 w-7 p-0 cursor-pointer"
-            onClick={() => setIsPanelOpen(false)}
-          >
-            <HugeiconsIcon icon={Cancel01Icon} size={14} />
-          </Button>
-        </div>
-        
-        {/* Panel Content */}
-        <div 
-          className={cn(
-            "flex-1 p-5 space-y-8 overflow-y-auto transition-opacity duration-300 ease-out",
-            isPanelOpen ? "opacity-100" : "opacity-0"
-          )}
-          style={{ width: panelWidth }}
-        >
-          {/* Progress Section */}
-          <section>
-            <div className="mb-2 pb-3">
-              <h2 className="text-base font-semibold">Progress</h2>
-            </div>
-            <Separator className="mb-5" />
-                
-                {/* Stats Row */}
-                <div className="grid grid-cols-3 gap-4 mb-5">
-                  <div>
-                    <p className="text-muted-foreground mb-1">Responses</p>
-                    <p className="text-xl font-semibold">{study.total_responses || 0}</p>
-                  </div>
-                  
-                  <div>
-                    <p className="text-muted-foreground mb-1">Target</p>
-                    <p className="text-xl font-semibold">{study.target_responses || "—"}</p>
-                  </div>
-                  
-                  <div>
-                    <p className="text-muted-foreground mb-1">Done</p>
-                    <p className="text-xl font-semibold">
-                      {study.target_responses 
-                        ? `${Math.min(100, Math.round((study.total_responses / study.target_responses) * 100))}%`
-                        : "—"}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Response Chart */}
-                <div>
-                  <p className="text-muted-foreground mb-3">Response Growth</p>
-                  <div className="h-32">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={chartData} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
-                        <defs>
-                          <linearGradient id="panelResponseGradient" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.3} />
-                            <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
-                          </linearGradient>
-                        </defs>
-                        <XAxis 
-                          dataKey="date" 
-                          axisLine={false}
-                          tickLine={false}
-                          tick={{ fontSize: 10, fill: "#9ca3af" }}
-                          interval="preserveStartEnd"
-                          ticks={chartData.length > 1 ? [chartData[0].date, chartData[chartData.length - 1].date] : undefined}
-                        />
-                        <RechartsTooltip
-                          contentStyle={{
-                            backgroundColor: "#222222",
-                            border: "none",
-                            borderRadius: "8px",
-                            fontSize: "12px",
-                          }}
-                          labelStyle={{ color: "#d1d5db" }}
-                          itemStyle={{ color: "#93c5fd" }}
-                          cursor={false}
-                        />
-                        <Area
-                          type="monotone"
-                          dataKey="responses"
-                          stroke="#3b82f6"
-                          strokeWidth={2}
-                          fill="url(#panelResponseGradient)"
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-              </section>
-
-              {/* Performance Section */}
-              <section>
-                <div className="mb-2 pb-3">
-                  <h2 className="text-base font-semibold">Performance</h2>
-                </div>
-                <Separator className="mb-5" />
-                
-                <div className="space-y-3">
-                  <div className="flex items-center py-1.5">
-                    <span className="text-muted-foreground w-36 shrink-0">Avg. Time</span>
-                    <span className="font-medium">
-                      {study.average_completion_time
-                        ? `${Math.round(study.average_completion_time / 60)} min`
-                        : "—"}
-                    </span>
-                  </div>
-                  
-                  <div className="flex items-center py-1.5">
-                    <span className="text-muted-foreground w-36 shrink-0">Completion</span>
-                    <span className="font-medium">
-                      {study.target_responses 
-                        ? `${Math.min(100, Math.round((study.total_responses / study.target_responses) * 100))}%`
-                        : "—"}
-                    </span>
-                  </div>
-                  
-                  <div className="flex items-center py-1.5">
-                    <span className="text-muted-foreground w-36 shrink-0">Days Active</span>
-                    <span className="font-medium">
-                      {Math.ceil((new Date().getTime() - new Date(study.created_at).getTime()) / (1000 * 60 * 60 * 24))}
-                    </span>
-                  </div>
-                </div>
-            </section>
-
-            {/* Timeline Section */}
-            <section>
-              <div className="mb-2 pb-3">
-                <h2 className="text-base font-semibold">Timeline</h2>
-              </div>
-              <Separator className="mb-5" />
-              
-              <div className="space-y-3">
-                <div className="flex items-center py-1.5">
-                  <span className="text-muted-foreground w-36 shrink-0">Started</span>
-                  <span className="font-medium">
-                    {study.status === "draft" 
-                      ? "Not started" 
-                      : new Date(study.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                  </span>
-                </div>
-                
-                <div className="flex items-center py-1.5">
-                  <span className="text-muted-foreground w-36 shrink-0">End Date</span>
-                  <span className="font-medium">
-                    {study.end_date 
-                      ? new Date(study.end_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-                      : "—"}
-                  </span>
-                </div>
-              </div>
-            </section>
-          </div>
-        </div>
     </div>
   );
 }

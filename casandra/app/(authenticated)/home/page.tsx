@@ -32,23 +32,8 @@ import {
 } from "@/components/ui/select";
 import { api, type Product, type Study } from "@/lib/api";
 import { cn } from "@/lib/utils";
-
-// Thumbnail gradient based on study name hash
-function getGradient(str: string): string {
-  const gradients = [
-    "from-violet-500/20 via-purple-500/10 to-fuchsia-500/20",
-    "from-blue-500/20 via-cyan-500/10 to-teal-500/20",
-    "from-emerald-500/20 via-green-500/10 to-lime-500/20",
-    "from-amber-500/20 via-orange-500/10 to-red-500/20",
-    "from-rose-500/20 via-pink-500/10 to-purple-500/20",
-    "from-indigo-500/20 via-blue-500/10 to-cyan-500/20",
-  ];
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return gradients[Math.abs(hash) % gradients.length];
-}
+import { ProgressiveBlur } from "@/components/motion-primitives/progressive-blur";
+import { GenerativeCardBg } from "@/components/ui/generative-card-bg";
 
 // Editable title component
 function EditableTitle({
@@ -109,13 +94,13 @@ function EditableTitle({
         onBlur={handleSave}
         onKeyDown={handleKeyDown}
         onClick={(e) => e.preventDefault()}
-        className="text-sm font-medium bg-transparent border-none outline-none border-b border-foreground w-full cursor-text underline underline-offset-2 decoration-foreground/50"
+        className="text-sm font-medium bg-transparent border-none outline-none text-white w-full cursor-text underline underline-offset-2 decoration-white/50"
       />
     );
   }
 
   return (
-    <p className="text-sm font-medium truncate">{initialName}</p>
+    <p className="text-sm font-medium text-white truncate">{initialName}</p>
   );
 }
 
@@ -127,6 +112,7 @@ export default function HomePage() {
   const [sortBy, setSortBy] = useState<string>("recent");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [editingStudyId, setEditingStudyId] = useState<string | null>(null);
+  const [hoveredStudyId, setHoveredStudyId] = useState<string | null>(null);
 
   const contentRef = useRef<HTMLDivElement>(null);
   const hasAnimated = useRef(false);
@@ -313,171 +299,171 @@ export default function HomePage() {
             <div className="grid grid-cols-4 gap-4">
               {filteredStudies.map((study) => {
                 const isEditing = editingStudyId === study.id;
+                const isHovered = hoveredStudyId === study.id;
                 
                 return (
-                  <Card key={study.id} className="p-0 overflow-hidden group">
+                  <Card 
+                    key={study.id} 
+                    className="p-0 overflow-hidden group transition-transform duration-300 ease-out hover:scale-[1.02]"
+                    onMouseEnter={() => setHoveredStudyId(study.id)}
+                    onMouseLeave={() => setHoveredStudyId(null)}
+                  >
                     {isEditing ? (
                       // When editing, don't use Link wrapper
                       <div className="block cursor-default relative">
-                        {/* Thumbnail */}
-                        <div className={cn(
-                          "relative h-44 bg-linear-to-br",
-                          getGradient(study.name)
-                        )} />
-
-                        {/* Card Content */}
-                        <div className="p-3 flex justify-between gap-1">
-                          <div className="flex-col flex-1 min-w-0">
-                            {/* Line 1: Study name (editable) */}
-                            <EditableTitle
-                              studyId={study.id}
-                              initialName={study.name}
-                              isEditing={isEditing}
-                              onSave={handleRenameStudy}
-                              onCancel={() => setEditingStudyId(null)}
-                            />
-                            
-                            {/* Line 2: Product name · Edited date */}
-                            <div className="flex items-center gap-1.5 mt-1">
-                              <span className="text-xs text-muted-foreground truncate">
-                                {getProductName(study.product_id)}
+                        <div className="relative h-52 overflow-hidden">
+                          <GenerativeCardBg seed={study.background_seed || study.id} isHovered={isHovered} />
+                          {/* Status tag - top left, visible on hover */}
+                          <div className="absolute top-3 left-3 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
+                            {study.status === "active" ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-emerald-500/20 backdrop-blur-sm text-xs tabular-nums text-emerald-300">
+                                {study.total_responses || 0}
+                                {study.target_responses && <span className="text-emerald-300/50">/{study.target_responses}</span>}
                               </span>
-                              <span className="w-1 h-1 bg-muted-foreground/50 rounded-full shrink-0"></span>
-                              <span className="text-xs text-muted-foreground/70 whitespace-nowrap">
-                                Edited {new Date(study.updated_at || study.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                            ) : (
+                              <span className={cn(
+                                "inline-flex items-center px-2 py-0.5 rounded-sm text-xs capitalize backdrop-blur-sm",
+                                study.status === "draft" && "bg-white/10 text-white/70",
+                                study.status === "paused" && "bg-amber-500/20 text-amber-300",
+                                study.status === "completed" && "bg-blue-500/20 text-blue-300",
+                                study.status === "archived" && "bg-white/10 text-white/70"
+                              )}>
+                                {study.status}
                               </span>
-                            </div>
-
-                            {/* Line 3: Status tag or Response count (only when active) */}
-                            <div className="mt-2">
-                              {study.status === "active" ? (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-emerald-500/10 text-xs tabular-nums text-emerald-600 dark:text-emerald-400">
-                                  {study.total_responses || 0}
-                                  {study.target_responses && <span className="text-emerald-600/50 dark:text-emerald-400/50">/{study.target_responses}</span>}
+                            )}
+                          </div>
+                          <ProgressiveBlur
+                            className="pointer-events-none absolute bottom-0 left-0 h-[60%] w-full"
+                            blurIntensity={6}
+                          />
+                          {/* Card Content - overlaid on gradient */}
+                          <div className="absolute bottom-0 left-0 right-0 p-4">
+                            <div className="flex-col flex-1 min-w-0">
+                              {/* Study name (editable) */}
+                              <EditableTitle
+                                studyId={study.id}
+                                initialName={study.name}
+                                isEditing={isEditing}
+                                onSave={handleRenameStudy}
+                                onCancel={() => setEditingStudyId(null)}
+                              />
+                              
+                              {/* Product name · Edited date */}
+                              <div className="flex items-center gap-1.5 mt-1.5">
+                                <span className="text-xs text-white/80 truncate">
+                                  {getProductName(study.product_id)}
                                 </span>
-                              ) : (
-                                <span className={cn(
-                                  "inline-flex items-center px-2 py-0.5 rounded-sm text-xs capitalize",
-                                  study.status === "draft" && "bg-muted text-muted-foreground",
-                                  study.status === "paused" && "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-                                  study.status === "completed" && "bg-blue-500/10 text-blue-600 dark:text-blue-400",
-                                  study.status === "archived" && "bg-muted text-muted-foreground"
-                                )}>
-                                  {study.status}
+                                <span className="w-1 h-1 bg-white/50 rounded-full shrink-0"></span>
+                                <span className="text-xs text-white/60 whitespace-nowrap">
+                                  Edited {new Date(study.updated_at || study.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
                                 </span>
-                              )}
-                            </div>
-                        </div>
-                        </div>
-                  </div>
-                ) : (
-                      // Normal state with Link
-                    <Link
-                      href={`/studies/${study.id}`}
-                        className="block cursor-pointer relative"
-                      >
-                        {/* Thumbnail */}
-                        <div className={cn(
-                          "relative h-44 bg-linear-to-br",
-                          getGradient(study.name)
-                        )} />
-
-                        {/* Card Content */}
-                        <div className="p-3 flex justify-between gap-1">
-                          <div className="flex-col flex-1 min-w-0">
-                            {/* Line 1: Study name */}
-                            <EditableTitle
-                              studyId={study.id}
-                              initialName={study.name}
-                              isEditing={false}
-                              onSave={handleRenameStudy}
-                              onCancel={() => setEditingStudyId(null)}
-                            />
-                            
-                            {/* Line 2: Product name · Edited date */}
-                            <div className="flex items-center gap-1.5 mt-1">
-                              <span className="text-xs text-muted-foreground truncate">
-                                {getProductName(study.product_id)}
-                              </span>
-                              <span className="w-1 h-1 bg-muted-foreground/50 rounded-full shrink-0"></span>
-                              <span className="text-xs text-muted-foreground/70 whitespace-nowrap">
-                                Edited {new Date(study.updated_at || study.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                              </span>
-                            </div>
-
-                            {/* Line 3: Status tag or Response count (only when active) */}
-                            <div className="mt-2">
-                              {study.status === "active" ? (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-emerald-500/10 text-xs tabular-nums text-emerald-600 dark:text-emerald-400">
-                                  {study.total_responses || 0}
-                                  {study.target_responses && <span className="text-emerald-600/50 dark:text-emerald-400/50">/{study.target_responses}</span>}
-                                </span>
-                              ) : (
-                                <span className={cn(
-                                  "inline-flex items-center px-2 py-0.5 rounded-sm text-xs capitalize",
-                                  study.status === "draft" && "bg-muted text-muted-foreground",
-                                  study.status === "paused" && "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-                                  study.status === "completed" && "bg-blue-500/10 text-blue-600 dark:text-blue-400",
-                                  study.status === "archived" && "bg-muted text-muted-foreground"
-                                )}>
-                                  {study.status}
-                                </span>
-                              )}
+                              </div>
                             </div>
                           </div>
-                          {/* Menu button - show on hover or when open */}
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon-lg"
-                                className="size-7 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 data-[state=open]:bg-muted hover:bg-muted cursor-pointer transition-opacity"
-                                onClick={(e) => e.preventDefault()}
-                              >
-                                <HugeiconsIcon icon={MoreHorizontalIcon} size={14} strokeWidth={2} />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent 
-                              align="end" 
-                              className="w-40 bg-background dark:bg-muted border-[0.5px] border-border"
-                            >
-                              <DropdownMenuItem
-                                className="cursor-pointer text-xs hover:bg-foreground/10!"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  router.push(`/studies/${study.id}`);
-                                }}
-                              >
-                                <HugeiconsIcon icon={ChartLineData03Icon} size={14} strokeWidth={2} />
-                                Open
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                className="cursor-pointer text-xs hover:bg-foreground/10!"
-                                onClick={(e) => handleStartRename(study.id, e)}
-                              >
-                                <HugeiconsIcon icon={Edit02Icon} size={14} strokeWidth={2} />
-                                Rename
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                className="cursor-pointer text-xs hover:bg-foreground/10!"
-                                onClick={(e) => handleDuplicateStudy(study, e)}
-                              >
-                                <HugeiconsIcon icon={Copy01Icon} size={14} strokeWidth={2} />
-                                Duplicate
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                className="cursor-pointer text-xs hover:bg-foreground/10!"
-                                onClick={(e) => handleDeleteStudy(study.id, e)}
-                              >
-                                <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={2} />
-                                Delete
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                        </div>
                       </div>
-                    </Link>
-                )}
+                    ) : (
+                      // Normal state with Link
+                      <Link
+                        href={`/studies/${study.id}`}
+                        className="block cursor-pointer relative"
+                      >
+                        <div className="relative h-52 overflow-hidden">
+                          <GenerativeCardBg seed={study.background_seed || study.id} isHovered={isHovered} />
+                          {/* Status tag - top left, visible on hover */}
+                          <div className="absolute top-3 left-3 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
+                            {study.status === "active" ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-emerald-500/20 backdrop-blur-sm text-xs tabular-nums text-emerald-300">
+                                {study.total_responses || 0}
+                                {study.target_responses && <span className="text-emerald-300/50">/{study.target_responses}</span>}
+                              </span>
+                            ) : (
+                              <span className={cn(
+                                "inline-flex items-center px-2 py-0.5 rounded-sm text-xs capitalize backdrop-blur-sm",
+                                study.status === "draft" && "bg-white/10 text-white/70",
+                                study.status === "paused" && "bg-amber-500/20 text-amber-300",
+                                study.status === "completed" && "bg-blue-500/20 text-blue-300",
+                                study.status === "archived" && "bg-white/10 text-white/70"
+                              )}>
+                                {study.status}
+                              </span>
+                            )}
+                          </div>
+                          <ProgressiveBlur
+                            className="pointer-events-none absolute bottom-0 left-0 h-[60%] w-full"
+                            blurIntensity={6}
+                          />
+                          {/* Card Content - overlaid on gradient */}
+                          <div className="absolute bottom-0 left-0 right-0 p-4 flex justify-between gap-1 items-end">
+                            <div className="flex-col flex-1 min-w-0">
+                              {/* Study name */}
+                              <p className="text-sm font-medium text-white truncate">{study.name}</p>
+                              
+                              {/* Product name · Edited date */}
+                              <div className="flex items-center gap-1.5 mt-1.5">
+                                <span className="text-xs text-white/80 truncate">
+                                  {getProductName(study.product_id)}
+                                </span>
+                                <span className="w-1 h-1 bg-white/50 rounded-full shrink-0"></span>
+                                <span className="text-xs text-white/60 whitespace-nowrap">
+                                  Edited {new Date(study.updated_at || study.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                                </span>
+                              </div>
+                            </div>
+                            {/* Menu button - show on hover or when open */}
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-lg"
+                                  className="size-7 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 data-[state=open]:bg-white/20 hover:bg-white/20 dark:hover:bg-white/10 text-white cursor-pointer transition-opacity"
+                                  onClick={(e) => e.preventDefault()}
+                                >
+                                  <HugeiconsIcon icon={MoreHorizontalIcon} size={14} strokeWidth={2} />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent 
+                                align="end" 
+                                className="w-40 bg-background dark:bg-muted border-[0.5px] border-border"
+                              >
+                                <DropdownMenuItem
+                                  className="cursor-pointer text-xs hover:bg-foreground/10!"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    router.push(`/studies/${study.id}`);
+                                  }}
+                                >
+                                  <HugeiconsIcon icon={ChartLineData03Icon} size={14} strokeWidth={2} />
+                                  Open
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  className="cursor-pointer text-xs hover:bg-foreground/10!"
+                                  onClick={(e) => handleStartRename(study.id, e)}
+                                >
+                                  <HugeiconsIcon icon={Edit02Icon} size={14} strokeWidth={2} />
+                                  Rename
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  className="cursor-pointer text-xs hover:bg-foreground/10!"
+                                  onClick={(e) => handleDuplicateStudy(study, e)}
+                                >
+                                  <HugeiconsIcon icon={Copy01Icon} size={14} strokeWidth={2} />
+                                  Duplicate
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  className="cursor-pointer text-xs hover:bg-foreground/10!"
+                                  onClick={(e) => handleDeleteStudy(study.id, e)}
+                                >
+                                  <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={2} />
+                                  Delete
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                        </div>
+                      </Link>
+                    )}
             </Card>
                 );
               })}

@@ -356,7 +356,7 @@ export default function VendorsPage() {
               description={
                 searchQuery || statusFilter !== "all"
                   ? "Try adjusting your filters"
-                  : "Add your first coupon vendor to offer rewards"
+                  : "Add your first gift card vendor to offer rewards"
               }
               action={
                 !searchQuery && statusFilter === "all"
@@ -533,7 +533,7 @@ export default function VendorsPage() {
           <DialogHeader>
             <DialogTitle>Add Vendor</DialogTitle>
             <DialogDescription>
-              Add a new coupon vendor for tester rewards
+              Add a new gift card vendor for tester rewards
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">

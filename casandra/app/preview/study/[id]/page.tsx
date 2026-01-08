@@ -300,7 +300,7 @@ export default function StudyPreviewPage() {
     if (!study) return "";
     if (study.reward_type === "none") return "No reward";
     if (study.reward_type === "cash") return `$${study.reward_amount?.toFixed(2)} cash`;
-    if (study.reward_type === "coupon") return `$${study.reward_amount?.toFixed(2)} coupon`;
+    if (study.reward_type === "giftcard") return `$${study.reward_amount?.toFixed(2)} gift card`;
     return "";
   };
 

@@ -40,9 +40,20 @@ export function TaskSlide({
   showEditor = true,
   onStartEditing
 }: TaskSlideProps) {
-  const [editValue, setEditValue] = useState(task.data.label || "Untitled Task");
   const [isEditingLocal, setIsEditingLocal] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  
+  // Use task label directly when not editing, local state when editing
+  const taskLabel = task.data.label || "Untitled Task";
+  const [localEditValue, setLocalEditValue] = useState(taskLabel);
+  
+  // The displayed/edited value: use local state when editing, otherwise use prop
+  const editValue = isEditingLocal ? localEditValue : taskLabel;
+  
+  // Wrapper to update local state
+  const setEditValue = (value: string) => {
+    setLocalEditValue(value);
+  };
   
   // Combined editing state (external or local)
   const isCurrentlyEditing = isEditing || isEditingLocal;
@@ -51,11 +62,6 @@ export function TaskSlide({
   const hasPrototype = task.data.type === "prototype" && task.data.prototypeUrl;
   const hasContent = hasMedia || hasPrototype;
   const questions = task.data.questions || [];
-  
-  // Sync editValue when task changes
-  useEffect(() => {
-    setEditValue(task.data.label || "Untitled Task");
-  }, [task.data.label]);
   
   // Focus and select input when editing starts
   useEffect(() => {
@@ -84,6 +90,7 @@ export function TaskSlide({
   };
   
   const handleDoubleClick = () => {
+    setLocalEditValue(taskLabel); // Sync local state with current prop before editing
     setIsEditingLocal(true);
     onStartEditing?.();
   };
@@ -199,32 +206,74 @@ export function TaskSlide({
 
       {/* Slide Content - Preview Mode */}
       {hasContent ? (
-        <div className="flex flex-col lg:flex-row flex-1 min-h-0 bg-black">
+        <div className="flex flex-col lg:flex-row flex-1 min-h-0 bg-neutral-100 dark:bg-neutral-800 shadow-md">
           {/* Left Panel - Media/Prototype */}
-          <div className="lg:w-[60%] p-6 flex items-center justify-center bg-black">
+          <div className="lg:w-[50%] p-6 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700/50 transition-colors">
             {hasMedia && <MediaViewer mediaItems={task.data.mediaItems || []} />}
             {hasPrototype && <PrototypeViewer url={task.data.prototypeUrl || ""} />}
           </div>
 
           {/* Right Panel - Instructions & Questions */}
-          <div className="lg:w-[40%] p-6 border-t lg:border-t-0 lg:border-l border-border/30 overflow-y-auto bg-black">
+          <div className="lg:w-[50%] p-10 border-t lg:border-t-0 lg:border-l border-border/30 overflow-y-auto bg-neutral-100 dark:bg-neutral-800 flex items-center">
+            <div className="w-full max-w-md">
+              {/* Instructions */}
+              {task.data.instructions && (
+                <div className="mb-6">
+                  <div className="flex items-center gap-2 text-sm font-medium mb-3">
+                    <HugeiconsIcon icon={InformationCircleIcon} size={16} className="text-blue-500" />
+                    Instructions
+                  </div>
+                  <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed text-left">
+                    {task.data.instructions}
+                  </p>
+                </div>
+              )}
+
+              {/* Questions */}
+              {questions.length > 0 && (
+                <div>
+                  {task.data.instructions && <div className="border-t border-border/30 mb-6" />}
+                  <p className="text-sm font-medium mb-5 text-left">
+                    Questions <span className="text-muted-foreground font-normal">({questions.length})</span>
+                  </p>
+                  <div className="space-y-5">
+                    {questions.map((question, qIndex) => (
+                      <QuestionPreview key={question.id} question={question} index={qIndex} />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {!task.data.instructions && questions.length === 0 && (
+                <p className="text-sm text-muted-foreground italic text-left">
+                  No instructions or questions added for this task.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
+        // Centered layout for questionnaire-only tasks
+        <div className="p-10 bg-neutral-100 dark:bg-neutral-800 shadow-md flex-1 min-h-0 overflow-y-auto flex items-center justify-center">
+          <div className="w-full max-w-md mx-auto">
             {/* Instructions */}
             {task.data.instructions && (
-              <div className="mb-6">
-                <div className="flex items-center gap-2 text-sm font-medium mb-3">
+              <div className="mb-8">
+                <div className="flex items-center gap-2 text-sm font-medium mb-4">
                   <HugeiconsIcon icon={InformationCircleIcon} size={16} className="text-blue-500" />
                   Instructions
                 </div>
-                <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
-                  {task.data.instructions}
-                </p>
+                <div className="bg-muted/50 rounded-lg p-5">
+                  <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
+                    {task.data.instructions}
+                  </p>
+                </div>
               </div>
             )}
 
             {/* Questions */}
             {questions.length > 0 && (
-              <div>
-                {task.data.instructions && <div className="border-t border-border/30 mb-6" />}
+              <div className="max-w-md mx-auto">
                 <p className="text-sm font-medium mb-5">
                   Questions <span className="text-muted-foreground font-normal">({questions.length})</span>
                 </p>
@@ -237,51 +286,13 @@ export function TaskSlide({
             )}
 
             {!task.data.instructions && questions.length === 0 && (
-              <p className="text-sm text-muted-foreground italic">
-                No instructions or questions added for this task.
-              </p>
-            )}
-          </div>
-        </div>
-      ) : (
-        // Full width layout for questionnaire-only tasks
-        <div className="p-6 bg-black flex-1 min-h-0 overflow-y-auto">
-          {/* Instructions */}
-          {task.data.instructions && (
-            <div className="mb-6 max-w-3xl">
-              <div className="flex items-center gap-2 text-sm font-medium mb-3">
-                <HugeiconsIcon icon={InformationCircleIcon} size={16} className="text-blue-500" />
-                Instructions
-              </div>
-              <div className="bg-muted/50 rounded-lg p-4">
-                <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
-                  {task.data.instructions}
+              <div className="h-full flex items-center justify-center">
+                <p className="text-sm text-muted-foreground italic">
+                  No content added for this task yet.
                 </p>
               </div>
-            </div>
-          )}
-
-          {/* Questions */}
-          {questions.length > 0 && (
-            <div className="max-w-3xl">
-              <p className="text-sm font-medium mb-4">
-                Questions <span className="text-muted-foreground font-normal">({questions.length})</span>
-              </p>
-              <div className="space-y-4">
-                {questions.map((question, qIndex) => (
-                  <QuestionPreview key={question.id} question={question} index={qIndex} />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {!task.data.instructions && questions.length === 0 && (
-            <div className="h-full flex items-center justify-center">
-              <p className="text-sm text-muted-foreground italic">
-                No content added for this task yet.
-              </p>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -28,7 +28,12 @@ export function MainPanel({ children, className, noPadding }: MainPanelProps) {
   return (
     <div
       ref={contentRef}
-      className={cn("flex-1 overflow-auto min-w-0", !noPadding && "p-6", className)}
+      className={cn(
+        "flex-1 min-w-0 min-h-0",
+        // When noPadding, children handle their own overflow; otherwise allow scroll
+        noPadding ? "overflow-hidden" : "overflow-auto p-6",
+        className
+      )}
     >
       {children}
     </div>

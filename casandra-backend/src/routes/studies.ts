@@ -19,11 +19,13 @@ interface Study {
   name: string;
   goal: string | null;
   instructions: string | null;
+  welcome_message: string | null;
+  background_seed: string | null;
   status: "draft" | "active" | "paused" | "completed" | "archived";
   study_type: "survey" | "prototype" | "ab_test" | "media" | "combined";
   target_responses: number | null;
   end_date: string | null;
-  reward_type: "cash" | "coupon" | "none";
+  reward_type: "cash" | "giftcard" | "none";
   reward_amount: number | null;
   reward_vendor_id: string | null;
   tester_group_id: string | null;
@@ -299,6 +301,8 @@ router.put(
         name,
         goal,
         instructions,
+        welcome_message,
+        background_seed,
         status,
         study_type,
         target_responses,
@@ -317,6 +321,8 @@ router.put(
           name,
           goal,
           instructions,
+          welcome_message,
+          background_seed,
           status,
           study_type,
           target_responses,

@@ -363,7 +363,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
               <Skeleton className="h-3 w-24" />
               <Skeleton className="h-3 w-16" />
             </div>
-            <div className="flex-1 bg-black p-8 flex flex-col items-center justify-center gap-4">
+            <div className="flex-1 bg-neutral-100 dark:bg-neutral-800 shadow-md p-8 flex flex-col items-center justify-center gap-4">
               <Skeleton className="h-8 w-48 bg-muted" />
               <Skeleton className="h-4 w-64 bg-muted" />
               <Skeleton className="h-20 w-full max-w-md bg-muted rounded-lg" />
@@ -376,7 +376,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
               <Skeleton className="h-3 w-32" />
               <Skeleton className="h-3 w-20" />
             </div>
-            <div className="flex flex-1 bg-black">
+            <div className="flex flex-1 bg-neutral-100 dark:bg-neutral-800 shadow-md">
               <div className="w-[60%] p-6 flex items-center justify-center">
                 <Skeleton className="w-full h-48 bg-muted rounded-lg" />
               </div>
@@ -475,7 +475,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
             }}
             className="opacity-0 p-8 pl-0 py-4"
           >
-            <IntroSlide study={study} totalTasks={tasks.length} />
+            <IntroSlide study={study} totalTasks={tasks.length} onUpdate={onUpdate} />
           </div>
           
           <AddStepDivider position={0} onAddStep={addStep} />
