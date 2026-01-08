@@ -1,6 +1,5 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   InformationCircleIcon,
@@ -18,138 +17,33 @@ interface TaskSlideProps {
   index: number;
   totalTasks: number;
   studyId: string;
-  isEditing?: boolean;
-  onUpdateLabel?: (label: string) => void;
-  onFinishEditing?: () => void;
   onDelete?: () => void;
   onUpdateTask?: (updates: Partial<TaskFlowNode["data"]>) => void;
   showEditor?: boolean;
-  onStartEditing?: () => void;
 }
 
 export function TaskSlide({ 
   task, 
-  index, 
-  totalTasks, 
   studyId,
-  isEditing, 
-  onUpdateLabel, 
-  onFinishEditing, 
   onDelete,
   onUpdateTask,
   showEditor = true,
-  onStartEditing
 }: TaskSlideProps) {
-  const [isEditingLocal, setIsEditingLocal] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  
-  // Use task label directly when not editing, local state when editing
-  const taskLabel = task.data.label || "Untitled Task";
-  const [localEditValue, setLocalEditValue] = useState(taskLabel);
-  
-  // The displayed/edited value: use local state when editing, otherwise use prop
-  const editValue = isEditingLocal ? localEditValue : taskLabel;
-  
-  // Wrapper to update local state
-  const setEditValue = (value: string) => {
-    setLocalEditValue(value);
-  };
-  
-  // Combined editing state (external or local)
-  const isCurrentlyEditing = isEditing || isEditingLocal;
-  
   const hasMedia = task.data.type === "media" && (task.data.mediaItems?.length || 0) > 0;
   const hasPrototype = task.data.type === "prototype" && task.data.prototypeUrl;
   const hasContent = hasMedia || hasPrototype;
   const questions = task.data.questions || [];
-  
-  // Focus and select input when editing starts
-  useEffect(() => {
-    if (isCurrentlyEditing && inputRef.current) {
-      inputRef.current.focus();
-      inputRef.current.select();
-    }
-  }, [isCurrentlyEditing]);
-  
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      onUpdateLabel?.(editValue);
-      setIsEditingLocal(false);
-      onFinishEditing?.();
-    } else if (e.key === "Escape") {
-      setEditValue(task.data.label || "Untitled Task");
-      setIsEditingLocal(false);
-      onFinishEditing?.();
-    }
-  };
-  
-  const handleBlur = () => {
-    onUpdateLabel?.(editValue);
-    setIsEditingLocal(false);
-    onFinishEditing?.();
-  };
-  
-  const handleDoubleClick = () => {
-    setLocalEditValue(taskLabel); // Sync local state with current prop before editing
-    setIsEditingLocal(true);
-    onStartEditing?.();
-  };
 
   // Render editor view
   if (showEditor) {
     return (
-      <div className="aspect-video border-b border-border rounded-md overflow-hidden flex flex-col group/slide">
-        {/* Slide Header */}
-        <div className="py-1 flex items-center justify-between bg-background/50 shrink-0">
-          <div className="flex items-center gap-1">
-            <div>
-              {isCurrentlyEditing ? (
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={editValue}
-                  onChange={(e) => setEditValue(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  onBlur={handleBlur}
-                  className="font-semibold text-[12px] text-blue-500 bg-transparent border-none outline-none"
-                  placeholder="Enter task name..."
-                />
-              ) : (
-                <h3 
-                  className="font-semibold text-[12px] text-foreground cursor-pointer hover:text-blue-500 transition-colors select-none"
-                  onDoubleClick={handleDoubleClick}
-                  title="Double-click to rename"
-                >
-                  {task.data.label || "Untitled Task"}
-                </h3>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[12px] text-muted-foreground">
-              Task {index + 1} of {totalTasks}
-            </span>
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    onClick={onDelete}
-                    className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all cursor-pointer"
-                  >
-                    <HugeiconsIcon icon={Delete02Icon} size={14} />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>Delete task</TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          </div>
-        </div>
-
-        {/* Editor Content */}
+      <div className="h-full flex flex-col group/slide overflow-hidden rounded-lg border border-border/50">
+        {/* Editor Content with Delete Button */}
         <TaskSlideEditor 
           task={task}
           studyId={studyId}
-          onSave={(updates) => onUpdateTask?.(updates)} 
+          onSave={(updates) => onUpdateTask?.(updates)}
+          onDelete={onDelete}
         />
       </div>
     );
@@ -157,53 +51,24 @@ export function TaskSlide({
 
   // Render preview view (original preview code)
   return (
-    <div className="aspect-video border-b border-border rounded-md overflow-hidden flex flex-col group/slide">
-      {/* Slide Header */}
-      <div className="py-1 flex items-center justify-between bg-background/50 shrink-0">
-        <div className="flex items-center gap-1">
-          <div>
-            {isCurrentlyEditing ? (
-              <input
-                ref={inputRef}
-                type="text"
-                value={editValue}
-                onChange={(e) => setEditValue(e.target.value)}
-                onKeyDown={handleKeyDown}
-                onBlur={handleBlur}
-                className="font-semibold text-[12px] text-blue-500 bg-transparent border-none outline-none"
-                placeholder="Enter task name..."
-              />
-            ) : (
-              <h3 
-                className="font-semibold text-[12px] text-foreground cursor-pointer hover:text-blue-500 transition-colors select-none"
-                onDoubleClick={handleDoubleClick}
-                title="Double-click to rename"
+    <div className="relative h-full flex flex-col group/slide overflow-hidden rounded-lg border border-border/50">
+      {/* Delete button - visible on hover */}
+      <div className="absolute top-4 right-4 opacity-0 group-hover/slide:opacity-100 transition-opacity z-10">
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                onClick={onDelete}
+                className="p-2 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all cursor-pointer"
               >
-                {task.data.label || "Untitled Task"}
-              </h3>
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-[12px] text-muted-foreground">
-            Task {index + 1} of {totalTasks}
-          </span>
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  onClick={onDelete}
-                  className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all cursor-pointer"
-                >
-                  <HugeiconsIcon icon={Delete02Icon} size={14} />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>Delete task</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        </div>
+                <HugeiconsIcon icon={Delete02Icon} size={18} />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>Delete task</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
       </div>
-
+      
       {/* Slide Content - Preview Mode */}
       {hasContent ? (
         <div className="flex flex-col lg:flex-row flex-1 min-h-0 bg-neutral-100 dark:bg-neutral-800 shadow-md">

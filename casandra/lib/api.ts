@@ -91,6 +91,8 @@ export interface Study {
   average_completion_time: number | null;
   created_at: string;
   updated_at: string;
+  deleted_at?: string | null;
+  days_until_deletion?: number;
   product?: {
     id: string;
     name: string;
@@ -98,6 +100,16 @@ export interface Study {
   };
   content?: StudyContent[];
   completion_rate?: number;
+}
+
+// Search result types
+export interface SearchResult {
+  id: string;
+  type: "study" | "participant" | "product";
+  name: string;
+  description?: string | null;
+  status?: string;
+  meta?: Record<string, unknown>;
 }
 
 export interface StudyContent {
@@ -133,8 +145,9 @@ export interface TaskFlowNode {
     questions?: Array<{
       id: string;
       text: string;
-      type: "text" | "rating" | "choice";
+      type: "text" | "rating" | "choice" | "datetime";
       options?: string[];
+      isOptional?: boolean;
     }>;
   };
   draggable?: boolean;
@@ -787,8 +800,32 @@ class ApiClient {
     });
   }
 
-  async deleteStudy(id: string): Promise<ApiResponse> {
-    return this.request(`/api/studies/${id}`, {
+  async deleteStudy(id: string, permanent = false): Promise<ApiResponse> {
+    return this.request(`/api/studies/${id}${permanent ? "?permanent=true" : ""}`, {
+      method: "DELETE",
+    });
+  }
+
+  async getTrashedStudies(params?: {
+    page?: number;
+    limit?: number;
+  }): Promise<ApiResponse<PaginatedResponse<Study>>> {
+    const queryParams = new URLSearchParams();
+    if (params?.page) queryParams.set("page", params.page.toString());
+    if (params?.limit) queryParams.set("limit", params.limit.toString());
+    
+    const query = queryParams.toString();
+    return this.request(`/api/studies/trash/list${query ? `?${query}` : ""}`);
+  }
+
+  async restoreStudy(id: string): Promise<ApiResponse<Study>> {
+    return this.request(`/api/studies/${id}/restore`, {
+      method: "POST",
+    });
+  }
+
+  async emptyTrash(): Promise<ApiResponse> {
+    return this.request("/api/studies/trash/empty", {
       method: "DELETE",
     });
   }
@@ -1099,6 +1136,16 @@ class ApiClient {
     return this.request(`/api/uploads/product-logo/${encodeURIComponent(fileName)}`, {
       method: "DELETE",
     });
+  }
+
+  // ============ SEARCH ============
+
+  async search(query: string, limit = 10): Promise<ApiResponse<SearchResult[]>> {
+    const queryParams = new URLSearchParams();
+    queryParams.set("q", query);
+    queryParams.set("limit", limit.toString());
+    
+    return this.request(`/api/search?${queryParams.toString()}`);
   }
 }
 

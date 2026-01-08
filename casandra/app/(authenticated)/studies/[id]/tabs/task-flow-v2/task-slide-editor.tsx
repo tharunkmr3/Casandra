@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { TaskFlowNode, TaskQuestion, MediaItem } from "./types";
 
 interface TaskSlideEditorProps {
@@ -20,9 +21,10 @@ interface TaskSlideEditorProps {
   studyId: string;
   onSave: (updates: Partial<TaskFlowNode["data"]>) => void;
   autoFocusTitle?: boolean;
+  onDelete?: () => void;
 }
 
-export function TaskSlideEditor({ task, studyId, onSave, autoFocusTitle }: TaskSlideEditorProps) {
+export function TaskSlideEditor({ task, studyId, onSave, autoFocusTitle, onDelete }: TaskSlideEditorProps) {
   const [title, setTitle] = useState(task.data.label || "");
   const [instructions, setInstructions] = useState(task.data.instructions || "");
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -685,7 +687,26 @@ export function TaskSlideEditor({ task, studyId, onSave, autoFocusTitle }: TaskS
   // Layout based on task type
   if (isMediaType || isPrototypeType) {
     return (
-      <div className="flex flex-col lg:flex-row flex-1 min-h-0 shadow-md">
+      <div className="relative flex flex-col lg:flex-row flex-1 min-h-0 shadow-md group/slide">
+        {/* Delete button - visible on hover */}
+        {onDelete && (
+          <div className="absolute top-4 right-4 opacity-0 group-hover/slide:opacity-100 transition-opacity z-10">
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={onDelete}
+                    className="p-2 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all cursor-pointer"
+                  >
+                    <HugeiconsIcon icon={Delete02Icon} size={18} />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Delete task</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </div>
+        )}
+        
         {/* Left Panel - Media/Prototype (slightly lighter) */}
         <div className="lg:w-[60%] bg-neutral-50 dark:bg-neutral-700">
           {isMediaType ? renderMediaSection() : renderPrototypeSection()}
@@ -701,9 +722,27 @@ export function TaskSlideEditor({ task, studyId, onSave, autoFocusTitle }: TaskS
 
   // Questionnaire type - centered with max-width
   return (
-    <div className="flex-1 min-h-0 bg-neutral-100 dark:bg-neutral-800 shadow-md flex p-8 overflow-y-auto">
+    <div className="relative flex-1 min-h-0 bg-neutral-100 dark:bg-neutral-800 shadow-md flex p-8 overflow-y-auto group/slide">
+      {/* Delete button - visible on hover */}
+      {onDelete && (
+        <div className="absolute top-4 right-4 opacity-0 group-hover/slide:opacity-100 transition-opacity z-10">
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={onDelete}
+                  className="p-2 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all cursor-pointer"
+                >
+                  <HugeiconsIcon icon={Delete02Icon} size={18} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>Delete task</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </div>
+      )}
       <div className="w-full max-w-xl mx-auto">
-      {renderRightSection()}
+        {renderRightSection()}
       </div>
     </div>
   );

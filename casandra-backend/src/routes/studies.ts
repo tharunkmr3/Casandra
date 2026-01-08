@@ -79,7 +79,7 @@ interface PaginatedResponse<T> {
   totalPages: number;
 }
 
-// Get all studies with pagination
+// Get all studies with pagination (excludes trashed by default)
 router.get(
   "/",
   requireAuth,
@@ -90,6 +90,7 @@ router.get(
       const status = req.query.status as string;
       const productId = req.query.product_id as string;
       const search = req.query.search as string;
+      const includeDeleted = req.query.include_deleted === "true";
       const offset = (page - 1) * limit;
 
       let query = supabaseAdmin
@@ -97,6 +98,11 @@ router.get(
         .select("*, products!inner(id, name, logo_url)", { count: "exact" })
         .order("created_at", { ascending: false })
         .range(offset, offset + limit - 1);
+
+      // Exclude deleted studies by default
+      if (!includeDeleted) {
+        query = query.is("deleted_at", null);
+      }
 
       if (status) {
         query = query.eq("status", status);
@@ -364,15 +370,141 @@ router.put(
   }
 );
 
-// Delete study
+// Soft delete study (move to trash)
 router.delete(
   "/:id",
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
     try {
       const { id } = req.params;
+      const permanent = req.query.permanent === "true";
 
-      const { error } = await supabaseAdmin.from("studies").delete().eq("id", id);
+      if (permanent) {
+        // Permanent delete
+        const { error } = await supabaseAdmin.from("studies").delete().eq("id", id);
+
+        if (error) {
+          res.status(400).json({
+            success: false,
+            message: error.message,
+            error: error.code,
+          });
+          return;
+        }
+
+        res.json({
+          success: true,
+          message: "Study permanently deleted",
+        });
+      } else {
+        // Soft delete - move to trash
+        const { error } = await supabaseAdmin
+          .from("studies")
+          .update({ deleted_at: new Date().toISOString() })
+          .eq("id", id);
+
+        if (error) {
+          res.status(400).json({
+            success: false,
+            message: error.message,
+            error: error.code,
+          });
+          return;
+        }
+
+        res.json({
+          success: true,
+          message: "Study moved to trash",
+        });
+      }
+    } catch (err) {
+      console.error("Delete study error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+// Get trashed studies
+router.get(
+  "/trash/list",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response<ApiResponse<PaginatedResponse<StudyWithDetails>>>) => {
+    try {
+      const page = parseInt(req.query.page as string) || 1;
+      const limit = parseInt(req.query.limit as string) || 50;
+      const offset = (page - 1) * limit;
+
+      const { data: studies, error, count } = await supabaseAdmin
+        .from("studies")
+        .select("*, products!inner(id, name, logo_url)", { count: "exact" })
+        .not("deleted_at", "is", null)
+        .order("deleted_at", { ascending: false })
+        .range(offset, offset + limit - 1);
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: error.message,
+          error: error.code,
+        });
+        return;
+      }
+
+      // Calculate days until permanent deletion
+      const studiesWithDetails = (studies || []).map((study) => {
+        const deletedAt = new Date(study.deleted_at);
+        const thirtyDaysLater = new Date(deletedAt.getTime() + 30 * 24 * 60 * 60 * 1000);
+        const now = new Date();
+        const daysRemaining = Math.max(0, Math.ceil((thirtyDaysLater.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)));
+
+        return {
+          ...study,
+          product: study.products,
+          products: undefined,
+          days_until_deletion: daysRemaining,
+        };
+      });
+
+      res.json({
+        success: true,
+        message: "Trashed studies retrieved successfully",
+        data: {
+          items: studiesWithDetails,
+          total: count || 0,
+          page,
+          limit,
+          totalPages: Math.ceil((count || 0) / limit),
+        },
+      });
+    } catch (err) {
+      console.error("Get trashed studies error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+// Restore study from trash
+router.post(
+  "/:id/restore",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response<ApiResponse<Study>>) => {
+    try {
+      const { id } = req.params;
+
+      const { data: study, error } = await supabaseAdmin
+        .from("studies")
+        .update({ deleted_at: null })
+        .eq("id", id)
+        .select()
+        .single();
 
       if (error) {
         res.status(400).json({
@@ -385,10 +517,46 @@ router.delete(
 
       res.json({
         success: true,
-        message: "Study deleted successfully",
+        message: "Study restored successfully",
+        data: study,
       });
     } catch (err) {
-      console.error("Delete study error:", err);
+      console.error("Restore study error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+// Empty trash (permanently delete all trashed studies)
+router.delete(
+  "/trash/empty",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
+    try {
+      const { error } = await supabaseAdmin
+        .from("studies")
+        .delete()
+        .not("deleted_at", "is", null);
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: error.message,
+          error: error.code,
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: "Trash emptied successfully",
+      });
+    } catch (err) {
+      console.error("Empty trash error:", err);
       res.status(500).json({
         success: false,
         message: "Internal server error",

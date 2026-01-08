@@ -9,6 +9,7 @@ import studyRoutes from "./routes/studies";
 import participantRoutes from "./routes/participants";
 import vendorRoutes from "./routes/vendors";
 import uploadRoutes from "./routes/uploads";
+import searchRoutes from "./routes/search";
 
 dotenv.config();
 
@@ -58,6 +59,9 @@ app.use("/api/vendors", vendorRoutes);
 
 // Upload routes
 app.use("/api/uploads", uploadRoutes);
+
+// Search routes
+app.use("/api/search", searchRoutes);
 
 // Start server
 app.listen(PORT, () => {

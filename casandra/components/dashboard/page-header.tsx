@@ -145,6 +145,9 @@ function generateBreadcrumbs(pathname: string, customTitle?: string): Breadcrumb
     vendors: "Vendors",
     billing: "Billing",
     settings: "Settings",
+    trash: "Trash",
+    "whats-new": "What's New",
+    help: "Help",
     new: "New",
     edit: "Edit",
   };

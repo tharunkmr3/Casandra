@@ -1,8 +1,7 @@
 "use client";
 
-import { useRef, useEffect, useState, useCallback } from "react";
+import { useRef, useEffect, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import gsap from "gsap";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -11,11 +10,12 @@ import {
   Settings01Icon,
   Logout01Icon,
   CreditCardIcon,
-  PackageIcon,
   UserGroupIcon,
   Store01Icon,
-  Add01Icon,
-  Loading03Icon,
+  Search01Icon,
+  Delete02Icon,
+  PropertyNewIcon,
+  HelpCircleIcon,
 } from "@hugeicons/core-free-icons";
 import { ChevronUp, ChevronDown } from "lucide-react";
 import {
@@ -23,8 +23,6 @@ import {
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarGroupAction,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -43,16 +41,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { useAuth } from "@/lib/auth-context";
-import { api, type Product } from "@/lib/api";
-import { CreateProductDialog } from "@/components/products/create-product-dialog";
+import { GlobalSearch } from "@/components/shared/global-search";
 
 interface NavItem {
   title: string;
@@ -72,14 +63,35 @@ const mainNavItems: NavItem[] = [
     icon: UserGroupIcon,
   },
   {
-    title: "Billing",
-    href: "/billing",
-    icon: CreditCardIcon,
+    title: "Trash",
+    href: "/trash",
+    icon: Delete02Icon,
   },
+];
+
+const bottomNavItems: NavItem[] = [
   {
     title: "Vendors",
     href: "/vendors",
     icon: Store01Icon,
+  },
+  {
+    title: "Billing",
+    href: "/billing",
+    icon: CreditCardIcon,
+  },
+];
+
+const supportNavItems: NavItem[] = [
+  {
+    title: "What's New",
+    href: "/whats-new",
+    icon: PropertyNewIcon,
+  },
+  {
+    title: "Help",
+    href: "/help",
+    icon: HelpCircleIcon,
   },
 ];
 
@@ -89,20 +101,7 @@ export function AppSidebar() {
   const { user, logout } = useAuth();
   const navRef = useRef<HTMLDivElement>(null);
   const hasAnimated = useRef(false);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [showCreateProductDialog, setShowCreateProductDialog] = useState(false);
-  const [isCreatingStudy, setIsCreatingStudy] = useState(false);
-
-  const fetchProducts = useCallback(async () => {
-    const res = await api.getProducts({ limit: 10 });
-    if (res.success && res.data) {
-      setProducts(res.data.items);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchProducts();
-  }, [fetchProducts]);
+  const [showSearch, setShowSearch] = useState(false);
 
   useEffect(() => {
     if (hasAnimated.current) return;
@@ -128,24 +127,6 @@ export function AppSidebar() {
     router.push("/login");
   };
 
-  const handleCreateStudy = async (productId: string) => {
-    setIsCreatingStudy(true);
-    try {
-      const response = await api.createStudy({
-        product_id: productId,
-        name: "Untitled",
-        study_type: "combined",
-      });
-      if (response.success && response.data) {
-        router.push(`/studies/${response.data.id}`);
-      }
-    } catch {
-      // Handle error
-    } finally {
-      setIsCreatingStudy(false);
-    }
-  };
-
   const getInitials = (name?: string, email?: string) => {
     if (name) {
       return name
@@ -169,20 +150,42 @@ export function AppSidebar() {
   };
 
   return (
-    <Sidebar collapsible="icon">
-      {/* User Profile Header */}
-      <SidebarHeader className="p-2">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button className="flex w-full items-center justify-between gap-2 rounded-lg p-1 pr-2 text-left transition-colors hover:bg-foreground/10 data-[state=open]:bg-foreground/10 cursor-pointer overflow-hidden outline-none focus:outline-none focus-visible:outline-none ring-0 focus:ring-0 focus-visible:ring-0 border-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:rounded-md">
-              <div className="flex items-center gap-3 min-w-0 flex-1 group-data-[collapsible=icon]:flex-none">
-                <Avatar size="lg" className="rounded-lg after:rounded-md border-none shrink-0 group-data-[collapsible=icon]:size-6 group-data-[collapsible=icon]:text-[10px] group-data-[collapsible=icon]:rounded-md group-data-[collapsible=icon]:after:rounded-md ">
-                  <AvatarImage src="" alt={user?.name || user?.email} className="rounded-md border-none" />
-                  <AvatarFallback className="text-xs rounded-md border-none bg-muted text-foreground/70">
-                    {getInitials(user?.name, user?.email)}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="flex flex-col min-w-0 group-data-[collapsible=icon]:hidden">
+    <>
+      <Sidebar collapsible="icon">
+        {/* User Profile Header */}
+        <SidebarHeader className="py-[3.5px] px-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className="flex w-full items-center justify-between gap-2 rounded-lg p-1 pr-2 text-left transition-colors hover:bg-foreground/10 data-[state=open]:bg-foreground/10 cursor-pointer overflow-hidden outline-none focus:outline-none focus-visible:outline-none ring-0 focus:ring-0 focus-visible:ring-0 border-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:rounded-md">
+                <div className="flex items-center gap-3 min-w-0 flex-1 group-data-[collapsible=icon]:flex-none">
+                  <Avatar size="lg" className="rounded-lg after:rounded-md border-none shrink-0 group-data-[collapsible=icon]:size-6 group-data-[collapsible=icon]:text-[10px] group-data-[collapsible=icon]:rounded-md group-data-[collapsible=icon]:after:rounded-md ">
+                    <AvatarImage src="" alt={user?.name || user?.email} className="rounded-md border-none" />
+                    <AvatarFallback className="text-xs rounded-md border-none bg-muted text-foreground/70">
+                      {getInitials(user?.name, user?.email)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="flex flex-col min-w-0 group-data-[collapsible=icon]:hidden">
+                    <span className="truncate text-[13px] font-medium">
+                      {user?.name || "Workspace"}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      Free plan
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-col shrink-0 group-data-[collapsible=icon]:hidden">
+                  <ChevronUp className="size-3 text-muted-foreground" />
+                  <ChevronDown className="size-3 text-muted-foreground -mt-1" />
+                </div>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              side="bottom"
+              className="w-[--radix-dropdown-menu-trigger-width] min-w-56 bg-background dark:bg-muted border-[0.5px] border-border rounded-lg shadow-lg"
+            >
+              <div className="flex items-center gap-3 px-2 py-2">
+                <div className="flex flex-col overflow-hidden">
                   <span className="truncate text-[13px] font-medium">
                     {user?.name || "Workspace"}
                   </span>
@@ -191,214 +194,129 @@ export function AppSidebar() {
                   </span>
                 </div>
               </div>
-              <div className="flex flex-col shrink-0 group-data-[collapsible=icon]:hidden">
-                <ChevronUp className="size-3 text-muted-foreground" />
-                <ChevronDown className="size-3 text-muted-foreground -mt-1" />
-              </div>
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            side="bottom"
-            className="w-[--radix-dropdown-menu-trigger-width] min-w-56 bg-background dark:bg-muted border-[0.5px] border-border rounded-lg shadow-lg"
-          >
-            <div className="flex items-center gap-3 px-2 py-2">
-              <div className="flex flex-col overflow-hidden">
-                <span className="truncate text-[13px] font-medium">
-                  {user?.name || "Workspace"}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">
-                  Free plan
-                </span>
-              </div>
-            </div>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild className="cursor-pointer hover:bg-foreground/10!">
-              <Link href="/settings">
-                <HugeiconsIcon icon={Settings01Icon} size={16} strokeWidth={2} />
-                <span>Settings</span>
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={handleLogout}
-              className="cursor-pointer hover:bg-foreground/10! text-destructive focus:text-destructive"
-            >
-              <HugeiconsIcon icon={Logout01Icon} size={16} strokeWidth={2} />
-              <span>Log out</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        {/* New Study Dropdown */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              className="w-full cursor-pointer h-9 dark:hover:bg-foreground/10 dark:bg-muted animate-in fade-in-0 duration-300 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:rounded-md"
-              variant="secondary"
-              disabled={isCreatingStudy}
-            >
-              {isCreatingStudy ? (
-                <HugeiconsIcon icon={Loading03Icon} size={16} strokeWidth={2} className="animate-spin -ml-4 group-data-[collapsible=icon]:ml-0 group-data-[collapsible=icon]:size-4" />
-              ) : (
-                <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} className="-ml-4 group-data-[collapsible=icon]:ml-0 group-data-[collapsible=icon]:size-4" />
-              )}
-              <span className="group-data-[collapsible=icon]:hidden text-[13px]">New study</span>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            side="bottom"
-            className="w-[--radix-dropdown-menu-trigger-width] min-w-56 bg-background dark:bg-muted border-[0.5px] border-border rounded-lg shadow-lg"
-          >
-            <div className="px-2 py-1.5">
-              <p className="text-xs text-muted-foreground">Select a product</p>
-            </div>
-            <DropdownMenuSeparator />
-            {products.length === 0 ? (
-              <DropdownMenuItem
-                onClick={() => setShowCreateProductDialog(true)}
-                className="cursor-pointer hover:bg-foreground/10!"
-              >
-                <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} />
-                <span>Create a product first</span>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild className="cursor-pointer hover:bg-foreground/10!">
+                <Link href="/settings">
+                  <HugeiconsIcon icon={Settings01Icon} size={16} strokeWidth={2} />
+                  <span>Settings</span>
+                </Link>
               </DropdownMenuItem>
-            ) : (
-              products.map((product) => (
-                <DropdownMenuItem
-                  key={product.id}
-                  onClick={() => handleCreateStudy(product.id)}
-                  className="cursor-pointer hover:bg-foreground/10!"
-                >
-                  {product.logo_url ? (
-                    <Image
-                      src={product.logo_url}
-                      alt={product.name}
-                      width={16}
-                      height={16}
-                      className="size-4 shrink-0 rounded object-cover"
-                      unoptimized
-                    />
-                  ) : (
-                    <div className="flex size-4 shrink-0 items-center justify-center rounded bg-muted/50">
-                      <HugeiconsIcon icon={PackageIcon} size={12} strokeWidth={2} />
-                    </div>
-                  )}
-                  <span className="truncate">{product.name}</span>
-                </DropdownMenuItem>
-              ))
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </SidebarHeader>
-
-      <SidebarContent ref={navRef}>
-        {/* Main Navigation */}
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {mainNavItems.map((item) => (
-                <SidebarMenuItem key={item.href} data-nav-item>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={isActive(item.href)}
-                    tooltip={item.title}
-                    className="cursor-pointer"
-                  >
-                    <Link href={item.href}>
-                      <HugeiconsIcon
-                        icon={item.icon}
-                        size={18}
-                        strokeWidth={2}
-                      />
-                      <span>{item.title}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        <SidebarSeparator />
-
-        {/* Products Section */}
-        <SidebarGroup>
-          <SidebarGroupLabel>
-            Products
-          </SidebarGroupLabel>
-          <Tooltip delayDuration={2000}>
-            <TooltipTrigger asChild>
-              <SidebarGroupAction 
-                className="-mt-1.5 cursor-pointer"
-                onClick={() => setShowCreateProductDialog(true)}
+              <DropdownMenuItem
+                onClick={handleLogout}
+                className="cursor-pointer hover:bg-foreground/10! text-destructive focus:text-destructive"
               >
-                <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={2} />
-                <span className="sr-only">Add Product</span>
-              </SidebarGroupAction>
-            </TooltipTrigger>
-            <TooltipContent side="right">Add Product</TooltipContent>
-          </Tooltip>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {products.length === 0 ? (
+                <HugeiconsIcon icon={Logout01Icon} size={16} strokeWidth={2} />
+                <span>Log out</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </SidebarHeader>
+        <SidebarSeparator />
+        <SidebarContent ref={navRef}>
+          {/* Main Navigation */}
+          <SidebarGroup className="mt-2">
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {/* Search Button */}
                 <SidebarMenuItem data-nav-item>
                   <SidebarMenuButton
-                    className="cursor-pointer text-muted-foreground"
-                    onClick={() => setShowCreateProductDialog(true)}
+                    onClick={() => setShowSearch(true)}
+                    tooltip="Search"
+                    className="cursor-pointer"
                   >
-                    <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} />
-                    <span>Add product</span>
+                    <HugeiconsIcon
+                      icon={Search01Icon}
+                      size={18}
+                      strokeWidth={2}
+                    />
+                    Search
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-              ) : (
-                products.map((product) => (
-                  <SidebarMenuItem key={product.id} data-nav-item>
+
+                {mainNavItems.map((item) => (
+                  <SidebarMenuItem key={item.href} data-nav-item>
                     <SidebarMenuButton
                       asChild
-                      isActive={pathname.startsWith(`/products/${product.id}`)}
-                      tooltip={product.name}
+                      isActive={isActive(item.href)}
+                      tooltip={item.title}
                       className="cursor-pointer"
                     >
-                      <Link href={`/products/${product.id}`}>
-                        {product.logo_url ? (
-                          <Image
-                            src={product.logo_url}
-                            alt={product.name}
-                            width={16}
-                            height={16}
-                            className="size-4 shrink-0 rounded object-cover"
-                            unoptimized
-                          />
-                        ) : (
-                          <div className="flex size-4 shrink-0 items-center justify-center rounded bg-muted/50 text-foreground">
-                            <HugeiconsIcon icon={PackageIcon} size={12} strokeWidth={2} />
-                          </div>
-                        )}
-                        <span className="truncate">{product.name}</span>
+                      <Link href={item.href}>
+                        <HugeiconsIcon
+                          icon={item.icon}
+                          size={18}
+                          strokeWidth={2}
+                        />
+                        <span>{item.title}</span>
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
-                ))
-              )}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
 
-      {/* Theme Toggle Footer */}
-      <div className="mt-auto p-2 border-t-[0.5px] group-data-[collapsible=icon]:hidden">
-        <div className="flex items-center justify-between px-2">
-          <span className="text-xs text-muted-foreground">Theme</span>
-          <ThemeToggle />
+          <SidebarSeparator />
+
+          {/* Bottom Navigation (Vendors & Billing) */}
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {bottomNavItems.map((item) => (
+                  <SidebarMenuItem key={item.href} data-nav-item>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={isActive(item.href)}
+                      tooltip={item.title}
+                      className="cursor-pointer"
+                    >
+                      <Link href={item.href}>
+                        <HugeiconsIcon
+                          icon={item.icon}
+                          size={18}
+                          strokeWidth={2}
+                        />
+                        <span>{item.title}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+                {/* Support Navigation (What's New & Help) */}
+                {supportNavItems.map((item) => (
+                  <SidebarMenuItem key={item.href} data-nav-item>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={isActive(item.href)}
+                      tooltip={item.title}
+                      className="cursor-pointer"
+                    >
+                      <Link href={item.href}>
+                        <HugeiconsIcon
+                          icon={item.icon}
+                          size={18}
+                          strokeWidth={2}
+                        />
+                        <span>{item.title}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
+
+        {/* Theme Toggle Footer */}
+        <div className="mt-auto p-2 border-t-[0.5px] group-data-[collapsible=icon]:hidden">
+          <div className="flex items-center justify-between px-2">
+            <span className="text-xs text-muted-foreground">Theme</span>
+            <ThemeToggle />
+          </div>
         </div>
-      </div>
+      </Sidebar>
 
-      {/* Create Product Dialog */}
-      <CreateProductDialog
-        open={showCreateProductDialog}
-        onOpenChange={setShowCreateProductDialog}
-        onSuccess={fetchProducts}
-      />
-    </Sidebar>
+      {/* Global Search Dialog */}
+      <GlobalSearch open={showSearch} onOpenChange={setShowSearch} />
+    </>
   );
 }

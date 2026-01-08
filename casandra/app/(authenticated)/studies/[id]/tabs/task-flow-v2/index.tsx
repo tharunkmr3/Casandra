@@ -2,15 +2,15 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import gsap from "gsap";
+import useEmblaCarousel from "embla-carousel-react";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { DragDropVerticalIcon } from "@hugeicons/core-free-icons";
+import { ArrowLeft02Icon, ArrowRight02Icon } from "@hugeicons/core-free-icons";
 import { Skeleton } from "@/components/ui/skeleton";
-import { motion, useMotionValue, AnimatePresence } from "motion/react";
+import { motion, useMotionValue } from "motion/react";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
 import { api, type Study, type TaskFlowNode as ApiTaskFlowNode } from "@/lib/api";
 import type { TaskFlowNode } from "./types";
-import { DockCircle } from "./dock-circle";
+import { DockCircleHorizontal } from "./dock-circle";
 import { AddStepDivider } from "./add-step-divider";
 import { IntroSlide } from "./intro-slide";
 import { TaskSlide } from "./task-slide";
@@ -29,14 +29,71 @@ interface TaskFlowV2TabProps {
 export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
   const [tasks, setTasks] = useState<TaskFlowNode[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeStep, setActiveStep] = useState(-1);
-  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [activeStep, setActiveStep] = useState(0);
   const [pendingDeletions, setPendingDeletions] = useState<Map<string, PendingDeletion>>(new Map());
   const containerRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
   const slidesRef = useRef<Record<number, HTMLDivElement>>({});
   
-  const mouseY = useMotionValue(Infinity);
+  const mouseX = useMotionValue(Infinity);
+
+  // Embla Carousel setup
+  const [emblaRef, emblaApi] = useEmblaCarousel({
+    align: "center",
+    containScroll: false,
+    slidesToScroll: 1,
+    startIndex: 0,
+  });
+
+  // Sync Embla with activeStep
+  useEffect(() => {
+    if (!emblaApi) return;
+    
+    const onSelect = () => {
+      setActiveStep(emblaApi.selectedScrollSnap());
+    };
+    
+    emblaApi.on("select", onSelect);
+    onSelect();
+    
+    return () => {
+      emblaApi.off("select", onSelect);
+    };
+  }, [emblaApi]);
+
+  // Navigate via embla
+  const goToPrevious = useCallback(() => {
+    if (emblaApi) emblaApi.scrollPrev();
+  }, [emblaApi]);
+
+  const goToNext = useCallback(() => {
+    if (emblaApi) emblaApi.scrollNext();
+  }, [emblaApi]);
+
+  const scrollTo = useCallback((index: number) => {
+    if (emblaApi) emblaApi.scrollTo(index);
+  }, [emblaApi]);
+
+  // Check if can scroll
+  const [canScrollPrev, setCanScrollPrev] = useState(false);
+  const [canScrollNext, setCanScrollNext] = useState(false);
+
+  useEffect(() => {
+    if (!emblaApi) return;
+    
+    const onSelect = () => {
+      setCanScrollPrev(emblaApi.canScrollPrev());
+      setCanScrollNext(emblaApi.canScrollNext());
+    };
+    
+    emblaApi.on("select", onSelect);
+    emblaApi.on("reInit", onSelect);
+    onSelect();
+    
+    return () => {
+      emblaApi.off("select", onSelect);
+      emblaApi.off("reInit", onSelect);
+    };
+  }, [emblaApi]);
 
   // Cleanup pending deletion timeouts on unmount
   useEffect(() => {
@@ -75,57 +132,32 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
       if (slideElements.length > 0) {
         gsap.fromTo(
           slideElements,
-          { opacity: 0, y: 30 },
+          { opacity: 0, y: 20 },
           {
             opacity: 1,
             y: 0,
-            duration: 0.5,
-            stagger: 0.1,
-            ease: "power3.out",
+            duration: 0.4,
+            stagger: 0.08,
+            ease: "power2.out",
           }
         );
       }
     }
   }, [isLoading, tasks.length]);
 
-  // Track currently visible step with Intersection Observer
+  // Keyboard navigation
   useEffect(() => {
-    if (isLoading || tasks.length === 0) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            const slideIndex = Object.entries(slidesRef.current).find(
-              ([, el]) => el === entry.target
-            )?.[0];
-            if (slideIndex !== undefined) {
-              setActiveStep(parseInt(slideIndex, 10));
-            }
-          }
-        });
-      },
-      {
-        root: contentRef.current,
-        rootMargin: "-40% 0px -40% 0px",
-        threshold: 0,
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft") {
+        goToPrevious();
+      } else if (e.key === "ArrowRight") {
+        goToNext();
       }
-    );
+    };
 
-    Object.values(slidesRef.current).forEach((slide) => {
-      if (slide) observer.observe(slide);
-    });
-
-    return () => observer.disconnect();
-  }, [isLoading, tasks.length]);
-
-  // Navigate to step
-  const scrollToStep = useCallback((index: number) => {
-    const slide = slidesRef.current[index];
-    if (slide && contentRef.current) {
-      slide.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }, []);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [goToPrevious, goToNext]);
 
   // Add new step at position
   const addStep = useCallback(async (type: "questionnaire" | "media" | "prototype", position: number) => {
@@ -161,8 +193,6 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
       return newTasks;
     });
     
-    setEditingTaskId(newNodeId);
-    
     try {
       const response = await api.getTaskFlow(study.id);
       if (response.success && response.data) {
@@ -189,44 +219,9 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
     }
     
     setTimeout(() => {
-      scrollToStep(position);
+      setActiveStep(position);
     }, 100);
-  }, [tasks, study.id, onUpdate, scrollToStep]);
-
-  // Update task label
-  const updateTaskLabel = useCallback(async (taskId: string, newLabel: string) => {
-    setTasks((prevTasks) =>
-      prevTasks.map((task) =>
-        task.id === taskId
-          ? { ...task, data: { ...task.data, label: newLabel || "Untitled Task" } }
-          : task
-      )
-    );
-    
-    try {
-      const response = await api.getTaskFlow(study.id);
-      if (response.success && response.data) {
-        const updatedNodes = response.data.nodes.map((node) =>
-          node.id === taskId
-            ? { ...node, data: { ...node.data, label: newLabel || "Untitled Task" } }
-            : node
-        );
-        
-        await api.saveTaskFlow(study.id, {
-          nodes: updatedNodes,
-          edges: response.data.edges,
-        });
-        onUpdate();
-      }
-    } catch (error) {
-      console.error("Failed to update task label:", error);
-    }
-  }, [study.id, onUpdate]);
-
-  // Finish editing task
-  const finishEditing = useCallback(() => {
-    setEditingTaskId(null);
-  }, []);
+  }, [tasks, study.id, onUpdate]);
 
   // Soft delete task (with undo capability)
   const softDeleteTask = useCallback((taskId: string) => {
@@ -341,53 +336,50 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
 
   if (isLoading) {
     return (
-      <div className="absolute inset-0 flex overflow-hidden">
-        {/* Left Navigation Skeleton */}
-        <div className="w-10 shrink-0 flex flex-col items-center justify-center py-8 gap-3">
-          <Skeleton className="size-2 rounded-full" />
-          <Skeleton className="size-2 rounded-full" />
-          <Skeleton className="size-2 rounded-full" />
+      <div className="absolute inset-0 flex flex-col overflow-hidden">
+        {/* Carousel Skeleton */}
+        <div className="flex-1 overflow-hidden flex items-center">
+          <div className="flex items-center w-full h-full">
+            {/* Peek of previous slide */}
+            <div className="shrink-0 w-[4%] h-[70%] rounded-r-lg bg-neutral-200/50 dark:bg-neutral-700/50" />
+            
+            {/* Main slide skeleton */}
+            <div className="flex-1 px-3 h-full flex items-center">
+              <div className="w-full aspect-video rounded-lg border border-border/50 overflow-hidden flex flex-row">
+                {/* Left - Generative background placeholder */}
+                <div className="w-[60%] bg-neutral-200 dark:bg-neutral-700" />
+                {/* Right - Content */}
+                <div className="w-[40%] bg-neutral-100 dark:bg-neutral-800 p-12 flex flex-col justify-center gap-4">
+                  <Skeleton className="h-8 w-48" />
+                  <Skeleton className="h-4 w-full max-w-sm" />
+                  <Skeleton className="h-4 w-3/4 max-w-sm" />
+                  <div className="flex gap-4 mt-4">
+                    <Skeleton className="h-4 w-20" />
+                    <Skeleton className="h-4 w-24" />
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            {/* Divider skeleton */}
+            <div className="shrink-0 w-10 flex items-center justify-center">
+              <Skeleton className="size-8 rounded-full" />
+            </div>
+            
+            {/* Peek of next slide */}
+            <div className="shrink-0 w-[4%] h-[70%] rounded-l-lg bg-neutral-200/50 dark:bg-neutral-700/50" />
+          </div>
         </div>
 
-        {/* Main Content Skeleton */}
-        <div className="flex-1 overflow-hidden p-8 pl-0 space-y-6">
-          {/* Goal Skeleton */}
-          <div className="space-y-2">
-            <Skeleton className="h-3 w-12" />
-            <Skeleton className="h-5 w-64" />
+        {/* Bottom Navigation Skeleton */}
+        <div className="h-12 shrink-0 flex items-center justify-between px-6 border-t border-border/50">
+          <Skeleton className="h-4 w-20" />
+          <div className="flex gap-3">
+            <Skeleton className="size-2 rounded-full" />
+            <Skeleton className="size-2 rounded-full" />
+            <Skeleton className="size-2 rounded-full" />
           </div>
-          
-          {/* Intro Slide Skeleton */}
-          <div className="aspect-video border border-border rounded-md overflow-hidden">
-            <div className="p-2 flex items-center justify-between border-b border-border">
-              <Skeleton className="h-3 w-24" />
-              <Skeleton className="h-3 w-16" />
-            </div>
-            <div className="flex-1 bg-neutral-100 dark:bg-neutral-800 shadow-md p-8 flex flex-col items-center justify-center gap-4">
-              <Skeleton className="h-8 w-48 bg-muted" />
-              <Skeleton className="h-4 w-64 bg-muted" />
-              <Skeleton className="h-20 w-full max-w-md bg-muted rounded-lg" />
-            </div>
-          </div>
-          
-          {/* Task Slide Skeleton */}
-          <div className="aspect-video border border-border rounded-md overflow-hidden">
-            <div className="p-2 flex items-center justify-between border-b border-border">
-              <Skeleton className="h-3 w-32" />
-              <Skeleton className="h-3 w-20" />
-            </div>
-            <div className="flex flex-1 bg-neutral-100 dark:bg-neutral-800 shadow-md">
-              <div className="w-[60%] p-6 flex items-center justify-center">
-                <Skeleton className="w-full h-48 bg-muted rounded-lg" />
-              </div>
-              <div className="w-[40%] p-6 border-l border-border/30 space-y-4">
-                <Skeleton className="h-4 w-24 bg-muted" />
-                <Skeleton className="h-16 w-full bg-muted rounded-lg" />
-                <Skeleton className="h-4 w-20 bg-muted" />
-                <Skeleton className="h-12 w-full bg-muted rounded-lg" />
-              </div>
-            </div>
-          </div>
+          <Skeleton className="h-4 w-16" />
         </div>
       </div>
     );
@@ -395,34 +387,27 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
 
   if (tasks.length === 0) {
     return (
-      <div className="absolute inset-0 flex flex-col">
-        {/* Goal Section */}
-        {study.goal && (
-          <div className="px-8 pt-6 pb-2">
-            <div className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Goal</span>
-              <p className="text-base text-foreground leading-relaxed">{study.goal}</p>
+      <div ref={containerRef} className="absolute inset-0 flex flex-col overflow-hidden">
+        {/* Intro slide with add task divider */}
+        <div className="flex-1 overflow-hidden py-4">
+          <div className="flex h-full justify-center px-6">
+            {/* Intro Slide */}
+            <div className="relative flex-[0_0_95%] max-w-[95%] h-full">
+              <div className="h-full">
+                <IntroSlide study={study} totalTasks={0} onUpdate={onUpdate} />
+              </div>
+              {/* Divider after intro - positioned at right edge */}
+              <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 z-20">
+                <AddStepDivider position={0} onAddStep={addStep} orientation="vertical" />
+              </div>
             </div>
           </div>
-        )}
-        
-        {/* Empty state with add button */}
-        <div className="flex-1 flex flex-col items-center justify-center">
-          <div className="text-center space-y-4 max-w-md">
-            <div className="inline-flex items-center justify-center size-16 rounded-full bg-muted/50">
-              <HugeiconsIcon icon={DragDropVerticalIcon} size={32} className="text-muted-foreground" />
-            </div>
-            <div className="space-y-2">
-              <h3 className="text-lg font-semibold">No tasks yet</h3>
-              <p className="text-sm text-muted-foreground">
-                Start building your study by adding tasks below.
-              </p>
-            </div>
-          </div>
-          
-          {/* Add first task */}
-          <div className="mt-8 w-full max-w-2xl px-8">
-            <AddStepDivider position={0} onAddStep={addStep} />
+        </div>
+
+        {/* Bottom Navigation */}
+        <div className="h-12 shrink-0 flex items-center justify-center px-6 border-t border-border">
+          <div className="flex items-center gap-3">
+            <div className="size-2.5 rounded-full bg-foreground" />
           </div>
         </div>
       </div>
@@ -430,94 +415,118 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
   }
 
   return (
-    <div ref={containerRef} className="absolute inset-0 flex overflow-visible">
-      {/* Left Navigation - Floating Dock Style */}
-      <motion.div
-        className="w-10 shrink-0 flex flex-col items-center justify-center py-8 gap-3 overflow-visible z-10"
-        onMouseMove={(e) => mouseY.set(e.clientY)}
-        onMouseLeave={() => mouseY.set(Infinity)}
-      >
-        <DockCircle
-          index={-1}
-          mouseY={mouseY}
-          isActive={activeStep === -1}
-          onClick={() => scrollToStep(-1)}
-          label="Intro"
-        />
-        {tasks.map((_, index) => (
-          <DockCircle
-            key={index}
-            index={index}
-            mouseY={mouseY}
-            isActive={index === activeStep}
-            onClick={() => scrollToStep(index)}
-          />
-        ))}
-      </motion.div>
-
-      {/* Main Content Area */}
-      <div ref={contentRef} className="flex-1 overflow-y-auto overflow-x-visible">
-        <div>
-          {/* Goal Section */}
-          {study.goal && (
-            <div className="px-8 pl-0 pt-6 pb-2">
-              <div className="space-y-1">
-                <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Goal</span>
-                <p className="text-base text-foreground leading-relaxed">{study.goal}</p>
-              </div>
-            </div>
-          )}
-          
+    <div ref={containerRef} className="absolute inset-0 flex flex-col overflow-hidden">
+      {/* Embla Carousel Container */}
+      <div className="flex-1 overflow-hidden py-4" ref={emblaRef}>
+        <div className="flex h-full pl-[2.5%]">
           {/* Intro Slide */}
-          <div
-            ref={(el) => {
-              if (el) slidesRef.current[-1] = el;
-            }}
-            className="opacity-0 p-8 pl-0 py-4"
+          <div 
+            className={`relative flex-[0_0_95%] min-w-0 px-3 ${activeStep !== 0 ? 'cursor-pointer' : ''}`}
+            onClick={() => activeStep !== 0 && scrollTo(0)}
           >
-            <IntroSlide study={study} totalTasks={tasks.length} onUpdate={onUpdate} />
+            <div
+              ref={(el) => {
+                if (el) slidesRef.current[0] = el;
+              }}
+              className={`h-full transition-opacity duration-300 ${activeStep !== 0 ? 'opacity-40' : 'opacity-100'}`}
+            >
+              <IntroSlide study={study} totalTasks={tasks.length} onUpdate={onUpdate} />
+            </div>
+            {/* Divider after intro - positioned at right edge */}
+            <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 z-20">
+              <AddStepDivider position={0} onAddStep={addStep} orientation="vertical" />
+            </div>
           </div>
           
-          <AddStepDivider position={0} onAddStep={addStep} />
-          
-          {/* Task Slides */}
-          <AnimatePresence mode="popLayout">
-            {tasks.map((task, index) => (
-              <motion.div 
-                key={task.id}
-                layout
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.3, ease: "easeOut" }}
+          {/* Task Slides with dividers */}
+          {tasks.map((task, index) => (
+            <div 
+              key={task.id} 
+              className={`relative flex-[0_0_95%] min-w-0 px-3 ${activeStep !== index + 1 ? 'cursor-pointer' : ''}`}
+              onClick={() => activeStep !== index + 1 && scrollTo(index + 1)}
+            >
+              <div
+                ref={(el) => {
+                  if (el) slidesRef.current[index + 1] = el;
+                }}
+                className={`h-full transition-opacity duration-300 ${activeStep !== index + 1 ? 'opacity-40' : 'opacity-100'}`}
               >
-                <div
-                  ref={(el) => {
-                    if (el) slidesRef.current[index] = el;
-                  }}
-                  className={cn(
-                    "p-8 pl-0 py-4",
-                    editingTaskId !== task.id && "opacity-0"
-                  )}
-                >
-                  <TaskSlide
-                    task={task}
-                    index={index}
-                    totalTasks={tasks.length}
-                    studyId={study.id}
-                    isEditing={editingTaskId === task.id}
-                    onUpdateLabel={(label) => updateTaskLabel(task.id, label)}
-                    onFinishEditing={finishEditing}
-                    onDelete={() => softDeleteTask(task.id)}
-                    onUpdateTask={(updates) => updateTask(task.id, updates)}
-                    showEditor={true}
-                  />
-                </div>
-                <AddStepDivider position={index + 1} onAddStep={addStep} />
-              </motion.div>
-            ))}
-          </AnimatePresence>
+                <TaskSlide
+                  task={task}
+                  index={index}
+                  totalTasks={tasks.length}
+                  studyId={study.id}
+                  onDelete={() => softDeleteTask(task.id)}
+                  onUpdateTask={(updates) => updateTask(task.id, updates)}
+                  showEditor={true}
+                />
+              </div>
+              {/* Divider after each task - positioned at right edge */}
+              <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 z-20">
+                <AddStepDivider position={index + 1} onAddStep={addStep} orientation="vertical" />
+              </div>
+            </div>
+          ))}
+          
+          {/* Spacer at end for last slide centering */}
+          <div className="flex-[0_0_2.5%] min-w-0" />
         </div>
+      </div>
+
+      {/* Bottom Navigation - Carousel Style */}
+      <div className="h-12 shrink-0 flex items-center justify-between px-6 border-t border-border">
+        {/* Previous Button */}
+        <button
+          onClick={goToPrevious}
+          disabled={!canScrollPrev}
+          className={`flex items-center gap-1.5 text-sm transition-colors cursor-pointer min-w-[100px] ${
+            canScrollPrev
+              ? "text-muted-foreground hover:text-foreground"
+              : "text-muted-foreground/30 cursor-not-allowed"
+          }`}
+        >
+          <HugeiconsIcon icon={ArrowLeft02Icon} size={16} />
+          <span>Previous</span>
+        </button>
+
+        {/* Dot Navigation */}
+        <motion.div
+          className="flex items-center gap-3 overflow-visible"
+          onMouseMove={(e) => mouseX.set(e.clientX)}
+          onMouseLeave={() => mouseX.set(Infinity)}
+        >
+          <DockCircleHorizontal
+            index={0}
+            mouseX={mouseX}
+            isActive={activeStep === 0}
+            onClick={() => scrollTo(0)}
+            label="Intro"
+          />
+          {tasks.map((task, index) => (
+            <DockCircleHorizontal
+              key={task.id}
+              index={index + 1}
+              mouseX={mouseX}
+              isActive={index + 1 === activeStep}
+              onClick={() => scrollTo(index + 1)}
+              label={task.data.label || `Task ${index + 1}`}
+            />
+          ))}
+        </motion.div>
+
+        {/* Next Button */}
+        <button
+          onClick={goToNext}
+          disabled={!canScrollNext}
+          className={`flex items-center gap-1.5 text-sm transition-colors cursor-pointer min-w-[100px] justify-end ${
+            canScrollNext
+              ? "text-muted-foreground hover:text-foreground"
+              : "text-muted-foreground/30 cursor-not-allowed"
+          }`}
+        >
+          <span>Next</span>
+          <HugeiconsIcon icon={ArrowRight02Icon} size={16} />
+        </button>
       </div>
     </div>
   );

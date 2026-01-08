@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { InformationCircleIcon, RefreshIcon } from "@hugeicons/core-free-icons";
+import { RefreshIcon } from "@hugeicons/core-free-icons";
 import { api, type Study } from "@/lib/api";
 import { GenerativeCardBg } from "@/components/ui/generative-card-bg";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -115,24 +115,9 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
   };
 
   return (
-    <div className="aspect-video border-b border-border rounded-md overflow-hidden flex flex-col bg-background">
-      {/* Slide Header */}
-      <div className="py-1 flex items-center justify-between bg-background/50 shrink-0">
-        <div className="flex items-center gap-1">
-          <div className="flex items-center justify-center size-4 rounded-sm bg-blue-500/10 text-blue-500">
-            <HugeiconsIcon icon={InformationCircleIcon} size={10} />
-          </div>
-          <div>
-            <h3 className="font-semibold text-[12px] text-foreground">Introduction</h3>
-          </div>
-        </div>
-        <span className="text-[12px] text-muted-foreground">
-          {totalTasks} tasks to complete
-        </span>
-      </div>
-
+    <div className="h-full flex flex-col bg-background overflow-hidden rounded-lg border border-border/50">
       {/* Slide Content - Split Layout */}
-      <div className="flex-1 min-h-0 flex flex-row shadow-md">
+      <div className="flex-1 min-h-0 flex flex-row">
         {/* Left Panel - Generative Background */}
         <div className="w-[60%] relative overflow-hidden group/bg">
           <GenerativeCardBg seed={backgroundSeed} />
