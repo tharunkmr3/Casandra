@@ -86,6 +86,13 @@ export interface MediaTypeToggleProps {
 export interface UploadButtonsProps {
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   onPasteMedia: () => void;
+  // Selection action props
+  selectedMediaIds: Set<string>;
+  mediaItems: MediaItem[];
+  onCopyMedia: () => void;
+  onReplaceMedia: (itemId: string) => void;
+  onDeleteMedia: () => void;
+  onMoveMedia: (itemId: string, direction: "up" | "down") => void;
 }
 
 export interface SelectionActionsProps {

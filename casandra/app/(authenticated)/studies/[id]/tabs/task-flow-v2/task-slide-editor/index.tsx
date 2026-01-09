@@ -7,7 +7,6 @@ import { SlideControls } from "./slide-controls";
 import { 
   MediaTypeToggle, 
   UploadButtons, 
-  SelectionActions,
   AddIframeButton,
   FigmaUrlDisplay,
 } from "./media-toolbar";
@@ -660,7 +659,13 @@ export function TaskSlideEditor({
             {isMediaContent ? (
               <UploadButtons 
                 fileInputRef={fileInputRef} 
-                onPasteMedia={handlePasteFromAppClipboard} 
+                onPasteMedia={handlePasteFromAppClipboard}
+                selectedMediaIds={selectedMediaIds}
+                mediaItems={mediaItems}
+                onCopyMedia={() => handleCopyMedia()}
+                onReplaceMedia={handleReplaceMedia}
+                onDeleteMedia={() => handleDeleteMedia()}
+                onMoveMedia={handleMoveMedia}
               />
             ) : (
               hasPrototype ? (
@@ -677,17 +682,6 @@ export function TaskSlideEditor({
                   onAddIframe={handleAddIframe}
                 />
               )
-            )}
-            {/* Selection actions */}
-            {isMediaContent && (
-              <SelectionActions
-                selectedMediaIds={selectedMediaIds}
-                mediaItems={mediaItems}
-                onCopyMedia={() => handleCopyMedia()}
-                onReplaceMedia={handleReplaceMedia}
-                onDeleteMedia={() => handleDeleteMedia()}
-                onMoveMedia={handleMoveMedia}
-              />
             )}
           </div>
           {/* Right - Slide controls */}

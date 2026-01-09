@@ -9,14 +9,21 @@ import {
   UploadCircle01Icon,
   ClipboardIcon,
   Delete02Icon,
-  ArrowReloadHorizontalIcon,
   LayoutLeftIcon,
   LayoutAlignTopIcon,
+  Copy01Icon,
 } from "@hugeicons/core-free-icons";
 import Image from "next/image";
 import { api, type Study } from "@/lib/api";
 import { GenerativeCardBg } from "@/components/ui/generative-card-bg";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { 
+  ContextMenu, 
+  ContextMenuContent, 
+  ContextMenuItem, 
+  ContextMenuSeparator, 
+  ContextMenuTrigger 
+} from "@/components/ui/context-menu";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -282,6 +289,23 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
     fileInputRef.current?.click();
   };
 
+  // Handle copy cover image
+  const handleCopyCoverImage = async () => {
+    if (!coverImageUrl) return;
+    
+    try {
+      const response = await fetch(coverImageUrl);
+      const blob = await response.blob();
+      await navigator.clipboard.write([
+        new ClipboardItem({ [blob.type]: blob })
+      ]);
+      toast.success("Cover image copied to clipboard");
+    } catch (error) {
+      console.error("Failed to copy cover image:", error);
+      toast.error("Failed to copy cover image");
+    }
+  };
+
   // Handle layout change
   const handleLayoutChange = async (newLayout: IntroLayout) => {
     setIntroLayout(newLayout);
@@ -371,10 +395,10 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
                         className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium disabled:opacity-50"
                       >
                         <HugeiconsIcon icon={UploadCircle01Icon} size={14} />
-                        <span>Upload</span>
+                        <span>{coverImageUrl ? "Change Cover" : "Upload"}</span>
                       </button>
                     </TooltipTrigger>
-                    <TooltipContent side="bottom">Upload cover image</TooltipContent>
+                    <TooltipContent side="bottom">{coverImageUrl ? "Change cover image" : "Upload cover image"}</TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
                 <div className="w-px h-4 bg-border/50" />
@@ -393,42 +417,47 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
                     <TooltipContent side="bottom">Paste image from clipboard</TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
+                {/* Copy - only shown when there's an image */}
+                {coverImageUrl && (
+                  <>
+                    <div className="w-px h-4 bg-border/50" />
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            onClick={handleCopyCoverImage}
+                            disabled={isUploadingCover}
+                            className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium disabled:opacity-50"
+                          >
+                            <HugeiconsIcon icon={Copy01Icon} size={14} />
+                            <span>Copy</span>
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom">Copy cover image to clipboard</TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  </>
+                )}
               </div>
               
-              {/* Cover image actions - shown when there's an image */}
+              {/* Remove button - shown when there's an image */}
               {coverImageUrl && (
                 <>
                   <div className="w-px h-4 bg-border/50" />
-                  <div className="flex items-center">
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            onClick={handleReplaceCoverImage}
-                            disabled={isUploadingCover}
-                            className="flex items-center justify-center w-7 h-[26px] rounded-sm transition-all cursor-pointer text-muted-foreground hover:text-foreground hover:bg-neutral-700 disabled:opacity-50"
-                          >
-                            <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={14} />
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">Replace cover image</TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            onClick={handleRemoveCoverImage}
-                            disabled={isUploadingCover}
-                            className="flex items-center justify-center w-7 h-[26px] rounded-sm transition-all cursor-pointer text-muted-foreground hover:text-destructive hover:bg-neutral-700 disabled:opacity-50"
-                          >
-                            <HugeiconsIcon icon={Delete02Icon} size={14} />
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">Remove cover image</TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  </div>
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          onClick={handleRemoveCoverImage}
+                          disabled={isUploadingCover}
+                          className="flex items-center justify-center w-7 h-[26px] rounded-sm transition-all cursor-pointer text-muted-foreground hover:text-destructive hover:bg-neutral-700 disabled:opacity-50"
+                        >
+                          <HugeiconsIcon icon={Delete02Icon} size={14} />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom">Remove cover image</TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
                 </>
               )}
             </>
@@ -507,34 +536,61 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
           </TooltipProvider>
             </>
           ) : coverImageUrl ? (
-            <div className="w-full h-full relative">
-              {!coverImageLoaded && (
-                <Skeleton className="absolute inset-0" />
-              )}
-              <Image
-                src={coverImageUrl}
-                alt="Cover"
-                fill
-                className={cn(
-                  "object-cover transition-opacity duration-300",
-                  coverImageLoaded ? "opacity-100" : "opacity-0"
-                )}
-                onLoad={() => setCoverImageLoaded(true)}
-                onError={() => {
-                  setCoverImageLoaded(true);
-                  toast.error("Failed to load cover image");
-                }}
-                unoptimized
-              />
-              {isUploadingCover && (
-                <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                  <div className="flex items-center gap-2 text-white">
-                    <div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent" />
-                    <span className="text-sm">Uploading...</span>
-                  </div>
+            <ContextMenu>
+              <ContextMenuTrigger asChild>
+                <div 
+                  className="w-full h-full relative cursor-pointer"
+                  onClick={handleReplaceCoverImage}
+                >
+                  {!coverImageLoaded && (
+                    <Skeleton className="absolute inset-0" />
+                  )}
+                  <Image
+                    src={coverImageUrl}
+                    alt="Cover"
+                    fill
+                    className={cn(
+                      "object-cover transition-opacity duration-300",
+                      coverImageLoaded ? "opacity-100" : "opacity-0"
+                    )}
+                    onLoad={() => setCoverImageLoaded(true)}
+                    onError={() => {
+                      setCoverImageLoaded(true);
+                      toast.error("Failed to load cover image");
+                    }}
+                    unoptimized
+                  />
+                  {isUploadingCover && (
+                    <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                      <div className="flex items-center gap-2 text-white">
+                        <div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent" />
+                        <span className="text-sm">Uploading...</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </ContextMenuTrigger>
+              <ContextMenuContent>
+                <ContextMenuItem onClick={handleReplaceCoverImage}>
+                  <HugeiconsIcon icon={UploadCircle01Icon} size={14} />
+                  <span>Change Cover</span>
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem onClick={handleCopyCoverImage}>
+                  <HugeiconsIcon icon={Copy01Icon} size={14} />
+                  <span>Copy</span>
+                </ContextMenuItem>
+                <ContextMenuItem onClick={handlePasteCoverImage}>
+                  <HugeiconsIcon icon={ClipboardIcon} size={14} />
+                  <span>Paste</span>
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem onClick={handleRemoveCoverImage} variant="destructive">
+                  <HugeiconsIcon icon={Delete02Icon} size={14} />
+                  <span>Remove</span>
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
           ) : (
             <div 
               onClick={() => fileInputRef.current?.click()}

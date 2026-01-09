@@ -12,10 +12,19 @@ import {
   ArrowReloadHorizontalIcon,
   ArrowUp01Icon,
   ArrowDown01Icon,
+  PencilEdit02Icon,
 } from "@hugeicons/core-free-icons";
 import { FigmaIcon } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  DropdownMenuShortcut,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { SHORTCUTS, getShortcutText } from "@/lib/keyboard-shortcuts";
@@ -78,45 +87,122 @@ export function MediaTypeToggle({ mediaType, onMediaTypeChange }: MediaTypeToggl
   );
 }
 
-export function UploadButtons({ fileInputRef, onPasteMedia }: UploadButtonsProps) {
+export function UploadButtons({ 
+  fileInputRef, 
+  onPasteMedia,
+  selectedMediaIds,
+  mediaItems,
+  onCopyMedia,
+  onReplaceMedia,
+  onDeleteMedia,
+  onMoveMedia,
+}: UploadButtonsProps) {
+  const hasSelection = selectedMediaIds.size > 0;
+  const isSingleSelection = selectedMediaIds.size === 1;
+  const selectedId = isSingleSelection ? Array.from(selectedMediaIds)[0] : null;
+  
+  // Get the index of the selected item to determine if move buttons should be disabled
+  const selectedIndex = selectedId ? mediaItems.findIndex(item => item.id === selectedId) : -1;
+  const canMoveUp = isSingleSelection && selectedIndex > 0;
+  const canMoveDown = isSingleSelection && selectedIndex >= 0 && selectedIndex < mediaItems.length - 1;
+  
   return (
-    <div className="flex items-center gap-px p-px h-[28px]">
+    <DropdownMenu>
       <TooltipProvider>
         <Tooltip>
           <TooltipTrigger asChild>
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium"
-            >
-              <HugeiconsIcon icon={UploadCircle01Icon} size={14} />
-              <span>Upload</span>
-            </button>
+            <DropdownMenuTrigger asChild>
+              <button
+                className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium"
+              >
+                <HugeiconsIcon icon={PencilEdit02Icon} size={14} />
+                <span>Edit</span>
+              </button>
+            </DropdownMenuTrigger>
           </TooltipTrigger>
           <TooltipContent side="bottom">
-            <span>Upload image or video</span>
-            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.UPLOAD)}</span>
+            <span>Edit options</span>
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      <div className="w-px h-4 bg-border/50" />
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              onClick={onPasteMedia}
-              className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium"
+      <DropdownMenuContent align="start" className="w-48">
+        <DropdownMenuItem 
+          onClick={() => fileInputRef.current?.click()}
+          className="cursor-pointer"
+        >
+          <HugeiconsIcon icon={UploadCircle01Icon} size={14} className="mr-2" />
+          Upload
+          <DropdownMenuShortcut>{getShortcutText(SHORTCUTS.MEDIA.UPLOAD)}</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem 
+          onClick={onPasteMedia}
+          className="cursor-pointer"
+        >
+          <HugeiconsIcon icon={ClipboardIcon} size={14} className="mr-2" />
+          Paste
+          <DropdownMenuShortcut>{getShortcutText(SHORTCUTS.MEDIA.PASTE)}</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        
+        {/* Selection actions - only show when media is selected */}
+        {hasSelection && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem 
+              onClick={onCopyMedia}
+              className="cursor-pointer"
             >
-              <HugeiconsIcon icon={ClipboardIcon} size={14} />
-              <span>Paste</span>
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">
-            <span>Paste image from clipboard</span>
-            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.PASTE)}</span>
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-    </div>
+              <HugeiconsIcon icon={Copy01Icon} size={14} className="mr-2" />
+              Copy {selectedMediaIds.size > 1 ? `(${selectedMediaIds.size})` : ''}
+              <DropdownMenuShortcut>{getShortcutText(SHORTCUTS.MEDIA.COPY)}</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            
+            {isSingleSelection && selectedId && (
+              <DropdownMenuItem 
+                onClick={() => onReplaceMedia(selectedId)}
+                className="cursor-pointer"
+              >
+                <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={14} className="mr-2" />
+                Replace
+              </DropdownMenuItem>
+            )}
+            
+            {isSingleSelection && selectedId && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem 
+                  onClick={() => canMoveUp && onMoveMedia(selectedId, "up")}
+                  disabled={!canMoveUp}
+                  className={cn("cursor-pointer", !canMoveUp && "opacity-50 cursor-not-allowed")}
+                >
+                  <HugeiconsIcon icon={ArrowUp01Icon} size={14} className="mr-2" />
+                  Move up
+                  <DropdownMenuShortcut>{getShortcutText(SHORTCUTS.MEDIA.MOVE_UP)}</DropdownMenuShortcut>
+                </DropdownMenuItem>
+                <DropdownMenuItem 
+                  onClick={() => canMoveDown && onMoveMedia(selectedId, "down")}
+                  disabled={!canMoveDown}
+                  className={cn("cursor-pointer", !canMoveDown && "opacity-50 cursor-not-allowed")}
+                >
+                  <HugeiconsIcon icon={ArrowDown01Icon} size={14} className="mr-2" />
+                  Move down
+                  <DropdownMenuShortcut>{getShortcutText(SHORTCUTS.MEDIA.MOVE_DOWN)}</DropdownMenuShortcut>
+                </DropdownMenuItem>
+              </>
+            )}
+            
+            <DropdownMenuSeparator />
+            <DropdownMenuItem 
+              onClick={onDeleteMedia}
+              className="cursor-pointer text-destructive focus:text-destructive"
+            >
+              <HugeiconsIcon icon={Delete02Icon} size={14} className="mr-2" />
+              Delete {selectedMediaIds.size > 1 ? `(${selectedMediaIds.size})` : ''}
+              <DropdownMenuShortcut>{getShortcutText(SHORTCUTS.MEDIA.DELETE)}</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
