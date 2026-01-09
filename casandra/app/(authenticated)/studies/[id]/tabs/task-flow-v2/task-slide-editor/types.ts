@@ -8,10 +8,15 @@ export interface TaskSlideEditorProps {
   onSave: (updates: Partial<TaskFlowNode["data"]>) => void;
   autoFocusTitle?: boolean;
   onDelete?: () => void;
+  onDuplicate?: () => void;
   onMoveLeft?: () => void;
   onMoveRight?: () => void;
   canMoveLeft?: boolean;
   canMoveRight?: boolean;
+  isActive?: boolean;
+  onMediaContextMenuOpen?: () => void;
+  closeMediaContextMenu?: number;
+  onMediaContextMenuClosed?: () => void;
 }
 
 export interface MediaSectionProps {
@@ -25,12 +30,16 @@ export interface MediaSectionProps {
   onToggleSelection: (itemId: string, event?: React.MouseEvent) => void;
   onClearSelection: () => void;
   onCopyMedia: (itemIds?: string[]) => void;
+  onPasteMedia: () => void;
+  onPasteToReplace: (itemId: string) => void;
   onReplaceMedia: (itemId: string) => void;
   onDeleteMedia: (itemIds?: string[]) => void;
   onMoveMedia: (itemId: string, direction: "up" | "down") => void;
   onImageError: (itemId: string) => void;
   onImageLoad: (itemId: string) => void;
   onFileUpload: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  onContextMenuOpen?: () => void;
+  closeMenuTrigger?: number;
 }
 
 export interface PrototypeSectionProps {
@@ -62,6 +71,7 @@ export interface SlideControlsProps {
   layout: SlideLayout;
   onLayoutChange: (layout: SlideLayout) => void;
   onDelete?: () => void;
+  onDuplicate?: () => void;
   onMoveLeft?: () => void;
   onMoveRight?: () => void;
   canMoveLeft?: boolean;

@@ -46,7 +46,7 @@ export function MediaTypeToggle({ mediaType, onMediaTypeChange }: MediaTypeToggl
               <span>Media</span>
             </button>
           </TooltipTrigger>
-          <TooltipContent>
+          <TooltipContent side="bottom">
             <span>Switch to media</span>
             <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.TOGGLE_MEDIA_TYPE)}</span>
           </TooltipContent>
@@ -68,7 +68,7 @@ export function MediaTypeToggle({ mediaType, onMediaTypeChange }: MediaTypeToggl
               <span>Prototype</span>
             </button>
           </TooltipTrigger>
-          <TooltipContent>
+          <TooltipContent side="bottom">
             <span>Switch to Figma prototype</span>
             <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.TOGGLE_MEDIA_TYPE)}</span>
           </TooltipContent>
@@ -92,7 +92,7 @@ export function UploadButtons({ fileInputRef, onPasteMedia }: UploadButtonsProps
               <span>Upload</span>
             </button>
           </TooltipTrigger>
-          <TooltipContent>
+          <TooltipContent side="bottom">
             <span>Upload image or video</span>
             <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.UPLOAD)}</span>
           </TooltipContent>
@@ -110,7 +110,7 @@ export function UploadButtons({ fileInputRef, onPasteMedia }: UploadButtonsProps
               <span>Paste</span>
             </button>
           </TooltipTrigger>
-          <TooltipContent>
+          <TooltipContent side="bottom">
             <span>Paste image from clipboard</span>
             <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.PASTE)}</span>
           </TooltipContent>
@@ -158,7 +158,7 @@ export function SelectionActions({
                 <HugeiconsIcon icon={ArrowUp01Icon} size={14} />
               </button>
             </TooltipTrigger>
-            <TooltipContent>
+            <TooltipContent side="bottom">
               <span>Move up</span>
               <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.MOVE_UP)}</span>
             </TooltipContent>
@@ -183,7 +183,7 @@ export function SelectionActions({
                 <HugeiconsIcon icon={ArrowDown01Icon} size={14} />
               </button>
             </TooltipTrigger>
-            <TooltipContent>
+            <TooltipContent side="bottom">
               <span>Move down</span>
               <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.MOVE_DOWN)}</span>
             </TooltipContent>
@@ -203,7 +203,7 @@ export function SelectionActions({
               <HugeiconsIcon icon={Copy01Icon} size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>
+          <TooltipContent side="bottom">
             <span>Copy {selectedMediaIds.size > 1 ? `(${selectedMediaIds.size})` : ''}</span>
             <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.COPY)}</span>
           </TooltipContent>
@@ -221,7 +221,7 @@ export function SelectionActions({
                 <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={14} />
               </button>
             </TooltipTrigger>
-            <TooltipContent>Replace</TooltipContent>
+            <TooltipContent side="bottom">Replace</TooltipContent>
           </Tooltip>
         </TooltipProvider>
       )}
@@ -236,7 +236,7 @@ export function SelectionActions({
               <HugeiconsIcon icon={Delete02Icon} size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>
+          <TooltipContent side="bottom">
             <span>Delete {selectedMediaIds.size > 1 ? `(${selectedMediaIds.size})` : ''}</span>
             <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.DELETE)}</span>
           </TooltipContent>

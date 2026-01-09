@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import { toast } from "sonner";
 import type { TaskSlideEditorProps, TaskQuestion, MediaItem, SlideLayout, MediaType } from "./types";
 import { SlideControls } from "./slide-controls";
 import { 
@@ -13,6 +14,14 @@ import {
 import { MediaSection } from "./media-section";
 import { PrototypeSection } from "./prototype-section";
 import { QuestionsSection } from "./questions-section";
+import { SHORTCUTS, matchesShortcut } from "@/lib/keyboard-shortcuts";
+import { 
+  copyMediaToClipboard, 
+  getClipboardMedia, 
+  showEmptyClipboardToast,
+  hasClipboardMedia,
+} from "@/lib/task-flow-clipboard";
+import { pushAction } from "@/lib/task-flow-history";
 
 export function TaskSlideEditor({ 
   task, 
@@ -20,10 +29,15 @@ export function TaskSlideEditor({
   onSave, 
   autoFocusTitle, 
   onDelete,
+  onDuplicate,
   onMoveLeft,
   onMoveRight,
   canMoveLeft = true,
   canMoveRight = true,
+  isActive = false,
+  onMediaContextMenuOpen,
+  closeMediaContextMenu,
+  onMediaContextMenuClosed,
 }: TaskSlideEditorProps) {
   // Title and instructions state
   const [title, setTitle] = useState(task.data.label || "");
@@ -51,11 +65,15 @@ export function TaskSlideEditor({
   const [layout, setLayout] = useState<SlideLayout>(task.data.layout || "split");
   const [mediaType, setMediaType] = useState<MediaType>(task.data.mediaType || "media");
   
+  // Context menu coordination state
+  // Pass closeMediaContextMenu directly to media section as the trigger key
+  
   // Refs
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const instructionsTextareaRef = useRef<HTMLTextAreaElement>(null);
   const mediaSectionRef = useRef<HTMLDivElement>(null);
+  const lastAddedMediaIdRef = useRef<string | null>(null);
 
   // Focus inputs when editing starts
   useEffect(() => {
@@ -70,6 +88,19 @@ export function TaskSlideEditor({
     }
   }, [isEditingInstructions]);
 
+  // Scroll to newly added media
+  useEffect(() => {
+    if (lastAddedMediaIdRef.current && mediaSectionRef.current) {
+      const mediaElement = mediaSectionRef.current.querySelector(
+        `[data-media-id="${lastAddedMediaIdRef.current}"]`
+      );
+      if (mediaElement) {
+        mediaElement.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      lastAddedMediaIdRef.current = null;
+    }
+  }, [mediaItems]);
+
   // Clear media selection when clicking outside media section
   const handleClickOutside = useCallback((event: MouseEvent) => {
     if (selectedMediaIds.size === 0) return;
@@ -81,6 +112,9 @@ export function TaskSlideEditor({
     
     // Check if click is on a context menu
     if (target.closest('[role="menu"]')) return;
+    
+    // Check if click is on the selection actions toolbar (buttons in header)
+    if (target.closest('[data-media-toolbar]')) return;
     
     // Clear selection when clicking outside
     setSelectedMediaIds(new Set());
@@ -99,9 +133,9 @@ export function TaskSlideEditor({
   const hasPrototype = !!prototypeUrl;
 
   // Save handler
-  const handleSave = (updates: Partial<typeof task.data>) => {
+  const handleSave = useCallback((updates: Partial<typeof task.data>) => {
     onSave(updates);
-  };
+  }, [onSave]);
 
   // Layout handlers
   const handleLayoutChange = (newLayout: SlideLayout) => {
@@ -214,6 +248,7 @@ export function TaskSlideEditor({
       setReplacingMediaId(null);
     } else {
       const newItems: MediaItem[] = [];
+      const previousItems = [...mediaItems];
       
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
@@ -257,9 +292,28 @@ export function TaskSlideEditor({
         }
       }
       
+      // Track first added item for scrolling
+      if (newItems.length > 0) {
+        lastAddedMediaIdRef.current = newItems[0].id;
+      }
+      
       const updated = [...mediaItems, ...newItems];
       setMediaItems(updated);
       handleSave({ mediaItems: updated });
+      
+      // Push to history
+      pushAction({
+        type: "media-add",
+        description: `Added ${newItems.length} media item${newItems.length > 1 ? "s" : ""}`,
+        undo: () => {
+          setMediaItems(previousItems);
+          handleSave({ mediaItems: previousItems });
+        },
+        redo: () => {
+          setMediaItems(updated);
+          handleSave({ mediaItems: updated });
+        },
+      });
     }
     
     setUploadingMedia(false);
@@ -271,9 +325,12 @@ export function TaskSlideEditor({
   const handlePasteMedia = async () => {
     try {
       const clipboardItems = await navigator.clipboard.read();
+      let foundImage = false;
+      
       for (const item of clipboardItems) {
         const imageType = item.types.find(type => type.startsWith('image/'));
         if (imageType) {
+          foundImage = true;
           const blob = await item.getType(imageType);
           const file = new File([blob], `pasted-image-${Date.now()}.png`, { type: imageType });
           
@@ -287,8 +344,13 @@ export function TaskSlideEditor({
           return;
         }
       }
+      
+      if (!foundImage) {
+        showEmptyClipboardToast();
+      }
     } catch (error) {
       console.error('Failed to paste from clipboard:', error);
+      showEmptyClipboardToast();
     }
   };
 
@@ -314,31 +376,214 @@ export function TaskSlideEditor({
     });
   };
 
-  const handleCopyMedia = async (itemIds?: string[]) => {
-    const ids = itemIds || Array.from(selectedMediaIds);
-    const urls = mediaItems
-      .filter(item => ids.includes(item.id))
-      .map(item => item.url);
+  // Copy selected media to app clipboard (for cross-slide paste)
+  const handleCopyToAppClipboard = useCallback(() => {
+    const ids = Array.from(selectedMediaIds);
+    const itemsToCopy = mediaItems.filter(item => ids.includes(item.id));
     
+    if (itemsToCopy.length > 0) {
+      copyMediaToClipboard(itemsToCopy);
+    }
+  }, [selectedMediaIds, mediaItems]);
+
+  // Paste from app clipboard (for cross-slide paste)
+  const handlePasteFromAppClipboard = useCallback(() => {
+    if (!hasClipboardMedia()) {
+      // Try system clipboard for images
+      handlePasteMedia();
+      return;
+    }
+    
+    const clipboardItems = getClipboardMedia();
+    if (!clipboardItems || clipboardItems.length === 0) {
+      showEmptyClipboardToast();
+      return;
+    }
+    
+    // Store for undo
+    const previousItems = [...mediaItems];
+    const newItems = clipboardItems as MediaItem[];
+    const updated = [...mediaItems, ...newItems];
+    
+    // Track first pasted item for scrolling
+    if (newItems.length > 0) {
+      lastAddedMediaIdRef.current = newItems[0].id;
+    }
+    
+    setMediaItems(updated);
+    handleSave({ mediaItems: updated });
+    
+    // Push to history
+    pushAction({
+      type: "media-paste",
+      description: `Pasted ${newItems.length} media item${newItems.length > 1 ? "s" : ""}`,
+      undo: () => {
+        setMediaItems(previousItems);
+        handleSave({ mediaItems: previousItems });
+      },
+      redo: () => {
+        setMediaItems(updated);
+        handleSave({ mediaItems: updated });
+      },
+    });
+    
+    toast.success(`Pasted ${newItems.length} item${newItems.length > 1 ? "s" : ""}`);
+  }, [mediaItems, handleSave]);
+
+  const handleCopyMedia = useCallback(async (itemIds?: string[]) => {
+    const ids = itemIds || Array.from(selectedMediaIds);
+    const itemsToCopy = mediaItems.filter(item => ids.includes(item.id));
+    
+    // Copy to app clipboard for cross-slide paste
+    if (itemsToCopy.length > 0) {
+      copyMediaToClipboard(itemsToCopy);
+    }
+    
+    // Also copy URLs to system clipboard as fallback
+    const urls = itemsToCopy.map(item => item.url);
     try {
       await navigator.clipboard.writeText(urls.join('\n'));
     } catch (error) {
-      console.error('Failed to copy:', error);
+      console.error('Failed to copy to system clipboard:', error);
     }
-  };
+  }, [selectedMediaIds, mediaItems]);
+
+  // Paste from clipboard to replace a specific media item
+  const handlePasteToReplace = useCallback((itemId: string) => {
+    if (!hasClipboardMedia()) {
+      showEmptyClipboardToast();
+      return;
+    }
+    
+    const clipboardItems = getClipboardMedia();
+    if (!clipboardItems || clipboardItems.length === 0) {
+      showEmptyClipboardToast();
+      return;
+    }
+    
+    // Use the first clipboard item to replace the target
+    const replacementItem = {
+      ...clipboardItems[0],
+      id: itemId, // Keep the same ID
+    };
+    
+    const previousItems = [...mediaItems];
+    const updated = mediaItems.map(item => 
+      item.id === itemId ? replacementItem : item
+    );
+    
+    setMediaItems(updated);
+    handleSave({ mediaItems: updated });
+    
+    // Push to history
+    pushAction({
+      type: "media-replace",
+      description: "Replaced media item",
+      undo: () => {
+        setMediaItems(previousItems);
+        handleSave({ mediaItems: previousItems });
+      },
+      redo: () => {
+        setMediaItems(updated);
+        handleSave({ mediaItems: updated });
+      },
+    });
+    
+    toast.success("Media replaced");
+  }, [mediaItems, handleSave]);
 
   const handleReplaceMedia = (itemId: string) => {
     setReplacingMediaId(itemId);
     fileInputRef.current?.click();
   };
 
-  const handleDeleteMedia = (itemIds?: string[]) => {
+  const handleDeleteMedia = useCallback((itemIds?: string[]) => {
     const ids = itemIds || Array.from(selectedMediaIds);
+    const deletedItems = mediaItems.filter(item => ids.includes(item.id));
     const updatedItems = mediaItems.filter(item => !ids.includes(item.id));
+    const previousItems = [...mediaItems];
+    
     setMediaItems(updatedItems);
     handleSave({ mediaItems: updatedItems });
     setSelectedMediaIds(new Set());
-  };
+    
+    // Push to history
+    pushAction({
+      type: "media-delete",
+      description: `Deleted ${deletedItems.length} media item${deletedItems.length > 1 ? "s" : ""}`,
+      undo: () => {
+        setMediaItems(previousItems);
+        handleSave({ mediaItems: previousItems });
+      },
+      redo: () => {
+        setMediaItems(updatedItems);
+        handleSave({ mediaItems: updatedItems });
+      },
+    });
+  }, [selectedMediaIds, mediaItems, handleSave]);
+
+  // Keyboard shortcuts for media operations
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Only handle shortcuts when this slide is active
+      if (!isActive) {
+        return;
+      }
+      
+      // Don't handle shortcuts when typing in inputs
+      const target = e.target as HTMLElement;
+      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) {
+        return;
+      }
+      
+      // Only handle media shortcuts in split layout with media content
+      if (layout !== "split" || mediaType !== "media") {
+        return;
+      }
+      
+      // Upload shortcut (Cmd+U)
+      if (matchesShortcut(e, SHORTCUTS.MEDIA.UPLOAD)) {
+        e.preventDefault();
+        fileInputRef.current?.click();
+        return;
+      }
+      
+      // Paste shortcut (Cmd+V) - paste from app clipboard
+      if (matchesShortcut(e, SHORTCUTS.MEDIA.PASTE)) {
+        e.preventDefault();
+        handlePasteFromAppClipboard();
+        return;
+      }
+      
+      // Copy shortcut (Cmd+C) - copy selected media to app clipboard
+      if (matchesShortcut(e, SHORTCUTS.MEDIA.COPY)) {
+        if (selectedMediaIds.size > 0) {
+          e.preventDefault();
+          handleCopyToAppClipboard();
+        }
+        return;
+      }
+      
+      // Delete shortcut (Backspace/Delete without modifiers)
+      if (matchesShortcut(e, SHORTCUTS.MEDIA.DELETE)) {
+        if (selectedMediaIds.size > 0) {
+          e.preventDefault();
+          handleDeleteMedia();
+        }
+        return;
+      }
+      
+      // Select all (Cmd+A)
+      if (matchesShortcut(e, SHORTCUTS.MEDIA.SELECT_ALL)) {
+        e.preventDefault();
+        setSelectedMediaIds(new Set(mediaItems.map(item => item.id)));
+        return;
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isActive, layout, mediaType, selectedMediaIds, mediaItems, handlePasteFromAppClipboard, handleCopyToAppClipboard, handleDeleteMedia]);
 
   const handleMoveMedia = (itemId: string, direction: "up" | "down") => {
     const currentIndex = mediaItems.findIndex(item => item.id === itemId);
@@ -415,7 +660,7 @@ export function TaskSlideEditor({
             {isMediaContent ? (
               <UploadButtons 
                 fileInputRef={fileInputRef} 
-                onPasteMedia={handlePasteMedia} 
+                onPasteMedia={handlePasteFromAppClipboard} 
               />
             ) : (
               hasPrototype ? (
@@ -450,6 +695,7 @@ export function TaskSlideEditor({
             layout={layout} 
             onLayoutChange={handleLayoutChange} 
             onDelete={onDelete}
+            onDuplicate={onDuplicate}
             onMoveLeft={onMoveLeft}
             onMoveRight={onMoveRight}
             canMoveLeft={canMoveLeft}
@@ -473,15 +719,22 @@ export function TaskSlideEditor({
               onToggleSelection={toggleMediaSelection}
               onClearSelection={clearSelection}
               onCopyMedia={handleCopyMedia}
+              onPasteMedia={handlePasteFromAppClipboard}
+              onPasteToReplace={handlePasteToReplace}
               onReplaceMedia={handleReplaceMedia}
               onDeleteMedia={handleDeleteMedia}
               onMoveMedia={handleMoveMedia}
               onImageError={handleImageError}
               onImageLoad={handleImageLoad}
               onFileUpload={handleFileUpload}
+              onContextMenuOpen={onMediaContextMenuOpen}
+              closeMenuTrigger={closeMediaContextMenu}
             />
           ) : (
-            <PrototypeSection prototypeUrl={prototypeUrl} />
+            <PrototypeSection 
+              prototypeUrl={prototypeUrl} 
+              onEmptyStateClick={() => setIframePopoverOpen(true)}
+            />
           )}
         </div>
         
@@ -517,11 +770,17 @@ export function TaskSlideEditor({
   return (
     <div className="relative flex flex-col flex-1 min-h-0 shadow-md group/slide">
       {/* Unified Header Bar */}
-      <div className="flex items-center justify-end px-2 py-1.5 bg-neutral-100 dark:bg-neutral-800 border-b border-border z-10">
+      <div className="flex items-center justify-between px-2 py-1.5 bg-neutral-100 dark:bg-neutral-800 border-b border-border z-10">
+        {/* Left - Slide title */}
+        <span className="text-xs font-medium text-muted-foreground px-1.5 truncate max-w-[200px]">
+          {title || "Untitled Task"}
+        </span>
+        {/* Right - Slide controls */}
         <SlideControls 
           layout={layout} 
           onLayoutChange={handleLayoutChange} 
           onDelete={onDelete}
+          onDuplicate={onDuplicate}
           onMoveLeft={onMoveLeft}
           onMoveRight={onMoveRight}
           canMoveLeft={canMoveLeft}

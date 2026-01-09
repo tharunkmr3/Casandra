@@ -94,7 +94,7 @@ export const SHORTCUTS = {
     },
   },
   
-  // Slide controls (use Ctrl+Shift modifier for move)
+  // Slide controls (use Ctrl+Shift modifier to avoid browser conflicts)
   SLIDE: {
     MOVE_LEFT: {
       key: "ArrowLeft",
@@ -109,13 +109,13 @@ export const SHORTCUTS = {
     SINGLE_LAYOUT: {
       key: "1",
       code: "Digit1",
-      modifiers: ["ctrl"] as const,
+      modifiers: ["ctrl", "shift"] as const,
       description: "Single view (Questions only)",
     },
     SPLIT_LAYOUT: {
       key: "2",
       code: "Digit2",
-      modifiers: ["ctrl"] as const,
+      modifiers: ["ctrl", "shift"] as const,
       description: "Split view (Media + Questions)",
     },
     FULLSCREEN: {
@@ -127,6 +127,25 @@ export const SHORTCUTS = {
       key: "Backspace",
       modifiers: ["shift"] as const,
       description: "Delete task",
+    },
+    DUPLICATE: {
+      key: "d",
+      modifiers: ["ctrl"] as const,
+      description: "Duplicate slide",
+    },
+  },
+  
+  // History controls
+  HISTORY: {
+    UNDO: {
+      key: "z",
+      modifiers: ["ctrl"] as const,
+      description: "Undo",
+    },
+    REDO: {
+      key: "z",
+      modifiers: ["ctrl", "shift"] as const,
+      description: "Redo",
     },
   },
   

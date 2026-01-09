@@ -2,7 +2,11 @@
 
 import type { PrototypeSectionProps } from "./types";
 
-export function PrototypeSection({ prototypeUrl }: PrototypeSectionProps) {
+interface ExtendedPrototypeSectionProps extends PrototypeSectionProps {
+  onEmptyStateClick?: () => void;
+}
+
+export function PrototypeSection({ prototypeUrl, onEmptyStateClick }: ExtendedPrototypeSectionProps) {
   const embedUrl = prototypeUrl.includes("<iframe")
     ? prototypeUrl.match(/src=["']([^"']+)["']/)?.[1] || ""
     : prototypeUrl;
@@ -23,15 +27,16 @@ export function PrototypeSection({ prototypeUrl }: PrototypeSectionProps) {
     );
   }
 
-  // State 1 & 2: Empty state - just show background
+  // State 1 & 2: Empty state - just show background, clickable to add iframe
   return (
     <div 
-      className="relative w-full h-full"
+      className="relative w-full h-full cursor-pointer"
       style={{
         backgroundImage: 'url(/bg_empty_state.svg)',
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }}
+      onClick={onEmptyStateClick}
     />
   );
 }

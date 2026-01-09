@@ -131,18 +131,18 @@
 
   /* Text selection styles */
   ::selection {
-    background-color: oklch(0.623 0.214 259.815 / 25%);
-    color: oklch(0.546 0.245 262.881);
+    background-color: #525252 !important;
+    color: #ffffff !important;
   }
   ::-moz-selection {
-    background-color: oklch(0.623 0.214 259.815 / 25%);
-    color: oklch(0.546 0.245 262.881);
+    background-color: #525252 !important;
+    color: #ffffff !important;
   }
 
   /* Text cursor (caret) color for inputs */
   input,
   textarea,
   [contenteditable="true"] {
-    caret-color: oklch(0.546 0.245 262.881);
+    caret-color: #888888;
   }
 }

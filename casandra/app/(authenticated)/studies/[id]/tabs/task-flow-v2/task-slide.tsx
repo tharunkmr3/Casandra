@@ -16,24 +16,34 @@ interface TaskSlideProps {
   task: TaskFlowNode;
   studyId: string;
   onDelete?: () => void;
+  onDuplicate?: () => void;
   onUpdateTask?: (updates: Partial<TaskFlowNode["data"]>) => void;
   onMoveLeft?: () => void;
   onMoveRight?: () => void;
   canMoveLeft?: boolean;
   canMoveRight?: boolean;
   showEditor?: boolean;
+  isActive?: boolean;
+  onMediaContextMenuOpen?: () => void;
+  closeMediaContextMenu?: number;
+  onMediaContextMenuClosed?: () => void;
 }
 
 export function TaskSlide({ 
   task, 
   studyId,
   onDelete,
+  onDuplicate,
   onUpdateTask,
   onMoveLeft,
   onMoveRight,
   canMoveLeft = true,
   canMoveRight = true,
   showEditor = true,
+  isActive = false,
+  onMediaContextMenuOpen,
+  closeMediaContextMenu,
+  onMediaContextMenuClosed,
 }: TaskSlideProps) {
   // Use new layout/mediaType fields, fallback to legacy type for backward compatibility
   const isSplitLayout = task.data.layout === "split" || 
@@ -55,10 +65,15 @@ export function TaskSlide({
           studyId={studyId}
           onSave={(updates) => onUpdateTask?.(updates)}
           onDelete={onDelete}
+          onDuplicate={onDuplicate}
           onMoveLeft={onMoveLeft}
           onMoveRight={onMoveRight}
           canMoveLeft={canMoveLeft}
           canMoveRight={canMoveRight}
+          isActive={isActive}
+          onMediaContextMenuOpen={onMediaContextMenuOpen}
+          closeMediaContextMenu={closeMediaContextMenu}
+          onMediaContextMenuClosed={onMediaContextMenuClosed}
         />
       </div>
     );

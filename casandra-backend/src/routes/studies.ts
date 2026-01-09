@@ -21,6 +21,9 @@ interface Study {
   instructions: string | null;
   welcome_message: string | null;
   background_seed: string | null;
+  cover_type: "generative" | "media" | null;
+  cover_image_url: string | null;
+  intro_layout: "split" | "single" | null;
   status: "draft" | "active" | "paused" | "completed" | "archived";
   study_type: "survey" | "prototype" | "ab_test" | "media" | "combined";
   target_responses: number | null;
@@ -309,6 +312,9 @@ router.put(
         instructions,
         welcome_message,
         background_seed,
+        cover_type,
+        cover_image_url,
+        intro_layout,
         status,
         study_type,
         target_responses,
@@ -329,6 +335,9 @@ router.put(
           instructions,
           welcome_message,
           background_seed,
+          cover_type,
+          cover_image_url,
+          intro_layout,
           status,
           study_type,
           target_responses,

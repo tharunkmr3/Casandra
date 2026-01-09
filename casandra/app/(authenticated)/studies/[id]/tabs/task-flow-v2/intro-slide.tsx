@@ -1,11 +1,51 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { RefreshIcon } from "@hugeicons/core-free-icons";
+import { 
+  RefreshIcon, 
+  Image01Icon, 
+  SparklesIcon,
+  UploadCircle01Icon,
+  ClipboardIcon,
+  Delete02Icon,
+  ArrowReloadHorizontalIcon,
+  LayoutLeftIcon,
+  LayoutAlignTopIcon,
+} from "@hugeicons/core-free-icons";
+import Image from "next/image";
 import { api, type Study } from "@/lib/api";
 import { GenerativeCardBg } from "@/components/ui/generative-card-bg";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { Skeleton } from "@/components/ui/skeleton";
+
+type CoverType = "generative" | "media";
+type IntroLayout = "split" | "single";
+
+// Hook for auto-expanding textareas
+function useAutoResize(
+  ref: React.RefObject<HTMLTextAreaElement | null>,
+  value: string,
+  minHeight: number = 100,
+  maxHeight: number = 200
+) {
+  useEffect(() => {
+    const textarea = ref.current;
+    if (!textarea) return;
+    
+    // Reset height to calculate new scroll height
+    textarea.style.height = `${minHeight}px`;
+    
+    // Calculate new height
+    const newHeight = Math.min(Math.max(textarea.scrollHeight, minHeight), maxHeight);
+    textarea.style.height = `${newHeight}px`;
+    
+    // Enable scrolling if content exceeds max height
+    textarea.style.overflowY = textarea.scrollHeight > maxHeight ? 'auto' : 'hidden';
+  }, [ref, value, minHeight, maxHeight]);
+}
 
 interface IntroSlideProps {
   study: Study;
@@ -23,13 +63,26 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
   const [isRegenerating, setIsRegenerating] = useState(false);
   const welcomeInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  
+  // Cover image state
+  const [coverType, setCoverType] = useState<CoverType>(study.cover_type || "generative");
+  const [coverImageUrl, setCoverImageUrl] = useState<string | null>(study.cover_image_url || null);
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const [coverImageLoaded, setCoverImageLoaded] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  
+  // Layout state
+  const [introLayout, setIntroLayout] = useState<IntroLayout>(study.intro_layout || "split");
 
   // Sync with study prop changes
   useEffect(() => {
     setWelcomeMessage(study.welcome_message || "");
     setInstructions(study.instructions || "");
     setBackgroundSeed(study.background_seed || study.id);
-  }, [study.welcome_message, study.instructions, study.background_seed, study.id]);
+    setCoverType(study.cover_type || "generative");
+    setCoverImageUrl(study.cover_image_url || null);
+    setIntroLayout(study.intro_layout || "split");
+  }, [study.welcome_message, study.instructions, study.background_seed, study.id, study.cover_type, study.cover_image_url, study.intro_layout]);
 
   // Focus inputs when editing starts
   useEffect(() => {
@@ -43,8 +96,11 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
       textareaRef.current.focus();
     }
   }, [isEditingInstructions]);
+  
+  // Auto-resize for instructions textarea
+  useAutoResize(textareaRef, instructions, 100, 200);
 
-  const handleSaveWelcome = async () => {
+  const handleSaveWelcome = useCallback(async () => {
     if (welcomeMessage === study.welcome_message) {
       setIsEditingWelcome(false);
       return;
@@ -61,9 +117,9 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
       setIsSaving(false);
       setIsEditingWelcome(false);
     }
-  };
+  }, [welcomeMessage, study.welcome_message, study.id, onUpdate]);
 
-  const handleSaveInstructions = async () => {
+  const handleSaveInstructions = useCallback(async () => {
     if (instructions === study.instructions) {
       setIsEditingInstructions(false);
       return;
@@ -80,7 +136,7 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
       setIsSaving(false);
       setIsEditingInstructions(false);
     }
-  };
+  }, [instructions, study.instructions, study.id, onUpdate]);
 
   const handleWelcomeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") {
@@ -114,12 +170,321 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
     }
   };
 
+  // Handle cover type change
+  const handleCoverTypeChange = async (newType: CoverType) => {
+    setCoverType(newType);
+    try {
+      await api.updateStudy(study.id, { cover_type: newType });
+      onUpdate?.();
+    } catch (error) {
+      console.error("Failed to save cover type:", error);
+      setCoverType(study.cover_type || "generative");
+    }
+  };
+
+  // Handle cover image upload
+  const handleCoverImageUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+
+    const file = files[0];
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please upload an image file");
+      return;
+    }
+
+    setIsUploadingCover(true);
+    setCoverImageLoaded(false);
+    const token = localStorage.getItem("access_token");
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("studyId", study.id);
+      formData.append("nodeId", "intro-slide");
+
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"}/api/uploads/study-media`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+
+      let result;
+      try {
+        result = await response.json();
+      } catch {
+        result = { success: false };
+      }
+
+      const uploadedUrl = response.ok && result.success && result.data ? result.data.url : URL.createObjectURL(file);
+      setCoverImageUrl(uploadedUrl);
+
+      // Save to study
+      await api.updateStudy(study.id, { cover_image_url: uploadedUrl });
+      onUpdate?.();
+      toast.success("Cover image uploaded");
+    } catch (error) {
+      console.error("Upload error:", error);
+      toast.error("Failed to upload cover image");
+    } finally {
+      setIsUploadingCover(false);
+      if (event.target) {
+        event.target.value = "";
+      }
+    }
+  };
+
+  // Handle paste cover image
+  const handlePasteCoverImage = async () => {
+    try {
+      const clipboardItems = await navigator.clipboard.read();
+      
+      for (const item of clipboardItems) {
+        const imageType = item.types.find(type => type.startsWith('image/'));
+        if (imageType) {
+          const blob = await item.getType(imageType);
+          const file = new File([blob], `cover-image-${Date.now()}.png`, { type: imageType });
+          
+          const dataTransfer = new DataTransfer();
+          dataTransfer.items.add(file);
+          const fakeEvent = {
+            target: { files: dataTransfer.files, value: '' }
+          } as unknown as React.ChangeEvent<HTMLInputElement>;
+          
+          await handleCoverImageUpload(fakeEvent);
+          return;
+        }
+      }
+      
+      toast.error("No image found in clipboard");
+    } catch (error) {
+      console.error('Failed to paste from clipboard:', error);
+      toast.error("Failed to paste image from clipboard");
+    }
+  };
+
+  // Handle remove cover image
+  const handleRemoveCoverImage = async () => {
+    setCoverImageUrl(null);
+    setCoverImageLoaded(false);
+    try {
+      await api.updateStudy(study.id, { cover_image_url: null });
+      onUpdate?.();
+      toast.success("Cover image removed");
+    } catch (error) {
+      console.error("Failed to remove cover image:", error);
+      setCoverImageUrl(study.cover_image_url || null);
+    }
+  };
+
+  // Handle replace cover image
+  const handleReplaceCoverImage = () => {
+    fileInputRef.current?.click();
+  };
+
+  // Handle layout change
+  const handleLayoutChange = async (newLayout: IntroLayout) => {
+    setIntroLayout(newLayout);
+    try {
+      await api.updateStudy(study.id, { intro_layout: newLayout });
+      onUpdate?.();
+    } catch (error) {
+      console.error("Failed to save layout:", error);
+      setIntroLayout(study.intro_layout || "split");
+    }
+  };
+
   return (
     <div className="h-full flex flex-col bg-background overflow-hidden rounded-lg border-[0.5px] border-neutral-700">
-      {/* Slide Content - Split Layout */}
+      {/* Hidden file input for cover image upload */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleCoverImageUpload}
+        className="hidden"
+      />
+      
+      {/* Header Bar */}
+      <div className="flex items-center justify-between px-2 py-1.5 bg-neutral-100 dark:bg-neutral-800 border-b border-border z-10">
+        {/* Left - Cover type toggle and actions (only in split layout) or Title (in single layout) */}
+        <div className="flex items-center gap-1.5">
+          {/* Show slide title when in single layout */}
+          {introLayout === "single" && (
+            <span className="text-xs font-medium text-foreground/80 px-1.5">Intro</span>
+          )}
+          {/* Cover Type Toggle - only show in split layout */}
+          {introLayout === "split" && (
+          <>
+          <div className="flex items-center gap-px p-px h-[28px]">
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={() => handleCoverTypeChange("generative")}
+                    className={cn(
+                      "flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-xs font-medium hover:bg-neutral-700/50",
+                      coverType === "generative" 
+                        ? "text-blue-500" 
+                        : "text-neutral-300 hover:text-foreground"
+                    )}
+                  >
+                    <HugeiconsIcon icon={SparklesIcon} size={14} />
+                    <span>Generative</span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Use generative background</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={() => handleCoverTypeChange("media")}
+                    className={cn(
+                      "flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-xs font-medium hover:bg-neutral-700/50",
+                      coverType === "media" 
+                        ? "text-blue-500" 
+                        : "text-neutral-300 hover:text-foreground"
+                    )}
+                  >
+                    <HugeiconsIcon icon={Image01Icon} size={14} />
+                    <span>Cover Image</span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Use custom cover image</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </div>
+          
+          {/* Media Actions - shown when coverType is media */}
+          {coverType === "media" && (
+            <>
+              <div className="w-px h-4 bg-border/50" />
+              <div className="flex items-center gap-px p-px h-[28px]">
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={isUploadingCover}
+                        className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium disabled:opacity-50"
+                      >
+                        <HugeiconsIcon icon={UploadCircle01Icon} size={14} />
+                        <span>Upload</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">Upload cover image</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+                <div className="w-px h-4 bg-border/50" />
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        onClick={handlePasteCoverImage}
+                        disabled={isUploadingCover}
+                        className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium disabled:opacity-50"
+                      >
+                        <HugeiconsIcon icon={ClipboardIcon} size={14} />
+                        <span>Paste</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">Paste image from clipboard</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </div>
+              
+              {/* Cover image actions - shown when there's an image */}
+              {coverImageUrl && (
+                <>
+                  <div className="w-px h-4 bg-border/50" />
+                  <div className="flex items-center">
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            onClick={handleReplaceCoverImage}
+                            disabled={isUploadingCover}
+                            className="flex items-center justify-center w-7 h-[26px] rounded-sm transition-all cursor-pointer text-muted-foreground hover:text-foreground hover:bg-neutral-700 disabled:opacity-50"
+                          >
+                            <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={14} />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom">Replace cover image</TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            onClick={handleRemoveCoverImage}
+                            disabled={isUploadingCover}
+                            className="flex items-center justify-center w-7 h-[26px] rounded-sm transition-all cursor-pointer text-muted-foreground hover:text-destructive hover:bg-neutral-700 disabled:opacity-50"
+                          >
+                            <HugeiconsIcon icon={Delete02Icon} size={14} />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom">Remove cover image</TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+          </>
+          )}
+        </div>
+        
+        {/* Right - Layout toggle */}
+        <div className="flex items-center">
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={() => handleLayoutChange("single")}
+                  className={cn(
+                    "flex items-center justify-center w-7 h-7 rounded-sm transition-all cursor-pointer hover:bg-neutral-700",
+                    introLayout === "single" 
+                      ? "text-blue-400" 
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <HugeiconsIcon icon={LayoutAlignTopIcon} size={14} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Single view (Content only)</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={() => handleLayoutChange("split")}
+                  className={cn(
+                    "flex items-center justify-center w-7 h-7 rounded-sm transition-all cursor-pointer hover:bg-neutral-700",
+                    introLayout === "split" 
+                      ? "text-blue-400" 
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <HugeiconsIcon icon={LayoutLeftIcon} size={14} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Split view (Cover + Content)</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </div>
+      </div>
+      
+      {/* Slide Content */}
       <div className="flex-1 min-h-0 flex flex-row">
-        {/* Left Panel - Generative Background */}
+        {/* Left Panel - Generative Background or Cover Image (only in split layout) */}
+        {introLayout === "split" && (
         <div className="w-[60%] relative overflow-hidden group/bg">
+          {coverType === "generative" ? (
+            <>
           <GenerativeCardBg seed={backgroundSeed} />
           {/* Regenerate button - visible on hover */}
           <TooltipProvider>
@@ -137,13 +502,65 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
                   />
                 </button>
               </TooltipTrigger>
-              <TooltipContent>Regenerate background</TooltipContent>
+                  <TooltipContent side="bottom">Regenerate background</TooltipContent>
             </Tooltip>
           </TooltipProvider>
+            </>
+          ) : coverImageUrl ? (
+            <div className="w-full h-full relative">
+              {!coverImageLoaded && (
+                <Skeleton className="absolute inset-0" />
+              )}
+              <Image
+                src={coverImageUrl}
+                alt="Cover"
+                fill
+                className={cn(
+                  "object-cover transition-opacity duration-300",
+                  coverImageLoaded ? "opacity-100" : "opacity-0"
+                )}
+                onLoad={() => setCoverImageLoaded(true)}
+                onError={() => {
+                  setCoverImageLoaded(true);
+                  toast.error("Failed to load cover image");
+                }}
+                unoptimized
+              />
+              {isUploadingCover && (
+                <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                  <div className="flex items-center gap-2 text-white">
+                    <div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent" />
+                    <span className="text-sm">Uploading...</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div 
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full h-full flex items-center justify-center cursor-pointer group/empty"
+              style={{
+                backgroundImage: 'url(/bg_empty_state.svg)',
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }}
+            >
+              {isUploadingCover && (
+                <div className="flex items-center justify-center gap-3 bg-background/60 backdrop-blur-sm rounded-lg px-6 py-4">
+                  <div className="animate-spin rounded-full h-5 w-5 border-2 border-muted-foreground border-t-transparent" />
+                  <p className="text-sm text-muted-foreground">Uploading...</p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
+        )}
 
         {/* Right Panel - Content */}
-        <div className="w-[40%] flex items-center justify-center p-12 bg-neutral-100 dark:bg-neutral-800">
+        <div className={cn(
+          "flex items-center justify-center p-12 bg-neutral-100 dark:bg-neutral-800",
+          introLayout === "split" ? "w-[40%]" : "w-full"
+        )}>
           <div className="w-full max-w-md space-y-4 px-4">
             {/* Welcome Message - Editable */}
             <div className="text-left">
@@ -180,7 +597,7 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
                     onKeyDown={handleInstructionsKeyDown}
                     onBlur={handleSaveInstructions}
                     placeholder="Add instructions for participants..."
-                    className="w-full min-h-[100px] resize-none text-sm text-foreground/90 leading-relaxed bg-transparent focus:outline-none border-border border-2 rounded-md px-2 py-1 transition-colors"
+                    className="w-full min-h-[100px] max-h-[200px] resize-none text-sm text-foreground/90 leading-relaxed bg-transparent focus:outline-none border-border border-2 rounded-md px-2 py-1 transition-colors"
                     disabled={isSaving}
                   />
                   <p className="text-xs text-muted-foreground text-left">

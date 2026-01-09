@@ -5,6 +5,29 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Delete02Icon } from "@hugeicons/core-free-icons";
 import type { QuestionsSectionProps, TaskQuestion } from "./types";
 
+// Hook for auto-expanding textareas
+function useAutoResize(
+  ref: React.RefObject<HTMLTextAreaElement | null>,
+  value: string,
+  minHeight: number = 60,
+  maxHeight: number = 200
+) {
+  useEffect(() => {
+    const textarea = ref.current;
+    if (!textarea) return;
+    
+    // Reset height to calculate new scroll height
+    textarea.style.height = `${minHeight}px`;
+    
+    // Calculate new height
+    const newHeight = Math.min(Math.max(textarea.scrollHeight, minHeight), maxHeight);
+    textarea.style.height = `${newHeight}px`;
+    
+    // Enable scrolling if content exceeds max height
+    textarea.style.overflowY = textarea.scrollHeight > maxHeight ? 'auto' : 'hidden';
+  }, [ref, value, minHeight, maxHeight]);
+}
+
 const RESPONSE_TYPES = [
   { value: "text", label: "Text box" },
   { value: "choice", label: "Multiple choice" },
@@ -42,6 +65,9 @@ export function QuestionsSection({
   const [expandedQuestionId, setExpandedQuestionId] = useState<string | null>(getInitialExpanded);
   const containerRef = useRef<HTMLDivElement>(null);
   const pendingExpandRef = useRef<boolean>(false);
+  
+  // Auto-resize for instructions textarea
+  useAutoResize(instructionsTextareaRef, instructions, 60, 200);
 
   // Handle click outside to collapse expanded question
   useEffect(() => {
@@ -104,12 +130,12 @@ export function QuestionsSection({
               onKeyDown={onTitleKeyDown}
               onBlur={onSaveTitle}
               placeholder="Task name..."
-              className="text-[22px] font-bold leading-[28px] text-foreground w-full bg-transparent border-0 border-b border-b-foreground/30 focus:border-b-foreground focus:outline-none py-1 px-0 transition-colors"
+              className="text-[22px] font-semibold leading-[28px] text-foreground w-full bg-transparent border-0 border-b border-b-foreground/30 focus:border-b-foreground focus:outline-none py-1 px-0 transition-colors"
             />
           ) : (
             <h2
               onClick={() => onSetEditingTitle(true)}
-              className="text-[22px] font-bold leading-[28px] text-foreground cursor-pointer hover:opacity-80 transition-opacity"
+              className="text-[22px] font-semibold leading-[28px] text-foreground cursor-pointer px-2 py-1 -ml-2 rounded-md transition-colors duration-200 hover:bg-neutral-200 dark:hover:bg-neutral-700"
             >
               {title || "Untitled Task"}
             </h2>
@@ -128,9 +154,9 @@ export function QuestionsSection({
           ) : (
             <p 
               onClick={() => onSetEditingInstructions(true)}
-              className="text-sm leading-[20px] text-foreground/50 cursor-pointer hover:text-foreground/70 transition-colors"
+              className="text-sm leading-[20px] text-foreground/90 cursor-pointer px-2 py-1 -ml-2 rounded-md transition-colors duration-200 hover:bg-neutral-200 dark:hover:bg-neutral-700"
             >
-              {instructions || "Click to add instructions"}
+              {instructions || <span className="text-muted-foreground">Click to add instructions</span>}
             </p>
           )}
         </div>
@@ -178,8 +204,12 @@ interface QuestionItemProps {
 
 function QuestionItem({ question, isExpanded, onExpand, onCollapse, onUpdate, onRemove }: QuestionItemProps) {
   const [isAddingHint, setIsAddingHint] = useState(false);
+  const questionTextareaRef = useRef<HTMLTextAreaElement>(null);
   
   const hasContent = !!question.text;
+  
+  // Auto-resize for question textarea
+  useAutoResize(questionTextareaRef, question.text, 81, 200);
 
   // Handle cmd+enter to exit focus mode
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -260,11 +290,12 @@ function QuestionItem({ question, isExpanded, onExpand, onCollapse, onUpdate, on
             <div className="absolute inset-0 bg-neutral-700/50 mix-blend-overlay rounded-[12px]" />
           </div>
           <textarea
+            ref={questionTextareaRef}
             value={question.text}
             onChange={(e) => onUpdate(question.id, { text: e.target.value })}
             onKeyDown={handleKeyDown}
             placeholder="Choose all that apply to the design"
-            className="relative w-full h-[81px] px-3 py-[10px] bg-transparent text-sm leading-[20px] text-white placeholder:text-[#a9a9a9] rounded-[12px] resize-none focus:outline-none focus:ring-[1px] focus:ring-blue-500/50"
+            className="relative w-full min-h-[81px] max-h-[200px] px-3 py-[10px] bg-transparent text-sm leading-[20px] text-white placeholder:text-[#a9a9a9] rounded-[12px] resize-none focus:outline-none focus:ring-[1px] focus:ring-blue-500/50"
           />
         </div>
         

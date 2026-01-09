@@ -116,12 +116,8 @@ export default function StudyDetailPage() {
     try {
       const response = await api.deleteStudy(study.id);
       if (response.success) {
-        // Navigate to product page or home
-        if (study.product_id) {
-          router.push(`/products/${study.product_id}`);
-        } else {
-          router.push("/home");
-        }
+        // Navigate to home page after deletion
+        router.push("/home");
       }
     } catch {
       // Handle error

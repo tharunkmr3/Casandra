@@ -490,22 +490,28 @@ export default function HomePage() {
                       // When editing, don't use Link wrapper
                       <div className="block cursor-default relative">
                         <div className="relative h-52 overflow-hidden">
-                          <GenerativeCardBg seed={study.background_seed || study.id} isHovered={isHovered} />
+                          {study.cover_type === "media" && study.cover_image_url ? (
+                            <Image
+                              src={study.cover_image_url}
+                              alt=""
+                              fill
+                              className="object-cover"
+                              unoptimized
+                            />
+                          ) : (
+                            <GenerativeCardBg seed={study.background_seed || study.id} isHovered={isHovered} />
+                          )}
+                          {/* Dark gradient overlay for text readability */}
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
                           {/* Status tag - top left, visible on hover */}
                           <div className="absolute top-3 left-3 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
                             {study.status === "active" ? (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-emerald-500/20 backdrop-blur-sm text-xs tabular-nums text-emerald-300">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-black/50 backdrop-blur-md text-xs tabular-nums text-white">
                                 {study.total_responses || 0}
-                                {study.target_responses && <span className="text-emerald-300/50">/{study.target_responses}</span>}
+                                {study.target_responses && <span className="text-white/60">/{study.target_responses}</span>}
                               </span>
                             ) : (
-                              <span className={cn(
-                                "inline-flex items-center px-2 py-0.5 rounded-sm text-xs capitalize backdrop-blur-sm",
-                                study.status === "draft" && "bg-white/10 text-white/70",
-                                study.status === "paused" && "bg-amber-500/20 text-amber-300",
-                                study.status === "completed" && "bg-blue-500/20 text-blue-300",
-                                study.status === "archived" && "bg-white/10 text-white/70"
-                              )}>
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-xs capitalize bg-black/50 backdrop-blur-md text-white">
                                 {study.status}
                               </span>
                             )}
@@ -547,22 +553,28 @@ export default function HomePage() {
                         className="block cursor-pointer relative"
                       >
                         <div className="relative h-52 overflow-hidden">
-                          <GenerativeCardBg seed={study.background_seed || study.id} isHovered={isHovered} />
+                          {study.cover_type === "media" && study.cover_image_url ? (
+                            <Image
+                              src={study.cover_image_url}
+                              alt=""
+                              fill
+                              className="object-cover"
+                              unoptimized
+                            />
+                          ) : (
+                            <GenerativeCardBg seed={study.background_seed || study.id} isHovered={isHovered} />
+                          )}
+                          {/* Dark gradient overlay for text readability */}
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
                           {/* Status tag - top left, visible on hover */}
                           <div className="absolute top-3 left-3 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
                             {study.status === "active" ? (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-emerald-500/20 backdrop-blur-sm text-xs tabular-nums text-emerald-300">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm bg-black/50 backdrop-blur-md text-xs tabular-nums text-white">
                                 {study.total_responses || 0}
-                                {study.target_responses && <span className="text-emerald-300/50">/{study.target_responses}</span>}
+                                {study.target_responses && <span className="text-white/60">/{study.target_responses}</span>}
                               </span>
                             ) : (
-                              <span className={cn(
-                                "inline-flex items-center px-2 py-0.5 rounded-sm text-xs capitalize backdrop-blur-sm",
-                                study.status === "draft" && "bg-white/10 text-white/70",
-                                study.status === "paused" && "bg-amber-500/20 text-amber-300",
-                                study.status === "completed" && "bg-blue-500/20 text-blue-300",
-                                study.status === "archived" && "bg-white/10 text-white/70"
-                              )}>
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-xs capitalize bg-black/50 backdrop-blur-md text-white">
                                 {study.status}
                               </span>
                             )}

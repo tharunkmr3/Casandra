@@ -6,9 +6,9 @@ import {
   LayoutLeftIcon,
   LayoutAlignTopIcon,
   FullScreenIcon,
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
+  Copy01Icon,
 } from "@hugeicons/core-free-icons";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { SHORTCUTS, getShortcutText } from "@/lib/keyboard-shortcuts";
@@ -18,6 +18,7 @@ export function SlideControls({
   layout, 
   onLayoutChange, 
   onDelete,
+  onDuplicate,
   onMoveLeft,
   onMoveRight,
   canMoveLeft = true,
@@ -41,10 +42,10 @@ export function SlideControls({
                       : "text-muted-foreground/30 cursor-not-allowed"
                   )}
                 >
-                  <HugeiconsIcon icon={ArrowLeft01Icon} size={14} />
+                  <ChevronLeft size={14} />
                 </button>
               </TooltipTrigger>
-              <TooltipContent>
+              <TooltipContent side="bottom">
                 <span>Move slide left</span>
                 <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.MOVE_LEFT)}</span>
               </TooltipContent>
@@ -63,10 +64,10 @@ export function SlideControls({
                       : "text-muted-foreground/30 cursor-not-allowed"
                   )}
                 >
-                  <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
+                  <ChevronRight size={14} />
                 </button>
               </TooltipTrigger>
-              <TooltipContent>
+              <TooltipContent side="bottom">
                 <span>Move slide right</span>
                 <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.MOVE_RIGHT)}</span>
               </TooltipContent>
@@ -93,7 +94,7 @@ export function SlideControls({
               <HugeiconsIcon icon={LayoutAlignTopIcon} size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>
+          <TooltipContent side="bottom">
             <span>Single view (Questions only)</span>
             <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.SINGLE_LAYOUT)}</span>
           </TooltipContent>
@@ -114,7 +115,7 @@ export function SlideControls({
               <HugeiconsIcon icon={LayoutLeftIcon} size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>
+          <TooltipContent side="bottom">
             <span>Split view (Media + Questions)</span>
             <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.SPLIT_LAYOUT)}</span>
           </TooltipContent>
@@ -134,12 +135,32 @@ export function SlideControls({
               <HugeiconsIcon icon={FullScreenIcon} size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>
+          <TooltipContent side="bottom">
             <span>Fullscreen</span>
             <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.FULLSCREEN)}</span>
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
+      
+      {/* Duplicate button */}
+      {onDuplicate && (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                onClick={onDuplicate}
+                className="flex items-center justify-center w-7 h-7 rounded-sm transition-all cursor-pointer text-muted-foreground hover:text-foreground hover:bg-neutral-700"
+              >
+                <HugeiconsIcon icon={Copy01Icon} size={14} />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              <span>Duplicate slide</span>
+              <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.DUPLICATE)}</span>
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
       
       {/* Delete button */}
       {onDelete && (
@@ -153,7 +174,7 @@ export function SlideControls({
                 <HugeiconsIcon icon={Delete02Icon} size={14} />
               </button>
             </TooltipTrigger>
-            <TooltipContent>
+            <TooltipContent side="bottom">
               <span>Delete task</span>
               <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.DELETE)}</span>
             </TooltipContent>

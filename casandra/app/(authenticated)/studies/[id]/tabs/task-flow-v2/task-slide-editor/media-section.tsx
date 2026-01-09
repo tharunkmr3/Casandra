@@ -6,6 +6,7 @@ import {
   Loading03Icon,
   Delete02Icon,
   Copy01Icon,
+  ClipboardIcon,
   ArrowReloadHorizontalIcon,
   ArrowUp01Icon,
   ArrowDown01Icon,
@@ -38,14 +39,20 @@ export function MediaSection({
   onToggleSelection,
   onClearSelection,
   onCopyMedia,
+  onPasteToReplace,
   onReplaceMedia,
   onDeleteMedia,
   onMoveMedia,
   onImageError,
   onImageLoad,
   onFileUpload,
+  onContextMenuOpen,
+  closeMenuTrigger,
 }: MediaSectionProps) {
   const hasMedia = mediaItems.length > 0;
+  
+  // Use closeMenuTrigger directly in key to force remount when parent wants to close menus
+  // This avoids useEffect with setState
   
   // Fullscreen modal state
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -187,15 +194,22 @@ export function MediaSection({
             const isSelected = selectedMediaIds.has(item.id);
             
             return (
-              <ContextMenu key={item.id}>
+              <ContextMenu 
+                key={`${item.id}-${closeMenuTrigger || 0}`}
+              >
                 <ContextMenuTrigger asChild>
                   <div 
+                    data-media-id={item.id}
                     className={cn(
                       "relative shrink-0 rounded-md overflow-hidden cursor-pointer transition-all",
                       isSelected && "ring-2 ring-blue-500 ring-offset-2 ring-offset-neutral-700"
                     )}
                     onClick={(e) => onToggleSelection(item.id, e)}
-                    onContextMenu={() => {
+                    onContextMenu={(e) => {
+                      // Stop propagation to prevent triggering parent's context menu handler
+                      e.stopPropagation();
+                      // Notify parent to close main context menu
+                      onContextMenuOpen?.();
                       // Auto-select on right-click if not already selected
                       if (!isSelected) {
                         onToggleSelection(item.id);
@@ -263,6 +277,13 @@ export function MediaSection({
                     Copy
                   </ContextMenuItem>
                   <ContextMenuItem 
+                    onClick={() => onPasteToReplace(item.id)}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <HugeiconsIcon icon={ClipboardIcon} size={16} className="text-muted-foreground" />
+                    Paste to replace
+                  </ContextMenuItem>
+                  <ContextMenuItem 
                     onClick={() => onReplaceMedia(item.id)}
                     className="gap-2 cursor-pointer"
                   >
@@ -283,12 +304,13 @@ export function MediaSection({
         </div>
       ) : (
         <div 
-          className="flex-1 flex flex-col items-center justify-center"
+          className="flex-1 flex flex-col items-center justify-center cursor-pointer"
           style={{
             backgroundImage: 'url(/bg_empty_state.svg)',
             backgroundSize: 'cover',
             backgroundPosition: 'center',
           }}
+          onClick={() => fileInputRef.current?.click()}
         >
           {uploadingMedia && (
             <div className="flex items-center justify-center gap-3 bg-background/60 backdrop-blur-sm rounded-lg px-6 py-4">

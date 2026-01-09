@@ -17,12 +17,18 @@ import {
   ContextMenuShortcut,
 } from "@/components/ui/context-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { motion, useMotionValue } from "motion/react";
+import { motion, useMotionValue, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { api, type Study, type TaskFlowNode as ApiTaskFlowNode } from "@/lib/api";
 import { useFocusModeSafe } from "@/lib/focus-mode-context";
 import { SHORTCUTS, matchesShortcut, getShortcutText } from "@/lib/keyboard-shortcuts";
-import type { TaskFlowNode } from "./types";
+import { undo, redo, pushAction } from "@/lib/task-flow-history";
+import { 
+  hasClipboardMedia, 
+  getClipboardMedia, 
+  showEmptyClipboardToast,
+} from "@/lib/task-flow-clipboard";
+import type { TaskFlowNode, MediaItem } from "./types";
 import { DockCircleHorizontal } from "./dock-circle";
 import { AddStepDivider } from "./add-step-divider";
 import { IntroSlide } from "./intro-slide";
@@ -48,6 +54,25 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
   const slidesRef = useRef<Record<number, HTMLDivElement>>({});
   
   const mouseX = useMotionValue(Infinity);
+  
+  // Context menu coordination - use key to force close media menus when main area is right-clicked
+  const [mediaMenuKey, setMediaMenuKey] = useState(0);
+  
+  // Close media menus when main menu area is right-clicked
+  const handleMainContextMenuOpen = useCallback(() => {
+    setMediaMenuKey(prev => prev + 1);
+  }, []);
+  
+  // Close main context menu when media menu opens - we can't control main menu directly
+  // but media items stopPropagation prevents main menu from opening
+  const handleMediaContextMenuOpen = useCallback(() => {
+    // Media items already call stopPropagation, so main menu won't open
+  }, []);
+  
+  // Placeholder for compatibility
+  const handleMediaContextMenuClosed = useCallback(() => {
+    // No-op
+  }, []);
   
   // Focus mode
   const focusMode = useFocusModeSafe();
@@ -245,6 +270,9 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
       },
     };
     
+    // Store previous state for undo
+    const previousTasks = [...tasks];
+    
     setTasks((prevTasks) => {
       const newTasks = [...prevTasks];
       newTasks.splice(position, 0, newTask);
@@ -276,10 +304,133 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
       console.error("Failed to save new step:", error);
     }
     
+    // Push to history for undo/redo
+    pushAction({
+      type: "slide-add",
+      description: "Added new slide",
+      undo: () => {
+        setTasks(previousTasks);
+      },
+      redo: () => {
+        setTasks((prevTasks) => {
+          const newTasks = [...prevTasks];
+          newTasks.splice(position, 0, newTask);
+          return newTasks;
+        });
+      },
+    });
+    
+    // Navigate to the new slide (position + 1 because intro is at 0)
     setTimeout(() => {
-      setActiveStep(position);
+      scrollTo(position + 1);
     }, 100);
-  }, [tasks, study.id, onUpdate]);
+  }, [tasks, study.id, onUpdate, scrollTo]);
+
+  // Duplicate task
+  const duplicateTask = useCallback(async (taskId: string) => {
+    const taskIndex = tasks.findIndex((t) => t.id === taskId);
+    if (taskIndex === -1) return;
+    
+    const taskToDuplicate = tasks[taskIndex];
+    const newNodeId = `node-${Date.now()}`;
+    
+    // Calculate position for the duplicated task (insert after the original)
+    const insertPosition = taskIndex + 1;
+    let xPos: number;
+    
+    if (insertPosition >= tasks.length) {
+      // If at the end, place it after the last task
+      xPos = taskToDuplicate.position.x + 420;
+    } else {
+      // Place between original and next task
+      const nextTask = tasks[insertPosition];
+      xPos = (taskToDuplicate.position.x + nextTask.position.x) / 2;
+    }
+    
+    // Deep clone the task data
+    const duplicatedTask: TaskFlowNode = {
+      id: newNodeId,
+      type: "flowNode",
+      position: { x: xPos, y: taskToDuplicate.position.y },
+      data: {
+        ...JSON.parse(JSON.stringify(taskToDuplicate.data)),
+        label: `${taskToDuplicate.data.label || "Task"} (Copy)`,
+      },
+    };
+    
+    // Update media items with new IDs to avoid conflicts
+    if (duplicatedTask.data.mediaItems) {
+      duplicatedTask.data.mediaItems = duplicatedTask.data.mediaItems.map((item, i) => ({
+        ...item,
+        id: `media-${Date.now()}-${i}`,
+      }));
+    }
+    
+    // Update question IDs to avoid conflicts
+    if (duplicatedTask.data.questions) {
+      duplicatedTask.data.questions = duplicatedTask.data.questions.map((q, i) => ({
+        ...q,
+        id: `q-${Date.now()}-${i}`,
+      }));
+    }
+    
+    // Store previous state for undo
+    const previousTasks = [...tasks];
+    
+    // Update local state
+    setTasks((prevTasks) => {
+      const newTasks = [...prevTasks];
+      newTasks.splice(insertPosition, 0, duplicatedTask);
+      return newTasks;
+    });
+    
+    // Save to API
+    try {
+      const response = await api.getTaskFlow(study.id);
+      if (response.success && response.data) {
+        const updatedNodes = [...response.data.nodes];
+        // Find the position to insert
+        const flowNodeIndex = updatedNodes.findIndex((n) => n.id === taskId);
+        
+        if (flowNodeIndex === -1) {
+          updatedNodes.push(duplicatedTask as unknown as ApiTaskFlowNode);
+        } else {
+          updatedNodes.splice(flowNodeIndex + 1, 0, duplicatedTask as unknown as ApiTaskFlowNode);
+        }
+        
+        await api.saveTaskFlow(study.id, {
+          nodes: updatedNodes,
+          edges: response.data.edges,
+        });
+        onUpdate();
+      }
+    } catch (error) {
+      console.error("Failed to duplicate task:", error);
+    }
+    
+    // Push to history for undo/redo
+    pushAction({
+      type: "slide-duplicate",
+      description: `Duplicated "${taskToDuplicate.data.label || "Untitled Task"}"`,
+      undo: () => {
+        setTasks(previousTasks);
+      },
+      redo: () => {
+        setTasks((prevTasks) => {
+          const newTasks = [...prevTasks];
+          newTasks.splice(insertPosition, 0, duplicatedTask);
+          return newTasks;
+        });
+      },
+    });
+    
+    // Navigate to the duplicated slide
+    setTimeout(() => {
+      scrollTo(insertPosition + 1); // +1 because intro slide is at index 0
+    }, 100);
+    
+    toast.success(`"${taskToDuplicate.data.label || "Untitled Task"}" duplicated`);
+  }, [tasks, study.id, onUpdate, scrollTo]);
 
   // Soft delete task (with undo capability)
   const softDeleteTask = useCallback((taskId: string) => {
@@ -287,9 +438,18 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
     if (taskIndex === -1) return;
     
     const taskToDelete = tasks[taskIndex];
+    const isLastSlide = taskIndex === tasks.length - 1;
     
     // Remove from display immediately
     setTasks((prevTasks) => prevTasks.filter((task) => task.id !== taskId));
+    
+    // If deleting the last slide, navigate to the new last slide (or intro if no slides left)
+    if (isLastSlide) {
+      const newLastIndex = tasks.length - 1; // After deletion, this will be the new total
+      setTimeout(() => {
+        scrollTo(newLastIndex); // newLastIndex because intro is at 0
+      }, 100);
+    }
     
     // Set up the actual deletion after 5 seconds
     const timeoutId = setTimeout(async () => {
@@ -331,6 +491,32 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
       return next;
     });
     
+    // Push to history for undo/redo
+    pushAction({
+      type: "slide-delete",
+      description: `Deleted "${taskToDelete.data.label || "Untitled Task"}"`,
+      undo: () => {
+        // Cancel the deletion timeout
+        clearTimeout(timeoutId);
+        // Restore the task
+        setTasks((prevTasks) => {
+          const newTasks = [...prevTasks];
+          const insertAt = Math.min(taskIndex, newTasks.length);
+          newTasks.splice(insertAt, 0, taskToDelete);
+          return newTasks;
+        });
+        // Remove from pending deletions
+        setPendingDeletions((prev) => {
+          const next = new Map(prev);
+          next.delete(taskId);
+          return next;
+        });
+      },
+      redo: () => {
+        setTasks((prevTasks) => prevTasks.filter((task) => task.id !== taskId));
+      },
+    });
+    
     // Show toast with undo
     toast.message(`"${taskToDelete.data.label || "Untitled Task"}" deleted`, {
       duration: 5000,
@@ -358,7 +544,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
         },
       },
     });
-  }, [tasks, study.id, onUpdate]);
+  }, [tasks, study.id, onUpdate, scrollTo]);
 
   // Keyboard navigation and shortcuts
   useEffect(() => {
@@ -366,6 +552,21 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
       // Don't handle shortcuts when typing in inputs
       const target = e.target as HTMLElement;
       if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) {
+        return;
+      }
+      
+      // History shortcuts (check first as they're universal)
+      // Undo (Cmd+Z)
+      if (matchesShortcut(e, SHORTCUTS.HISTORY.UNDO)) {
+        e.preventDefault();
+        undo();
+        return;
+      }
+      
+      // Redo (Cmd+Shift+Z)
+      if (matchesShortcut(e, SHORTCUTS.HISTORY.REDO)) {
+        e.preventDefault();
+        redo();
         return;
       }
       
@@ -406,6 +607,16 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
         return;
       }
       
+      // Duplicate shortcut (Cmd+D)
+      if (matchesShortcut(e, SHORTCUTS.SLIDE.DUPLICATE)) {
+        e.preventDefault();
+        const currentTask = getCurrentTask();
+        if (currentTask) {
+          duplicateTask(currentTask.id);
+        }
+        return;
+      }
+      
       // Navigation shortcuts (plain arrows - no modifiers)
       if (e.key === "ArrowLeft" && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
         e.preventDefault();
@@ -422,7 +633,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [goToPrevious, goToNext, getCurrentTask, moveTask, tasks, softDeleteTask]);
+  }, [goToPrevious, goToNext, getCurrentTask, moveTask, tasks, softDeleteTask, duplicateTask]);
 
   // Update task data (instructions, questions, media, prototype)
   const updateTask = useCallback(async (taskId: string, updates: Partial<TaskFlowNode["data"]>) => {
@@ -455,6 +666,33 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
       console.error("Failed to update task:", error);
     }
   }, [study.id, onUpdate]);
+
+  // Paste media to current slide
+  const handlePasteToCurrentSlide = useCallback(() => {
+    const currentTask = getCurrentTask();
+    if (!currentTask) {
+      toast.error("Select a task slide to paste media");
+      return;
+    }
+    
+    if (!hasClipboardMedia()) {
+      showEmptyClipboardToast();
+      return;
+    }
+    
+    const clipboardItems = getClipboardMedia();
+    if (!clipboardItems || clipboardItems.length === 0) {
+      showEmptyClipboardToast();
+      return;
+    }
+    
+    const existingMedia = currentTask.data.mediaItems || [];
+    const newMedia = clipboardItems as MediaItem[];
+    const updatedMedia = [...existingMedia, ...newMedia];
+    
+    updateTask(currentTask.id, { mediaItems: updatedMedia });
+    toast.success(`Pasted ${newMedia.length} item${newMedia.length > 1 ? "s" : ""}`);
+  }, [getCurrentTask, updateTask]);
 
   // Exit focus mode button handler
   const handleExitFocusMode = useCallback(() => {
@@ -577,7 +815,11 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <div ref={containerRef} className="absolute inset-0 flex flex-col overflow-hidden bg-neutral-700">
+        <div 
+          ref={containerRef} 
+          className="absolute inset-0 flex flex-col overflow-hidden bg-neutral-700"
+          onContextMenu={handleMainContextMenuOpen}
+        >
           {/* Exit focus mode button */}
           {isFocusMode && (
             <div className="absolute top-4 right-4 z-50">
@@ -629,36 +871,52 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
               </div>
               
               {/* Task Slides with dividers */}
-              {tasks.map((task, index) => (
-                <div 
-                  key={task.id} 
-                  className={`relative flex-[0_0_95%] min-w-0 px-3 ${activeStep !== index + 1 ? 'cursor-pointer' : ''}`}
-                  onClick={() => activeStep !== index + 1 && scrollTo(index + 1)}
-                >
-                  <div
-                    ref={(el) => {
-                      if (el) slidesRef.current[index + 1] = el;
+              <AnimatePresence mode="popLayout">
+                {tasks.map((task, index) => (
+                  <motion.div 
+                    key={task.id}
+                    layout
+                    initial={{ opacity: 0, scale: 0.9, x: 50 }}
+                    animate={{ opacity: 1, scale: 1, x: 0 }}
+                    exit={{ opacity: 0, scale: 0.9, x: -50 }}
+                    transition={{
+                      layout: { type: "spring", stiffness: 300, damping: 30 },
+                      opacity: { duration: 0.2 },
+                      scale: { duration: 0.2 },
                     }}
-                    className={`h-full transition-opacity duration-300 shadow-md rounded-lg ${activeStep !== index + 1 ? 'opacity-40' : 'opacity-100'}`}
+                    className={`relative flex-[0_0_95%] min-w-0 px-3 ${activeStep !== index + 1 ? 'cursor-pointer' : ''}`}
+                    onClick={() => activeStep !== index + 1 && scrollTo(index + 1)}
                   >
-                    <TaskSlide
-                      task={task}
-                      studyId={study.id}
-                      onDelete={() => softDeleteTask(task.id)}
-                      onUpdateTask={(updates) => updateTask(task.id, updates)}
-                      onMoveLeft={index > 0 ? () => moveTask(task.id, "left") : undefined}
-                      onMoveRight={index < tasks.length - 1 ? () => moveTask(task.id, "right") : undefined}
-                      canMoveLeft={index > 0}
-                      canMoveRight={index < tasks.length - 1}
-                      showEditor={true}
-                    />
-                  </div>
-                  {/* Divider after each task - positioned at right edge */}
-                  <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 z-20">
-                    <AddStepDivider position={index + 1} onAddStep={addStep} orientation="vertical" />
-                  </div>
-                </div>
-              ))}
+                    <div
+                      ref={(el) => {
+                        if (el) slidesRef.current[index + 1] = el;
+                      }}
+                      className={`h-full transition-opacity duration-300 shadow-md rounded-lg ${activeStep !== index + 1 ? 'opacity-40' : 'opacity-100'}`}
+                    >
+                      <TaskSlide
+                        task={task}
+                        studyId={study.id}
+                        onDelete={() => softDeleteTask(task.id)}
+                        onDuplicate={() => duplicateTask(task.id)}
+                        onUpdateTask={(updates) => updateTask(task.id, updates)}
+                        onMoveLeft={index > 0 ? () => moveTask(task.id, "left") : undefined}
+                        onMoveRight={index < tasks.length - 1 ? () => moveTask(task.id, "right") : undefined}
+                        canMoveLeft={index > 0}
+                        canMoveRight={index < tasks.length - 1}
+                        showEditor={true}
+                        isActive={activeStep === index + 1}
+                        onMediaContextMenuOpen={handleMediaContextMenuOpen}
+                        closeMediaContextMenu={mediaMenuKey}
+                        onMediaContextMenuClosed={handleMediaContextMenuClosed}
+                      />
+                    </div>
+                    {/* Divider after each task - positioned at right edge */}
+                    <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 z-20">
+                      <AddStepDivider position={index + 1} onAddStep={addStep} orientation="vertical" />
+                    </div>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
               
               {/* Spacer at end for last slide centering */}
               <div className="flex-[0_0_2.5%] min-w-0" />
@@ -755,6 +1013,13 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem 
+              onClick={() => duplicateTask(currentTask.id)}
+              className="cursor-pointer"
+            >
+              Duplicate slide
+              <ContextMenuShortcut>{getShortcutText(SHORTCUTS.SLIDE.DUPLICATE)}</ContextMenuShortcut>
+            </ContextMenuItem>
+            <ContextMenuItem 
               onClick={() => softDeleteTask(currentTask.id)}
               className="cursor-pointer text-destructive focus:text-destructive"
             >
@@ -764,6 +1029,15 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
           </>
         )}
         
+        <ContextMenuSeparator />
+        <ContextMenuItem 
+          onClick={handlePasteToCurrentSlide}
+          disabled={activeStep === 0}
+          className="cursor-pointer"
+        >
+          Paste
+          <ContextMenuShortcut>{getShortcutText(SHORTCUTS.MEDIA.PASTE)}</ContextMenuShortcut>
+        </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem 
           onClick={() => focusMode?.toggleFocusMode()}
