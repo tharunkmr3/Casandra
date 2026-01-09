@@ -160,7 +160,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
   }, [goToPrevious, goToNext]);
 
   // Add new step at position
-  const addStep = useCallback(async (type: "questionnaire" | "media" | "prototype", position: number) => {
+  const addStep = useCallback(async (position: number) => {
     const newNodeId = `node-${Date.now()}`;
     
     const existingPositions = tasks.map((t) => t.position.x).sort((a, b) => a - b);
@@ -181,8 +181,10 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
       type: "flowNode",
       position: { x: xPos, y: 200 },
       data: {
-        label: "Untitled Task",
-        type,
+        label: "New task",
+        type: "media", // Legacy field for backward compatibility
+        layout: "split", // Default to split view
+        mediaType: "media", // Default to media
         questions: [],
       },
     };
@@ -336,7 +338,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
 
   if (isLoading) {
     return (
-      <div className="absolute inset-0 flex flex-col overflow-hidden">
+      <div className="absolute inset-0 flex flex-col overflow-hidden bg-black">
         {/* Carousel Skeleton */}
         <div className="flex-1 overflow-hidden flex items-center">
           <div className="flex items-center w-full h-full">
@@ -372,7 +374,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
         </div>
 
         {/* Bottom Navigation Skeleton */}
-        <div className="h-12 shrink-0 flex items-center justify-between px-6 border-t border-border/50">
+        <div className="h-12 shrink-0 flex items-center justify-between bg-neutral-800 px-6 border-t border-border/50">
           <Skeleton className="h-4 w-20" />
           <div className="flex gap-3">
             <Skeleton className="size-2 rounded-full" />
@@ -387,7 +389,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
 
   if (tasks.length === 0) {
     return (
-      <div ref={containerRef} className="absolute inset-0 flex flex-col overflow-hidden">
+      <div ref={containerRef} className="absolute inset-0 flex flex-col overflow-hidden bg-black">
         {/* Intro slide with add task divider */}
         <div className="flex-1 overflow-hidden py-4">
           <div className="flex h-full justify-center px-6">
@@ -405,7 +407,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
         </div>
 
         {/* Bottom Navigation */}
-        <div className="h-12 shrink-0 flex items-center justify-center px-6 border-t border-border">
+        <div className="h-12 shrink-0 flex items-center justify-center px-6 border-t border-border bg-neutral-800">
           <div className="flex items-center gap-3">
             <div className="size-2.5 rounded-full bg-foreground" />
           </div>
@@ -415,7 +417,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
   }
 
   return (
-    <div ref={containerRef} className="absolute inset-0 flex flex-col overflow-hidden">
+    <div ref={containerRef} className="absolute inset-0 flex flex-col overflow-hidden bg-neutral-900">
       {/* Embla Carousel Container */}
       <div className="flex-1 overflow-hidden py-4" ref={emblaRef}>
         <div className="flex h-full pl-[2.5%]">
@@ -453,8 +455,6 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
               >
                 <TaskSlide
                   task={task}
-                  index={index}
-                  totalTasks={tasks.length}
                   studyId={study.id}
                   onDelete={() => softDeleteTask(task.id)}
                   onUpdateTask={(updates) => updateTask(task.id, updates)}
@@ -474,7 +474,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
       </div>
 
       {/* Bottom Navigation - Carousel Style */}
-      <div className="h-12 shrink-0 flex items-center justify-between px-6 border-t border-border">
+      <div className="h-12 shrink-0 flex items-center justify-between px-6 border-t border-border bg-neutral-800">
         {/* Previous Button */}
         <button
           onClick={goToPrevious}

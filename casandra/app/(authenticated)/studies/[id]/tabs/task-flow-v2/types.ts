@@ -13,9 +13,14 @@ export interface MediaItem {
   thumbnail?: string;
 }
 
+export type SlideLayout = "split" | "single";
+export type MediaType = "media" | "figma";
+
 export interface FlowNodeData {
   label: string;
-  type: "questionnaire" | "media" | "prototype";
+  type: "questionnaire" | "media" | "prototype"; // Legacy - kept for backward compatibility
+  layout: SlideLayout; // "split" = media/figma + questions, "single" = questions only
+  mediaType: MediaType; // "media" = images/videos, "figma" = prototype
   description?: string;
   instructions?: string;
   mediaItems?: MediaItem[];

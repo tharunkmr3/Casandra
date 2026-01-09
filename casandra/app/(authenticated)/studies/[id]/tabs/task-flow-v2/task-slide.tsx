@@ -14,8 +14,6 @@ import { TaskSlideEditor } from "./task-slide-editor";
 
 interface TaskSlideProps {
   task: TaskFlowNode;
-  index: number;
-  totalTasks: number;
   studyId: string;
   onDelete?: () => void;
   onUpdateTask?: (updates: Partial<TaskFlowNode["data"]>) => void;
@@ -29,15 +27,20 @@ export function TaskSlide({
   onUpdateTask,
   showEditor = true,
 }: TaskSlideProps) {
-  const hasMedia = task.data.type === "media" && (task.data.mediaItems?.length || 0) > 0;
-  const hasPrototype = task.data.type === "prototype" && task.data.prototypeUrl;
-  const hasContent = hasMedia || hasPrototype;
+  // Use new layout/mediaType fields, fallback to legacy type for backward compatibility
+  const isSplitLayout = task.data.layout === "split" || 
+    (task.data.layout === undefined && (task.data.type === "media" || task.data.type === "prototype"));
+  const isMediaContent = task.data.mediaType === "media" || 
+    (task.data.mediaType === undefined && task.data.type === "media");
+  
+  const hasMedia = (task.data.mediaItems?.length || 0) > 0;
+  const hasPrototype = !!task.data.prototypeUrl;
   const questions = task.data.questions || [];
 
   // Render editor view
   if (showEditor) {
     return (
-      <div className="h-full flex flex-col group/slide overflow-hidden rounded-lg border border-border/50">
+      <div className="h-full flex flex-col group/slide overflow-hidden rounded-lg border-[0.5px] border-neutral-700">
         {/* Editor Content with Delete Button */}
         <TaskSlideEditor 
           task={task}
@@ -49,33 +52,39 @@ export function TaskSlide({
     );
   }
 
-  // Render preview view (original preview code)
-  return (
-    <div className="relative h-full flex flex-col group/slide overflow-hidden rounded-lg border border-border/50">
-      {/* Delete button - visible on hover */}
-      <div className="absolute top-4 right-4 opacity-0 group-hover/slide:opacity-100 transition-opacity z-10">
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={onDelete}
-                className="p-2 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all cursor-pointer"
-              >
-                <HugeiconsIcon icon={Delete02Icon} size={18} />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>Delete task</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      </div>
-      
-      {/* Slide Content - Preview Mode */}
-      {hasContent ? (
+  // Render preview view - uses layout-based approach
+  // Split layout - Media/Figma + Questions
+  if (isSplitLayout) {
+    return (
+      <div className="relative h-full flex flex-col group/slide overflow-hidden rounded-lg border-[0.5px] border-neutral-700">
+        {/* Delete button - visible on hover */}
+        <div className="absolute top-4 right-4 opacity-0 group-hover/slide:opacity-100 transition-opacity z-10">
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={onDelete}
+                  className="p-2 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all cursor-pointer"
+                >
+                  <HugeiconsIcon icon={Delete02Icon} size={18} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>Delete task</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </div>
+        
         <div className="flex flex-col lg:flex-row flex-1 min-h-0 bg-neutral-100 dark:bg-neutral-800 shadow-md">
-          {/* Left Panel - Media/Prototype */}
+          {/* Left Panel - Media/Figma */}
           <div className="lg:w-[50%] p-6 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700/50 transition-colors">
-            {hasMedia && <MediaViewer mediaItems={task.data.mediaItems || []} />}
-            {hasPrototype && <PrototypeViewer url={task.data.prototypeUrl || ""} />}
+            {isMediaContent && hasMedia && <MediaViewer mediaItems={task.data.mediaItems || []} />}
+            {!isMediaContent && hasPrototype && <PrototypeViewer url={task.data.prototypeUrl || ""} />}
+            {isMediaContent && !hasMedia && (
+              <p className="text-sm text-muted-foreground italic">No media added</p>
+            )}
+            {!isMediaContent && !hasPrototype && (
+              <p className="text-sm text-muted-foreground italic">No prototype added</p>
+            )}
           </div>
 
           {/* Right Panel - Instructions & Questions */}
@@ -117,49 +126,70 @@ export function TaskSlide({
             </div>
           </div>
         </div>
-      ) : (
-        // Centered layout for questionnaire-only tasks
-        <div className="p-10 bg-neutral-100 dark:bg-neutral-800 shadow-md flex-1 min-h-0 overflow-y-auto flex items-center justify-center">
-          <div className="w-full max-w-md mx-auto">
-            {/* Instructions */}
-            {task.data.instructions && (
-              <div className="mb-8">
-                <div className="flex items-center gap-2 text-sm font-medium mb-4">
-                  <HugeiconsIcon icon={InformationCircleIcon} size={16} className="text-blue-500" />
-                  Instructions
-                </div>
-                <div className="bg-muted/50 rounded-lg p-5">
-                  <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
-                    {task.data.instructions}
-                  </p>
-                </div>
-              </div>
-            )}
+      </div>
+    );
+  }
 
-            {/* Questions */}
-            {questions.length > 0 && (
-              <div className="max-w-md mx-auto">
-                <p className="text-sm font-medium mb-5">
-                  Questions <span className="text-muted-foreground font-normal">({questions.length})</span>
-                </p>
-                <div className="space-y-5">
-                  {questions.map((question, qIndex) => (
-                    <QuestionPreview key={question.id} question={question} index={qIndex} />
-                  ))}
-                </div>
+  // Single layout - Questions only (centered)
+  return (
+    <div className="relative h-full flex flex-col group/slide overflow-hidden rounded-lg border border-neutral-700">
+      {/* Delete button - visible on hover */}
+      <div className="absolute top-4 right-4 opacity-0 group-hover/slide:opacity-100 transition-opacity z-10">
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                onClick={onDelete}
+                className="p-2 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all cursor-pointer"
+              >
+                <HugeiconsIcon icon={Delete02Icon} size={18} />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>Delete task</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      </div>
+      
+      <div className="p-10 bg-neutral-100 dark:bg-neutral-800 shadow-md flex-1 min-h-0 overflow-y-auto flex items-center justify-center">
+        <div className="w-full max-w-md mx-auto">
+          {/* Instructions */}
+          {task.data.instructions && (
+            <div className="mb-8">
+              <div className="flex items-center gap-2 text-sm font-medium mb-4">
+                <HugeiconsIcon icon={InformationCircleIcon} size={16} className="text-blue-500" />
+                Instructions
               </div>
-            )}
+              <div className="bg-muted/50 rounded-lg p-5">
+                <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
+                  {task.data.instructions}
+                </p>
+              </div>
+            </div>
+          )}
 
-            {!task.data.instructions && questions.length === 0 && (
-              <div className="h-full flex items-center justify-center">
-                <p className="text-sm text-muted-foreground italic">
-                  No content added for this task yet.
-                </p>
+          {/* Questions */}
+          {questions.length > 0 && (
+            <div className="max-w-md mx-auto">
+              <p className="text-sm font-medium mb-5">
+                Questions <span className="text-muted-foreground font-normal">({questions.length})</span>
+              </p>
+              <div className="space-y-5">
+                {questions.map((question, qIndex) => (
+                  <QuestionPreview key={question.id} question={question} index={qIndex} />
+                ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
+
+          {!task.data.instructions && questions.length === 0 && (
+            <div className="h-full flex items-center justify-center">
+              <p className="text-sm text-muted-foreground italic">
+                No content added for this task yet.
+              </p>
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

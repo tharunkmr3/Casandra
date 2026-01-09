@@ -115,7 +115,7 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
   };
 
   return (
-    <div className="h-full flex flex-col bg-background overflow-hidden rounded-lg border border-border/50">
+    <div className="h-full flex flex-col bg-background overflow-hidden rounded-lg border-[0.5px] border-neutral-700">
       {/* Slide Content - Split Layout */}
       <div className="flex-1 min-h-0 flex flex-row">
         {/* Left Panel - Generative Background */}

@@ -16,6 +16,8 @@ import {
   Delete02Icon,
   PropertyNewIcon,
   HelpCircleIcon,
+  VolumeHighIcon,
+  VolumeMute01Icon,
 } from "@hugeicons/core-free-icons";
 import { ChevronUp, ChevronDown } from "lucide-react";
 import {
@@ -41,7 +43,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAuth } from "@/lib/auth-context";
 import { GlobalSearch } from "@/components/shared/global-search";
 
@@ -102,6 +104,7 @@ export function AppSidebar() {
   const navRef = useRef<HTMLDivElement>(null);
   const hasAnimated = useRef(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
 
   useEffect(() => {
     if (hasAnimated.current) return;
@@ -306,11 +309,28 @@ export function AppSidebar() {
           </SidebarGroup>
         </SidebarContent>
 
-        {/* Theme Toggle Footer */}
+        {/* Sound Toggle Footer */}
         <div className="mt-auto p-2 border-t-[0.5px] group-data-[collapsible=icon]:hidden">
           <div className="flex items-center justify-between px-2">
-            <span className="text-xs text-muted-foreground">Theme</span>
-            <ThemeToggle />
+            <span className="text-xs text-muted-foreground">Sound</span>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={() => setIsMuted(!isMuted)}
+                    className="p-1.5 rounded-md hover:bg-foreground/10 transition-colors cursor-pointer"
+                  >
+                    <HugeiconsIcon
+                      icon={isMuted ? VolumeMute01Icon : VolumeHighIcon}
+                      size={16}
+                      strokeWidth={2}
+                      className="text-muted-foreground"
+                    />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>{isMuted ? "Unmute sounds" : "Mute sounds"}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
           </div>
         </div>
       </Sidebar>

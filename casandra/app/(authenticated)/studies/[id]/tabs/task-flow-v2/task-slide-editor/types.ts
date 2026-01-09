@@ -1,0 +1,96 @@
+"use client";
+
+import type { TaskFlowNode, TaskQuestion, MediaItem, SlideLayout, MediaType } from "../types";
+
+export interface TaskSlideEditorProps {
+  task: TaskFlowNode;
+  studyId: string;
+  onSave: (updates: Partial<TaskFlowNode["data"]>) => void;
+  autoFocusTitle?: boolean;
+  onDelete?: () => void;
+}
+
+export interface MediaSectionProps {
+  mediaItems: MediaItem[];
+  selectedMediaIds: Set<string>;
+  failedImageIds: Set<string>;
+  loadedImageIds: Set<string>;
+  uploadingMedia: boolean;
+  replacingMediaId: string | null;
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
+  onToggleSelection: (itemId: string, event?: React.MouseEvent) => void;
+  onClearSelection: () => void;
+  onCopyMedia: (itemIds?: string[]) => void;
+  onReplaceMedia: (itemId: string) => void;
+  onDeleteMedia: (itemIds?: string[]) => void;
+  onMoveMedia: (itemId: string, direction: "up" | "down") => void;
+  onImageError: (itemId: string) => void;
+  onImageLoad: (itemId: string) => void;
+  onFileUpload: (event: React.ChangeEvent<HTMLInputElement>) => void;
+}
+
+export interface PrototypeSectionProps {
+  prototypeUrl: string;
+}
+
+export interface QuestionsSectionProps {
+  title: string;
+  instructions: string;
+  questions: TaskQuestion[];
+  isEditingTitle: boolean;
+  isEditingInstructions: boolean;
+  titleInputRef: React.RefObject<HTMLInputElement | null>;
+  instructionsTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  onTitleChange: (value: string) => void;
+  onInstructionsChange: (value: string) => void;
+  onSetEditingTitle: (editing: boolean) => void;
+  onSetEditingInstructions: (editing: boolean) => void;
+  onSaveTitle: () => void;
+  onSaveInstructions: () => void;
+  onTitleKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  onInstructionsKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  onAddQuestion: () => void;
+  onUpdateQuestion: (id: string, updates: Partial<TaskQuestion>) => void;
+  onRemoveQuestion: (id: string) => void;
+}
+
+export interface SlideControlsProps {
+  layout: SlideLayout;
+  onLayoutChange: (layout: SlideLayout) => void;
+  onDelete?: () => void;
+}
+
+export interface MediaTypeToggleProps {
+  mediaType: MediaType;
+  onMediaTypeChange: (type: MediaType) => void;
+}
+
+export interface UploadButtonsProps {
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
+  onPasteMedia: () => void;
+}
+
+export interface SelectionActionsProps {
+  selectedMediaIds: Set<string>;
+  mediaItems: MediaItem[];
+  onCopyMedia: () => void;
+  onReplaceMedia: (itemId: string) => void;
+  onDeleteMedia: () => void;
+  onMoveMedia: (itemId: string, direction: "up" | "down") => void;
+}
+
+export interface AddIframeButtonProps {
+  iframePopoverOpen: boolean;
+  iframeInput: string;
+  onOpenChange: (open: boolean) => void;
+  onInputChange: (value: string) => void;
+  onAddIframe: () => void;
+}
+
+export interface FigmaUrlDisplayProps {
+  prototypeUrl: string;
+  onRemove: () => void;
+}
+
+export { TaskFlowNode, TaskQuestion, MediaItem, SlideLayout, MediaType };
+
