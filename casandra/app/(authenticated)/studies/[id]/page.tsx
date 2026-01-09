@@ -1,8 +1,7 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
-import gsap from "gsap";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Loading03Icon,
@@ -16,7 +15,7 @@ import {
 import { PageHeader, MainPanel } from "@/components/dashboard";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import {
   Tooltip,
   TooltipContent,
@@ -39,6 +38,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { api, type Study } from "@/lib/api";
+import { useFocusModeSafe } from "@/lib/focus-mode-context";
 import { TaskFlowV2Tab } from "./tabs/task-flow-v2-tab";
 import { ResponsesTab } from "./tabs/responses-tab";
 import { InsightsTab } from "./tabs/insights-tab";
@@ -48,6 +48,8 @@ export default function StudyDetailPage() {
   const params = useParams();
   const router = useRouter();
   const studyId = params.id as string;
+  const focusMode = useFocusModeSafe();
+  const isFocusMode = focusMode?.isFocusMode ?? false;
 
   const [study, setStudy] = useState<Study | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -67,8 +69,6 @@ export default function StudyDetailPage() {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editingTitle, setEditingTitle] = useState("");
 
-  const tabsRef = useRef<HTMLDivElement>(null);
-  const hasAnimated = useRef(false);
 
   // Save selected tab to localStorage
   useEffect(() => {
@@ -94,16 +94,6 @@ export default function StudyDetailPage() {
     fetchStudy();
   }, [fetchStudy]);
 
-  useEffect(() => {
-    if (!isLoading && !hasAnimated.current && tabsRef.current) {
-      hasAnimated.current = true;
-      gsap.fromTo(
-        tabsRef.current,
-        { opacity: 0, y: 10 },
-        { opacity: 1, y: 0, duration: 0.4, ease: "power3.out" }
-      );
-    }
-  }, [isLoading]);
 
   const handlePauseStudy = async () => {
     if (!study || study.status !== "active") return;
@@ -242,17 +232,19 @@ export default function StudyDetailPage() {
   if (isLoading) {
     return (
       <>
-        <PageHeader title="Loading..." />
-        <MainPanel noPadding>
-          <div className="px-4 py-2 border-b border-border/30">
-            <div className="flex gap-2">
-              <Skeleton className="h-9 w-24" />
-              <Skeleton className="h-9 w-24" />
-              <Skeleton className="h-9 w-24" />
-              <Skeleton className="h-9 w-24" />
-            </div>
+        <PageHeader title="Loading...">
+          <div className="flex items-center gap-3">
+            {/* Skeleton toggle group */}
+            <Skeleton className="h-8 w-80 rounded-md" />
+            <div className="h-5 w-px bg-border/50" />
+            <Skeleton className="h-4 w-12" />
+            <Skeleton className="h-7.5 w-7.5 rounded-sm" />
+            <Skeleton className="h-9 w-20 rounded-sm" />
+            <Skeleton className="h-9 w-28 rounded-sm" />
           </div>
-          <div className="h-[calc(100vh-160px)] flex items-center justify-center">
+        </PageHeader>
+        <MainPanel noPadding>
+          <div className="h-[calc(100vh-60px)] flex items-center justify-center">
             <HugeiconsIcon
               icon={Loading03Icon}
               className="size-8 animate-spin text-muted-foreground"
@@ -281,139 +273,163 @@ export default function StudyDetailPage() {
 
   return (
     <>
-      <PageHeader
-        breadcrumbs={[
-          { label: "Home", href: "/home" },
-          { label: study.name },
-        ]}
-        onTitleDoubleClick={handleTitleDoubleClick}
-        isEditingTitle={isEditingTitle}
-        editingValue={editingTitle}
-        onEditingValueChange={setEditingTitle}
-        onEditingComplete={handleTitleEditComplete}
-        onEditingCancel={handleTitleEditCancel}
+      {/* Header - hidden in focus mode */}
+      <div
+        className="transition-all duration-300 ease-in-out overflow-hidden"
+        style={{
+          maxHeight: isFocusMode ? "0px" : "100px",
+          opacity: isFocusMode ? 0 : 1,
+        }}
       >
-        <div className="flex items-center gap-2">
-          {/* Status text in header */}
-          <span className="text-xs text-muted-foreground">{getStatusText(study.status)}</span>
-
-          {/* More dropdown */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-7.5 cursor-pointer rounded-sm data-[state=open]:bg-foreground/10"
-              >
-                <HugeiconsIcon icon={MoreHorizontalIcon} size={18} strokeWidth={2} />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className="min-w-44 bg-background dark:bg-muted border-[0.5px] border-border rounded-lg shadow-lg"
-            >
-              <DropdownMenuItem onClick={handleRename} className="cursor-pointer hover:bg-foreground/10!">
-                <HugeiconsIcon icon={Edit02Icon} size={16} strokeWidth={2} />
-                <span>Rename</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleCopyLink} className="cursor-pointer hover:bg-foreground/10!">
-                <HugeiconsIcon icon={Link01Icon} size={16} strokeWidth={2} />
-                <span>Copy link</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem className="cursor-pointer hover:bg-foreground/10!">
-                <HugeiconsIcon icon={ArrowTurnBackwardIcon} size={16} strokeWidth={2} />
-                <span>Move study</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleDuplicate} className="cursor-pointer hover:bg-foreground/10!">
-                <HugeiconsIcon icon={Copy01Icon} size={16} strokeWidth={2} />
-                <span>Duplicate</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setShowDeleteDialog(true)} className="cursor-pointer hover:bg-foreground/10!">
-                <HugeiconsIcon icon={Delete02Icon} size={16} strokeWidth={2} />
-                <span>Delete</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="outline" size="lg" className="cursor-pointer rounded-sm" onClick={handlePreview}>
-                Preview
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Preview study as participant</TooltipContent>
-          </Tooltip>
-
-          {/* Show Pause button only when study is active */}
-          {study.status === "active" && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="cursor-pointer rounded-sm"
-                  onClick={handlePauseStudy}
-                  disabled={isUpdating}
-                >
-                  {isUpdating ? (
-                    <HugeiconsIcon icon={Loading03Icon} className="size-4 animate-spin" />
-                  ) : (
-                    ""
-                  )}
-                  Pause Study
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Pause the study</TooltipContent>
-            </Tooltip>
-          )}
-
-          {/* Start study - validates and starts the study */}
-          <Button
-            size="lg"
-            className="cursor-pointer bg-blue-600 text-white hover:bg-blue-700 rounded-sm"
-            onClick={handleStartStudyClick}
-            disabled={study.status === "active" || study.status === "completed" || study.status === "archived"}
-          >
-            {study.status === "active" ? "Study Running" : "Start study"}
-          </Button>
-
-          
-        </div>
-      </PageHeader>
-
-      <MainPanel noPadding>
-        {/* Tabs directly below header */}
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="h-full w-full flex flex-col gap-0! min-w-0">
-          <div ref={tabsRef} className="border-b border-border bg-background px-4 py-1.5">
-            <TabsList variant="line" className="h-auto p-0 gap-6">
-              <TabsTrigger
-                value="task-flow"
-                className="px-1 py-4.5 text-[13px] cursor-pointer after:bg-blue-500!"
+        <PageHeader
+          breadcrumbs={[
+            { label: "Home", href: "/home" },
+            { label: study.name },
+          ]}
+          onTitleDoubleClick={handleTitleDoubleClick}
+          isEditingTitle={isEditingTitle}
+          editingValue={editingTitle}
+          onEditingValueChange={setEditingTitle}
+          onEditingComplete={handleTitleEditComplete}
+          onEditingCancel={handleTitleEditCancel}
+        >
+          <div className="flex items-center gap-3">
+            {/* Toggle group tabs in header */}
+            <div className="flex items-center bg-muted/50 dark:bg-muted/30 rounded-md p-0.5 border-[0.5px] border-neutral-700 gap-px">
+              <button
+                onClick={() => setActiveTab("task-flow")}
+                className={`px-3 py-1.5 text-xs font-medium rounded-[5px] transition-all cursor-pointer hover:bg-neutral-700/50 ${
+                  activeTab === "task-flow"
+                    ? "bg-background dark:bg-neutral-700 text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
               >
                 Task Flow
-              </TabsTrigger>
-              <TabsTrigger
-                value="responses"
-                className="px-1 py-4.5 text-[13px] cursor-pointer after:bg-blue-500!"
+              </button>
+              <button
+                onClick={() => setActiveTab("responses")}
+                className={`px-3 py-1.5 text-xs font-medium rounded-[5px] transition-all cursor-pointer hover:bg-neutral-700/50 ${
+                  activeTab === "responses"
+                    ? "bg-background dark:bg-neutral-700 text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
               >
                 Responses
-              </TabsTrigger>
-              <TabsTrigger
-                value="insights"
-                className="px-1 py-4.5 text-[13px] cursor-pointer after:bg-blue-500!"
+              </button>
+              <button
+                onClick={() => setActiveTab("insights")}
+                className={`px-3 py-1.5 text-xs font-medium rounded-[5px] transition-all cursor-pointer hover:bg-neutral-700/50 ${
+                  activeTab === "insights"
+                    ? "bg-background dark:bg-neutral-700 text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
               >
                 Insights
-              </TabsTrigger>
-              <TabsTrigger
-                value="start-study"
-                className="px-1 py-4.5 text-[13px] cursor-pointer after:bg-blue-500!"
+              </button>
+              <button
+                onClick={() => setActiveTab("start-study")}
+                className={`px-3 py-1.5 text-xs font-medium rounded-[5px] transition-all cursor-pointer hover:bg-neutral-700/50 ${
+                  activeTab === "start-study"
+                    ? "bg-background dark:bg-neutral-700 text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
               >
                 Configuration
-              </TabsTrigger>
-            </TabsList>
-          </div>
+              </button>
+            </div>
 
-          {/* Tab content - full height canvas */}
+            {/* Separator */}
+            <div className="h-5 w-px bg-border/50" />
+
+            {/* Status text in header */}
+            <span className="text-xs text-muted-foreground">{getStatusText(study.status)}</span>
+
+            {/* More dropdown */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-7.5 cursor-pointer rounded-sm data-[state=open]:bg-foreground/10"
+                >
+                  <HugeiconsIcon icon={MoreHorizontalIcon} size={18} strokeWidth={2} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                className="min-w-44 bg-background dark:bg-muted border-[0.5px] border-border rounded-lg shadow-lg"
+              >
+                <DropdownMenuItem onClick={handleRename} className="cursor-pointer hover:bg-foreground/10!">
+                  <HugeiconsIcon icon={Edit02Icon} size={16} strokeWidth={2} />
+                  <span>Rename</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleCopyLink} className="cursor-pointer hover:bg-foreground/10!">
+                  <HugeiconsIcon icon={Link01Icon} size={16} strokeWidth={2} />
+                  <span>Copy link</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem className="cursor-pointer hover:bg-foreground/10!">
+                  <HugeiconsIcon icon={ArrowTurnBackwardIcon} size={16} strokeWidth={2} />
+                  <span>Move study</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleDuplicate} className="cursor-pointer hover:bg-foreground/10!">
+                  <HugeiconsIcon icon={Copy01Icon} size={16} strokeWidth={2} />
+                  <span>Duplicate</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setShowDeleteDialog(true)} className="cursor-pointer hover:bg-foreground/10!">
+                  <HugeiconsIcon icon={Delete02Icon} size={16} strokeWidth={2} />
+                  <span>Delete</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="outline" size="lg" className="cursor-pointer rounded-sm" onClick={handlePreview}>
+                  Preview
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Preview study as participant</TooltipContent>
+            </Tooltip>
+
+            {/* Show Pause button only when study is active */}
+            {study.status === "active" && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="cursor-pointer rounded-sm"
+                    onClick={handlePauseStudy}
+                    disabled={isUpdating}
+                  >
+                    {isUpdating ? (
+                      <HugeiconsIcon icon={Loading03Icon} className="size-4 animate-spin" />
+                    ) : (
+                      ""
+                    )}
+                    Pause Study
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Pause the study</TooltipContent>
+              </Tooltip>
+            )}
+
+            {/* Start study - validates and starts the study */}
+            <Button
+              size="lg"
+              className="cursor-pointer bg-blue-600 text-white hover:bg-blue-700 rounded-sm"
+              onClick={handleStartStudyClick}
+              disabled={study.status === "active" || study.status === "completed" || study.status === "archived"}
+            >
+              {study.status === "active" ? "Study Running" : "Start study"}
+            </Button>
+          </div>
+        </PageHeader>
+      </div>
+
+      <MainPanel noPadding className={isFocusMode ? "h-screen" : ""}>
+        {/* Tab content - full height canvas */}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="h-full w-full flex flex-col gap-0! min-w-0">
           <TabsContent value="start-study" className="flex-1 m-0 overflow-auto">
             <OverviewTab 
               study={study} 

@@ -77,7 +77,7 @@ export function PageHeader({
   return (
     <header
       ref={headerRef}
-      className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b-[0.5px] border-border bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/60 px-4"
+      className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b-[0.5px] border-neutral-700/60 bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/60 px-4"
     >
       <SidebarTrigger className="-ml-1" />
       <div className="flex flex-1 items-center justify-between">

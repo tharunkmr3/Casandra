@@ -8,6 +8,10 @@ export interface TaskSlideEditorProps {
   onSave: (updates: Partial<TaskFlowNode["data"]>) => void;
   autoFocusTitle?: boolean;
   onDelete?: () => void;
+  onMoveLeft?: () => void;
+  onMoveRight?: () => void;
+  canMoveLeft?: boolean;
+  canMoveRight?: boolean;
 }
 
 export interface MediaSectionProps {
@@ -58,6 +62,10 @@ export interface SlideControlsProps {
   layout: SlideLayout;
   onLayoutChange: (layout: SlideLayout) => void;
   onDelete?: () => void;
+  onMoveLeft?: () => void;
+  onMoveRight?: () => void;
+  canMoveLeft?: boolean;
+  canMoveRight?: boolean;
 }
 
 export interface MediaTypeToggleProps {

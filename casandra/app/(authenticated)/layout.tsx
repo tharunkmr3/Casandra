@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/dashboard";
 import { useAuth } from "@/lib/auth-context";
+import { FocusModeProvider, useFocusModeSafe } from "@/lib/focus-mode-context";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function DashboardLayout({
@@ -76,12 +77,41 @@ export default function DashboardLayout({
   }
 
   return (
-    <TooltipProvider delayDuration={0}>
-      <SidebarProvider>
+    <FocusModeProvider>
+      <TooltipProvider delayDuration={0}>
+        <SidebarProvider>
+          <DashboardContent>{children}</DashboardContent>
+        </SidebarProvider>
+      </TooltipProvider>
+    </FocusModeProvider>
+  );
+}
+
+function DashboardContent({ children }: { children: React.ReactNode }) {
+  const focusMode = useFocusModeSafe();
+  const isFocusMode = focusMode?.isFocusMode ?? false;
+
+  return (
+    <>
+      <div
+        className="transition-all duration-300 ease-in-out"
+        style={{
+          marginLeft: isFocusMode ? "calc(-1 * var(--sidebar-width))" : "0",
+          opacity: isFocusMode ? 0 : 1,
+          pointerEvents: isFocusMode ? "none" : "auto",
+        }}
+      >
         <AppSidebar />
-        <SidebarInset className="overflow-hidden min-w-0 h-svh">{children}</SidebarInset>
-      </SidebarProvider>
-    </TooltipProvider>
+      </div>
+      <SidebarInset 
+        className="overflow-hidden min-w-0 h-svh transition-all duration-300 ease-in-out"
+        style={{
+          marginLeft: isFocusMode ? "calc(-1 * var(--sidebar-width))" : "0",
+        }}
+      >
+        {children}
+      </SidebarInset>
+    </>
   );
 }
 

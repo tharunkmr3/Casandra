@@ -6,14 +6,77 @@ import {
   LayoutLeftIcon,
   LayoutAlignTopIcon,
   FullScreenIcon,
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
 } from "@hugeicons/core-free-icons";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { SHORTCUTS, getShortcutText } from "@/lib/keyboard-shortcuts";
 import type { SlideControlsProps } from "./types";
 
-export function SlideControls({ layout, onLayoutChange, onDelete }: SlideControlsProps) {
+export function SlideControls({ 
+  layout, 
+  onLayoutChange, 
+  onDelete,
+  onMoveLeft,
+  onMoveRight,
+  canMoveLeft = true,
+  canMoveRight = true,
+}: SlideControlsProps) {
   return (
-    <div className="flex items-center rounded-md bg-neutral-900 border-[0.5px] border-border">
+    <div className="flex items-center">
+      {/* Move buttons */}
+      {(onMoveLeft || onMoveRight) && (
+        <>
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={onMoveLeft}
+                  disabled={!canMoveLeft}
+                  className={cn(
+                    "flex items-center justify-center w-7 h-7 rounded-sm transition-all cursor-pointer",
+                    canMoveLeft 
+                      ? "text-muted-foreground hover:text-foreground hover:bg-neutral-700" 
+                      : "text-muted-foreground/30 cursor-not-allowed"
+                  )}
+                >
+                  <HugeiconsIcon icon={ArrowLeft01Icon} size={14} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <span>Move slide left</span>
+                <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.MOVE_LEFT)}</span>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={onMoveRight}
+                  disabled={!canMoveRight}
+                  className={cn(
+                    "flex items-center justify-center w-7 h-7 rounded-sm transition-all cursor-pointer",
+                    canMoveRight 
+                      ? "text-muted-foreground hover:text-foreground hover:bg-neutral-700" 
+                      : "text-muted-foreground/30 cursor-not-allowed"
+                  )}
+                >
+                  <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <span>Move slide right</span>
+                <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.MOVE_RIGHT)}</span>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+          {/* Separator */}
+          <div className="w-px h-4 bg-border/50" />
+        </>
+      )}
+
       {/* Layout buttons */}
       <TooltipProvider>
         <Tooltip>
@@ -30,7 +93,10 @@ export function SlideControls({ layout, onLayoutChange, onDelete }: SlideControl
               <HugeiconsIcon icon={LayoutAlignTopIcon} size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Single view (Questions only)</TooltipContent>
+          <TooltipContent>
+            <span>Single view (Questions only)</span>
+            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.SINGLE_LAYOUT)}</span>
+          </TooltipContent>
         </Tooltip>
       </TooltipProvider>
       <TooltipProvider>
@@ -48,7 +114,10 @@ export function SlideControls({ layout, onLayoutChange, onDelete }: SlideControl
               <HugeiconsIcon icon={LayoutLeftIcon} size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Split view (Media + Questions)</TooltipContent>
+          <TooltipContent>
+            <span>Split view (Media + Questions)</span>
+            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.SPLIT_LAYOUT)}</span>
+          </TooltipContent>
         </Tooltip>
       </TooltipProvider>
       
@@ -65,7 +134,10 @@ export function SlideControls({ layout, onLayoutChange, onDelete }: SlideControl
               <HugeiconsIcon icon={FullScreenIcon} size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Fullscreen</TooltipContent>
+          <TooltipContent>
+            <span>Fullscreen</span>
+            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.FULLSCREEN)}</span>
+          </TooltipContent>
         </Tooltip>
       </TooltipProvider>
       
@@ -81,11 +153,13 @@ export function SlideControls({ layout, onLayoutChange, onDelete }: SlideControl
                 <HugeiconsIcon icon={Delete02Icon} size={14} />
               </button>
             </TooltipTrigger>
-            <TooltipContent>Delete task</TooltipContent>
+            <TooltipContent>
+              <span>Delete task</span>
+              <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.DELETE)}</span>
+            </TooltipContent>
           </Tooltip>
         </TooltipProvider>
       )}
     </div>
   );
 }
-

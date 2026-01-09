@@ -14,7 +14,17 @@ import { MediaSection } from "./media-section";
 import { PrototypeSection } from "./prototype-section";
 import { QuestionsSection } from "./questions-section";
 
-export function TaskSlideEditor({ task, studyId, onSave, autoFocusTitle, onDelete }: TaskSlideEditorProps) {
+export function TaskSlideEditor({ 
+  task, 
+  studyId, 
+  onSave, 
+  autoFocusTitle, 
+  onDelete,
+  onMoveLeft,
+  onMoveRight,
+  canMoveLeft = true,
+  canMoveRight = true,
+}: TaskSlideEditorProps) {
   // Title and instructions state
   const [title, setTitle] = useState(task.data.label || "");
   const [instructions, setInstructions] = useState(task.data.instructions || "");
@@ -439,14 +449,18 @@ export function TaskSlideEditor({ task, studyId, onSave, autoFocusTitle, onDelet
           <SlideControls 
             layout={layout} 
             onLayoutChange={handleLayoutChange} 
-            onDelete={onDelete} 
+            onDelete={onDelete}
+            onMoveLeft={onMoveLeft}
+            onMoveRight={onMoveRight}
+            canMoveLeft={canMoveLeft}
+            canMoveRight={canMoveRight}
           />
         </div>
         
         {/* Content area */}
         <div className="flex flex-col lg:flex-row flex-1 min-h-0">
           {/* Left Panel - Media/Figma */}
-          <div ref={mediaSectionRef} className="relative lg:w-[60%] bg-neutral-50 dark:bg-neutral-700 overflow-hidden flex flex-col">
+          <div ref={mediaSectionRef} className="relative lg:w-[60%] bg-neutral-50 dark:bg-neutral-800 overflow-hidden flex flex-col">
             {isMediaContent ? (
             <MediaSection
               mediaItems={mediaItems}
@@ -472,7 +486,7 @@ export function TaskSlideEditor({ task, studyId, onSave, autoFocusTitle, onDelet
         </div>
         
           {/* Right Panel - Instructions & Questions */}
-          <div className="lg:w-[40%] border-t lg:border-t-0 lg:border-l border-border/30 bg-neutral-100 dark:bg-neutral-800">
+          <div className="lg:w-[40%] border-t lg:border-t-0 lg:border-l border-neutral-700/60 border-[0.5px] bg-neutral-100 dark:bg-neutral-800">
             <QuestionsSection
               title={title}
               instructions={instructions}
@@ -507,7 +521,11 @@ export function TaskSlideEditor({ task, studyId, onSave, autoFocusTitle, onDelet
         <SlideControls 
           layout={layout} 
           onLayoutChange={handleLayoutChange} 
-          onDelete={onDelete} 
+          onDelete={onDelete}
+          onMoveLeft={onMoveLeft}
+          onMoveRight={onMoveRight}
+          canMoveLeft={canMoveLeft}
+          canMoveRight={canMoveRight}
         />
       </div>
       

@@ -4,11 +4,24 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import gsap from "gsap";
 import useEmblaCarousel from "embla-carousel-react";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { ArrowLeft02Icon, ArrowRight02Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+  ContextMenuShortcut,
+} from "@/components/ui/context-menu";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { motion, useMotionValue } from "motion/react";
 import { toast } from "sonner";
 import { api, type Study, type TaskFlowNode as ApiTaskFlowNode } from "@/lib/api";
+import { useFocusModeSafe } from "@/lib/focus-mode-context";
+import { SHORTCUTS, matchesShortcut, getShortcutText } from "@/lib/keyboard-shortcuts";
 import type { TaskFlowNode } from "./types";
 import { DockCircleHorizontal } from "./dock-circle";
 import { AddStepDivider } from "./add-step-divider";
@@ -35,6 +48,10 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
   const slidesRef = useRef<Record<number, HTMLDivElement>>({});
   
   const mouseX = useMotionValue(Infinity);
+  
+  // Focus mode
+  const focusMode = useFocusModeSafe();
+  const isFocusMode = focusMode?.isFocusMode ?? false;
 
   // Embla Carousel setup
   const [emblaRef, emblaApi] = useEmblaCarousel({
@@ -145,19 +162,58 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
     }
   }, [isLoading, tasks.length]);
 
-  // Keyboard navigation
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft") {
-        goToPrevious();
-      } else if (e.key === "ArrowRight") {
-        goToNext();
+  // Move task in position
+  const moveTask = useCallback(async (taskId: string, direction: "left" | "right") => {
+    const currentIndex = tasks.findIndex(t => t.id === taskId);
+    if (currentIndex === -1) return;
+    
+    const newIndex = direction === "left" ? currentIndex - 1 : currentIndex + 1;
+    if (newIndex < 0 || newIndex >= tasks.length) return;
+    
+    // Update local state
+    const newTasks = [...tasks];
+    const [movedTask] = newTasks.splice(currentIndex, 1);
+    newTasks.splice(newIndex, 0, movedTask);
+    
+    // Update positions to maintain order
+    const updatedTasks = newTasks.map((task, index) => ({
+      ...task,
+      position: { ...task.position, x: index * 420 + 250 }
+    }));
+    
+    setTasks(updatedTasks);
+    
+    // Navigate to new position
+    scrollTo(newIndex + 1); // +1 because intro slide is at index 0
+    
+    // Save to API
+    try {
+      const response = await api.getTaskFlow(study.id);
+      if (response.success && response.data) {
+        const updatedNodes = response.data.nodes.map(node => {
+          const updatedTask = updatedTasks.find(t => t.id === node.id);
+          if (updatedTask) {
+            return { ...node, position: updatedTask.position };
+          }
+          return node;
+        });
+        
+        await api.saveTaskFlow(study.id, {
+          nodes: updatedNodes,
+          edges: response.data.edges,
+        });
+        onUpdate();
       }
-    };
+    } catch (error) {
+      console.error("Failed to move task:", error);
+    }
+  }, [tasks, study.id, onUpdate, scrollTo]);
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [goToPrevious, goToNext]);
+  // Get current task
+  const getCurrentTask = useCallback(() => {
+    if (activeStep === 0) return null; // Intro slide
+    return tasks[activeStep - 1];
+  }, [activeStep, tasks]);
 
   // Add new step at position
   const addStep = useCallback(async (position: number) => {
@@ -304,6 +360,70 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
     });
   }, [tasks, study.id, onUpdate]);
 
+  // Keyboard navigation and shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't handle shortcuts when typing in inputs
+      const target = e.target as HTMLElement;
+      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) {
+        return;
+      }
+      
+      // Check more specific shortcuts first (with modifiers)
+      
+      // Slide move shortcuts (Ctrl+Shift+Arrow)
+      if (matchesShortcut(e, SHORTCUTS.SLIDE.MOVE_LEFT)) {
+        e.preventDefault();
+        const currentTask = getCurrentTask();
+        if (currentTask) {
+          const currentIndex = tasks.findIndex(t => t.id === currentTask.id);
+          if (currentIndex > 0) {
+            moveTask(currentTask.id, "left");
+          }
+        }
+        return;
+      }
+      
+      if (matchesShortcut(e, SHORTCUTS.SLIDE.MOVE_RIGHT)) {
+        e.preventDefault();
+        const currentTask = getCurrentTask();
+        if (currentTask) {
+          const currentIndex = tasks.findIndex(t => t.id === currentTask.id);
+          if (currentIndex < tasks.length - 1) {
+            moveTask(currentTask.id, "right");
+          }
+        }
+        return;
+      }
+      
+      // Delete shortcut (Shift + Backspace)
+      if (matchesShortcut(e, SHORTCUTS.SLIDE.DELETE)) {
+        e.preventDefault();
+        const currentTask = getCurrentTask();
+        if (currentTask) {
+          softDeleteTask(currentTask.id);
+        }
+        return;
+      }
+      
+      // Navigation shortcuts (plain arrows - no modifiers)
+      if (e.key === "ArrowLeft" && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        goToPrevious();
+        return;
+      }
+      
+      if (e.key === "ArrowRight" && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        goToNext();
+        return;
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [goToPrevious, goToNext, getCurrentTask, moveTask, tasks, softDeleteTask]);
+
   // Update task data (instructions, questions, media, prototype)
   const updateTask = useCallback(async (taskId: string, updates: Partial<TaskFlowNode["data"]>) => {
     // Update local state
@@ -335,6 +455,17 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
       console.error("Failed to update task:", error);
     }
   }, [study.id, onUpdate]);
+
+  // Exit focus mode button handler
+  const handleExitFocusMode = useCallback(() => {
+    focusMode?.setFocusMode(false);
+  }, [focusMode]);
+
+  // Get current task for context menu actions
+  const currentTask = getCurrentTask();
+  const currentTaskIndex = currentTask ? tasks.findIndex(t => t.id === currentTask.id) : -1;
+  const canMoveCurrentLeft = currentTaskIndex > 0;
+  const canMoveCurrentRight = currentTaskIndex >= 0 && currentTaskIndex < tasks.length - 1;
 
   if (isLoading) {
     return (
@@ -373,15 +504,15 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
           </div>
         </div>
 
-        {/* Bottom Navigation Skeleton */}
-        <div className="h-12 shrink-0 flex items-center justify-between bg-neutral-800 px-6 border-t border-border/50">
-          <Skeleton className="h-4 w-20" />
-          <div className="flex gap-3">
-            <Skeleton className="size-2 rounded-full" />
-            <Skeleton className="size-2 rounded-full" />
-            <Skeleton className="size-2 rounded-full" />
+        {/* Bottom Navigation Skeleton - Floating Pill */}
+        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 px-2 py-1.5 rounded-full bg-neutral-900/70 backdrop-blur-md border-[0.5px] border-white/10">
+          <Skeleton className="size-8 rounded-full bg-white/10" />
+          <div className="flex gap-2.5 px-2">
+            <Skeleton className="size-2.5 rounded-full bg-white/20" />
+            <Skeleton className="size-2.5 rounded-full bg-white/10" />
+            <Skeleton className="size-2.5 rounded-full bg-white/10" />
           </div>
-          <Skeleton className="h-4 w-16" />
+          <Skeleton className="size-8 rounded-full bg-white/10" />
         </div>
       </div>
     );
@@ -390,9 +521,34 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
   if (tasks.length === 0) {
     return (
       <div ref={containerRef} className="absolute inset-0 flex flex-col overflow-hidden bg-black">
+        {/* Exit focus mode button */}
+        {isFocusMode && (
+          <div className="absolute top-4 right-4 z-50">
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleExitFocusMode}
+                    className="bg-neutral-900/80 border-neutral-700 hover:bg-neutral-800 text-white cursor-pointer"
+                  >
+                    <HugeiconsIcon icon={Cancel01Icon} size={16} className="mr-1.5" />
+                    Exit Focus Mode
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <span>Exit focus mode</span>
+                  <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.FOCUS_MODE)}</span>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </div>
+        )}
+        
         {/* Intro slide with add task divider */}
-        <div className="flex-1 overflow-hidden py-4">
-          <div className="flex h-full justify-center px-6">
+        <div className={`flex-1 overflow-hidden py-12 ${isFocusMode ? 'flex items-center justify-center' : ''}`}>
+          <div className={`flex h-full justify-center px-6 ${isFocusMode ? 'max-h-[85vh]' : ''}`}>
             {/* Intro Slide */}
             <div className="relative flex-[0_0_95%] max-w-[95%] h-full">
               <div className="h-full">
@@ -406,10 +562,16 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
           </div>
         </div>
 
-        {/* Bottom Navigation */}
-        <div className="h-12 shrink-0 flex items-center justify-center px-6 border-t border-border bg-neutral-800">
-          <div className="flex items-center gap-3">
-            <div className="size-2.5 rounded-full bg-foreground" />
+        {/* Bottom Navigation - Floating Pill - hidden in focus mode */}
+        <div 
+          className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 px-4 py-2 rounded-full bg-neutral-900/70 backdrop-blur-md border-[0.5px] border-white/10 shadow-lg transition-all duration-300 ease-in-out"
+          style={{
+            opacity: isFocusMode ? 0 : 1,
+            pointerEvents: isFocusMode ? "none" : "auto",
+          }}
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="size-2.5 rounded-full bg-white" />
           </div>
         </div>
       </div>
@@ -417,118 +579,208 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
   }
 
   return (
-    <div ref={containerRef} className="absolute inset-0 flex flex-col overflow-hidden bg-neutral-900">
-      {/* Embla Carousel Container */}
-      <div className="flex-1 overflow-hidden py-4" ref={emblaRef}>
-        <div className="flex h-full pl-[2.5%]">
-          {/* Intro Slide */}
-          <div 
-            className={`relative flex-[0_0_95%] min-w-0 px-3 ${activeStep !== 0 ? 'cursor-pointer' : ''}`}
-            onClick={() => activeStep !== 0 && scrollTo(0)}
-          >
-            <div
-              ref={(el) => {
-                if (el) slidesRef.current[0] = el;
-              }}
-              className={`h-full transition-opacity duration-300 ${activeStep !== 0 ? 'opacity-40' : 'opacity-100'}`}
-            >
-              <IntroSlide study={study} totalTasks={tasks.length} onUpdate={onUpdate} />
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div ref={containerRef} className="absolute inset-0 flex flex-col overflow-hidden bg-neutral-700">
+          {/* Exit focus mode button */}
+          {isFocusMode && (
+            <div className="absolute top-4 right-4 z-50">
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleExitFocusMode}
+                      className="bg-neutral-900/80 border-neutral-700 hover:bg-neutral-800 text-white cursor-pointer"
+                    >
+                      <HugeiconsIcon icon={Cancel01Icon} size={16} className="mr-1.5" />
+                      Exit Focus Mode
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <span>Exit focus mode</span>
+                    <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.FOCUS_MODE)}</span>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
             </div>
-            {/* Divider after intro - positioned at right edge */}
-            <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 z-20">
-              <AddStepDivider position={0} onAddStep={addStep} orientation="vertical" />
+          )}
+          
+          {/* Embla Carousel Container */}
+          <div 
+            className={`flex-1 overflow-hidden py-12 ${isFocusMode ? 'flex items-center' : ''}`} 
+            ref={emblaRef}
+          >
+            <div className={`flex h-full pl-[2.5%] ${isFocusMode ? 'max-h-[85vh]' : ''}`}>
+              {/* Intro Slide */}
+              <div 
+                className={`relative flex-[0_0_95%] min-w-0 px-3 ${activeStep !== 0 ? 'cursor-pointer' : ''}`}
+                onClick={() => activeStep !== 0 && scrollTo(0)}
+              >
+                <div
+                  ref={(el) => {
+                    if (el) slidesRef.current[0] = el;
+                  }}
+                  className={`h-full transition-opacity duration-300 shadow-md rounded-lg ${activeStep !== 0 ? 'opacity-40' : 'opacity-100'}`}
+                >
+                  <IntroSlide study={study} totalTasks={tasks.length} onUpdate={onUpdate} />
+                </div>
+                {/* Divider after intro - positioned at right edge */}
+                <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 z-20">
+                  <AddStepDivider position={0} onAddStep={addStep} orientation="vertical" />
+                </div>
+              </div>
+              
+              {/* Task Slides with dividers */}
+              {tasks.map((task, index) => (
+                <div 
+                  key={task.id} 
+                  className={`relative flex-[0_0_95%] min-w-0 px-3 ${activeStep !== index + 1 ? 'cursor-pointer' : ''}`}
+                  onClick={() => activeStep !== index + 1 && scrollTo(index + 1)}
+                >
+                  <div
+                    ref={(el) => {
+                      if (el) slidesRef.current[index + 1] = el;
+                    }}
+                    className={`h-full transition-opacity duration-300 shadow-md rounded-lg ${activeStep !== index + 1 ? 'opacity-40' : 'opacity-100'}`}
+                  >
+                    <TaskSlide
+                      task={task}
+                      studyId={study.id}
+                      onDelete={() => softDeleteTask(task.id)}
+                      onUpdateTask={(updates) => updateTask(task.id, updates)}
+                      onMoveLeft={index > 0 ? () => moveTask(task.id, "left") : undefined}
+                      onMoveRight={index < tasks.length - 1 ? () => moveTask(task.id, "right") : undefined}
+                      canMoveLeft={index > 0}
+                      canMoveRight={index < tasks.length - 1}
+                      showEditor={true}
+                    />
+                  </div>
+                  {/* Divider after each task - positioned at right edge */}
+                  <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 z-20">
+                    <AddStepDivider position={index + 1} onAddStep={addStep} orientation="vertical" />
+                  </div>
+                </div>
+              ))}
+              
+              {/* Spacer at end for last slide centering */}
+              <div className="flex-[0_0_2.5%] min-w-0" />
             </div>
           </div>
-          
-          {/* Task Slides with dividers */}
-          {tasks.map((task, index) => (
-            <div 
-              key={task.id} 
-              className={`relative flex-[0_0_95%] min-w-0 px-3 ${activeStep !== index + 1 ? 'cursor-pointer' : ''}`}
-              onClick={() => activeStep !== index + 1 && scrollTo(index + 1)}
+
+          {/* Bottom Navigation - Floating Pill - hidden in focus mode */}
+          <div 
+            className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 px-2 py-1.5 rounded-full bg-neutral-900/70 backdrop-blur-md border-[0.5px] border-white/10 shadow-lg transition-all duration-300 ease-in-out"
+            style={{
+              opacity: isFocusMode ? 0 : 1,
+              pointerEvents: isFocusMode ? "none" : "auto",
+            }}
+          >
+            {/* Previous Button */}
+            <button
+              onClick={goToPrevious}
+              disabled={!canScrollPrev}
+              className={`flex items-center justify-center size-8 rounded-full transition-colors cursor-pointer ${
+                canScrollPrev
+                  ? "text-white/70 hover:text-white hover:bg-white/10"
+                  : "text-white/20 cursor-not-allowed"
+              }`}
             >
-              <div
-                ref={(el) => {
-                  if (el) slidesRef.current[index + 1] = el;
-                }}
-                className={`h-full transition-opacity duration-300 ${activeStep !== index + 1 ? 'opacity-40' : 'opacity-100'}`}
-              >
-                <TaskSlide
-                  task={task}
-                  studyId={study.id}
-                  onDelete={() => softDeleteTask(task.id)}
-                  onUpdateTask={(updates) => updateTask(task.id, updates)}
-                  showEditor={true}
+              <ChevronLeft className="size-5" />
+            </button>
+
+            {/* Dot Navigation */}
+            <motion.div
+              className="flex items-center gap-2.5 px-2 overflow-visible"
+              onMouseMove={(e) => mouseX.set(e.clientX)}
+              onMouseLeave={() => mouseX.set(Infinity)}
+            >
+              <DockCircleHorizontal
+                index={0}
+                mouseX={mouseX}
+                isActive={activeStep === 0}
+                onClick={() => scrollTo(0)}
+                label="Intro"
+              />
+              {tasks.map((task, index) => (
+                <DockCircleHorizontal
+                  key={task.id}
+                  index={index + 1}
+                  mouseX={mouseX}
+                  isActive={index + 1 === activeStep}
+                  onClick={() => scrollTo(index + 1)}
+                  label={task.data.label || `Task ${index + 1}`}
                 />
-              </div>
-              {/* Divider after each task - positioned at right edge */}
-              <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 z-20">
-                <AddStepDivider position={index + 1} onAddStep={addStep} orientation="vertical" />
-              </div>
-            </div>
-          ))}
-          
-          {/* Spacer at end for last slide centering */}
-          <div className="flex-[0_0_2.5%] min-w-0" />
+              ))}
+            </motion.div>
+
+            {/* Next Button */}
+            <button
+              onClick={goToNext}
+              disabled={!canScrollNext}
+              className={`flex items-center justify-center size-8 rounded-full transition-colors cursor-pointer ${
+                canScrollNext
+                  ? "text-white/70 hover:text-white hover:bg-white/10"
+                  : "text-white/20 cursor-not-allowed"
+              }`}
+            >
+              <ChevronRight className="size-5" />
+            </button>
+          </div>
         </div>
-      </div>
-
-      {/* Bottom Navigation - Carousel Style */}
-      <div className="h-12 shrink-0 flex items-center justify-between px-6 border-t border-border bg-neutral-800">
-        {/* Previous Button */}
-        <button
-          onClick={goToPrevious}
-          disabled={!canScrollPrev}
-          className={`flex items-center gap-1.5 text-sm transition-colors cursor-pointer min-w-[100px] ${
-            canScrollPrev
-              ? "text-muted-foreground hover:text-foreground"
-              : "text-muted-foreground/30 cursor-not-allowed"
-          }`}
+      </ContextMenuTrigger>
+      
+      {/* Context Menu */}
+      <ContextMenuContent className="w-56">
+        <ContextMenuItem onClick={goToPrevious} disabled={!canScrollPrev} className="cursor-pointer">
+          Previous slide
+          <ContextMenuShortcut>←</ContextMenuShortcut>
+        </ContextMenuItem>
+        <ContextMenuItem onClick={goToNext} disabled={!canScrollNext} className="cursor-pointer">
+          Next slide
+          <ContextMenuShortcut>→</ContextMenuShortcut>
+        </ContextMenuItem>
+        
+        {currentTask && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem 
+              onClick={() => moveTask(currentTask.id, "left")} 
+              disabled={!canMoveCurrentLeft}
+              className="cursor-pointer"
+            >
+              Move slide left
+              <ContextMenuShortcut>{getShortcutText(SHORTCUTS.SLIDE.MOVE_LEFT)}</ContextMenuShortcut>
+            </ContextMenuItem>
+            <ContextMenuItem 
+              onClick={() => moveTask(currentTask.id, "right")} 
+              disabled={!canMoveCurrentRight}
+              className="cursor-pointer"
+            >
+              Move slide right
+              <ContextMenuShortcut>{getShortcutText(SHORTCUTS.SLIDE.MOVE_RIGHT)}</ContextMenuShortcut>
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem 
+              onClick={() => softDeleteTask(currentTask.id)}
+              className="cursor-pointer text-destructive focus:text-destructive"
+            >
+              Delete slide
+              <ContextMenuShortcut>{getShortcutText(SHORTCUTS.SLIDE.DELETE)}</ContextMenuShortcut>
+            </ContextMenuItem>
+          </>
+        )}
+        
+        <ContextMenuSeparator />
+        <ContextMenuItem 
+          onClick={() => focusMode?.toggleFocusMode()}
+          className="cursor-pointer"
         >
-          <HugeiconsIcon icon={ArrowLeft02Icon} size={16} />
-          <span>Previous</span>
-        </button>
-
-        {/* Dot Navigation */}
-        <motion.div
-          className="flex items-center gap-3 overflow-visible"
-          onMouseMove={(e) => mouseX.set(e.clientX)}
-          onMouseLeave={() => mouseX.set(Infinity)}
-        >
-          <DockCircleHorizontal
-            index={0}
-            mouseX={mouseX}
-            isActive={activeStep === 0}
-            onClick={() => scrollTo(0)}
-            label="Intro"
-          />
-          {tasks.map((task, index) => (
-            <DockCircleHorizontal
-              key={task.id}
-              index={index + 1}
-              mouseX={mouseX}
-              isActive={index + 1 === activeStep}
-              onClick={() => scrollTo(index + 1)}
-              label={task.data.label || `Task ${index + 1}`}
-            />
-          ))}
-        </motion.div>
-
-        {/* Next Button */}
-        <button
-          onClick={goToNext}
-          disabled={!canScrollNext}
-          className={`flex items-center gap-1.5 text-sm transition-colors cursor-pointer min-w-[100px] justify-end ${
-            canScrollNext
-              ? "text-muted-foreground hover:text-foreground"
-              : "text-muted-foreground/30 cursor-not-allowed"
-          }`}
-        >
-          <span>Next</span>
-          <HugeiconsIcon icon={ArrowRight02Icon} size={16} />
-        </button>
-      </div>
-    </div>
+          {isFocusMode ? "Exit focus mode" : "Enter focus mode"}
+          <ContextMenuShortcut>{getShortcutText(SHORTCUTS.FOCUS_MODE)}</ContextMenuShortcut>
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
-

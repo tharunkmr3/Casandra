@@ -80,7 +80,7 @@ export default function StudyPreviewPage() {
   const studyId = params.id as string;
 
   const [study, setStudy] = useState<Study | null>(null);
-  const [taskFlow, setTaskFlow] = useState<TaskFlowData | null>(null);
+  const [, setTaskFlow] = useState<TaskFlowData | null>(null);
   const [tasks, setTasks] = useState<TaskFlowNode[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [currentStep, setCurrentStep] = useState<PreviewStep>("instructions");
@@ -659,7 +659,7 @@ function TaskStepContent({
     <div ref={containerRef} className="h-full flex">
       {/* Left Panel - Media/Prototype */}
       <div 
-        className="h-full bg-neutral-100 dark:bg-neutral-900 flex items-center justify-center p-6"
+        className="h-full flex items-center justify-center p-6"
         style={{ width: `${100 - rightPanelWidth}%` }}
       >
         {hasMedia && (

@@ -17,6 +17,10 @@ interface TaskSlideProps {
   studyId: string;
   onDelete?: () => void;
   onUpdateTask?: (updates: Partial<TaskFlowNode["data"]>) => void;
+  onMoveLeft?: () => void;
+  onMoveRight?: () => void;
+  canMoveLeft?: boolean;
+  canMoveRight?: boolean;
   showEditor?: boolean;
 }
 
@@ -25,6 +29,10 @@ export function TaskSlide({
   studyId,
   onDelete,
   onUpdateTask,
+  onMoveLeft,
+  onMoveRight,
+  canMoveLeft = true,
+  canMoveRight = true,
   showEditor = true,
 }: TaskSlideProps) {
   // Use new layout/mediaType fields, fallback to legacy type for backward compatibility
@@ -47,6 +55,10 @@ export function TaskSlide({
           studyId={studyId}
           onSave={(updates) => onUpdateTask?.(updates)}
           onDelete={onDelete}
+          onMoveLeft={onMoveLeft}
+          onMoveRight={onMoveRight}
+          canMoveLeft={canMoveLeft}
+          canMoveRight={canMoveRight}
         />
       </div>
     );

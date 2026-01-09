@@ -4,6 +4,7 @@ export interface TaskQuestion {
   type: "text" | "rating" | "choice" | "datetime";
   options?: string[];
   isOptional?: boolean;
+  hint?: string;
 }
 
 export interface MediaItem {

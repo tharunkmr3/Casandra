@@ -18,6 +18,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { SHORTCUTS, getShortcutText } from "@/lib/keyboard-shortcuts";
 import type { 
   MediaTypeToggleProps, 
   UploadButtonsProps, 
@@ -28,50 +29,73 @@ import type {
 
 export function MediaTypeToggle({ mediaType, onMediaTypeChange }: MediaTypeToggleProps) {
   return (
-    <div className="flex items-center rounded-md bg-neutral-900 border-[0.5px] border-border/50 gap-px p-px h-[28px]">
-      <button
-        onClick={() => onMediaTypeChange("media")}
-        className={cn(
-          "flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-xs font-medium hover:bg-neutral-700/50",
-          mediaType === "media" 
-            ? "bg-neutral-700 text-white" 
-            : "text-muted-foreground hover:text-foreground "
-        )}
-      >
-        <HugeiconsIcon icon={Image01Icon} size={14} />
-        <span>Media</span>
-      </button>
-      <button
-        onClick={() => onMediaTypeChange("figma")}
-        className={cn(
-          "flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-xs font-medium hover:bg-neutral-700/50",
-          mediaType === "figma" 
-            ? "bg-neutral-700 text-white" 
-            : "text-muted-foreground hover:text-foreground "
-        )}
-      >
-        <FigmaIcon size={14} />
-        <span>Figma</span>
-      </button>
+    <div className="flex items-center gap-px p-px h-[28px]">
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              onClick={() => onMediaTypeChange("media")}
+              className={cn(
+                "flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-xs font-medium hover:bg-neutral-700/50",
+                mediaType === "media" 
+                  ? "text-blue-500" 
+                  : "text-neutral-300 hover:text-foreground "
+              )}
+            >
+              <HugeiconsIcon icon={Image01Icon} size={14} />
+              <span>Media</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>
+            <span>Switch to media</span>
+            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.TOGGLE_MEDIA_TYPE)}</span>
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              onClick={() => onMediaTypeChange("figma")}
+              className={cn(
+                "flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-xs font-medium hover:bg-neutral-700/50",
+                mediaType === "figma" 
+                  ? "text-blue-500" 
+                  : "text-neutral-300 hover:text-foreground "
+              )}
+            >
+              <FigmaIcon size={14} />
+              <span>Prototype</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>
+            <span>Switch to Figma prototype</span>
+            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.TOGGLE_MEDIA_TYPE)}</span>
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
     </div>
   );
 }
 
 export function UploadButtons({ fileInputRef, onPasteMedia }: UploadButtonsProps) {
   return (
-    <div className="flex items-center rounded-md bg-neutral-900 border-[0.5px] border-border/50 gap-px p-px h-[28px]">
+    <div className="flex items-center gap-px p-px h-[28px]">
       <TooltipProvider>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-muted-foreground hover:text-foreground hover:bg-neutral-700 text-xs font-medium"
+              className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium"
             >
               <HugeiconsIcon icon={UploadCircle01Icon} size={14} />
               <span>Upload</span>
             </button>
           </TooltipTrigger>
-          <TooltipContent>Upload image or video</TooltipContent>
+          <TooltipContent>
+            <span>Upload image or video</span>
+            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.UPLOAD)}</span>
+          </TooltipContent>
         </Tooltip>
       </TooltipProvider>
       <div className="w-px h-4 bg-border/50" />
@@ -80,13 +104,16 @@ export function UploadButtons({ fileInputRef, onPasteMedia }: UploadButtonsProps
           <TooltipTrigger asChild>
             <button
               onClick={onPasteMedia}
-              className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-muted-foreground hover:text-foreground hover:bg-neutral-700 text-xs font-medium"
+              className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium"
             >
               <HugeiconsIcon icon={ClipboardIcon} size={14} />
               <span>Paste</span>
             </button>
           </TooltipTrigger>
-          <TooltipContent>Paste image from clipboard</TooltipContent>
+          <TooltipContent>
+            <span>Paste image from clipboard</span>
+            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.PASTE)}</span>
+          </TooltipContent>
         </Tooltip>
       </TooltipProvider>
     </div>
@@ -112,7 +139,7 @@ export function SelectionActions({
   const canMoveDown = isSingleSelection && selectedIndex >= 0 && selectedIndex < mediaItems.length - 1;
   
   return (
-    <div className="flex items-center rounded-md bg-neutral-900 border-[0.5px] border-border/50">
+    <div className="flex items-center">
       {/* Move up */}
       {isSingleSelection && selectedId && (
         <TooltipProvider>
@@ -131,7 +158,10 @@ export function SelectionActions({
                 <HugeiconsIcon icon={ArrowUp01Icon} size={14} />
               </button>
             </TooltipTrigger>
-            <TooltipContent>Move up</TooltipContent>
+            <TooltipContent>
+              <span>Move up</span>
+              <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.MOVE_UP)}</span>
+            </TooltipContent>
           </Tooltip>
         </TooltipProvider>
       )}
@@ -153,7 +183,10 @@ export function SelectionActions({
                 <HugeiconsIcon icon={ArrowDown01Icon} size={14} />
               </button>
             </TooltipTrigger>
-            <TooltipContent>Move down</TooltipContent>
+            <TooltipContent>
+              <span>Move down</span>
+              <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.MOVE_DOWN)}</span>
+            </TooltipContent>
           </Tooltip>
         </TooltipProvider>
       )}
@@ -170,7 +203,10 @@ export function SelectionActions({
               <HugeiconsIcon icon={Copy01Icon} size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Copy {selectedMediaIds.size > 1 ? `(${selectedMediaIds.size})` : ''}</TooltipContent>
+          <TooltipContent>
+            <span>Copy {selectedMediaIds.size > 1 ? `(${selectedMediaIds.size})` : ''}</span>
+            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.COPY)}</span>
+          </TooltipContent>
         </Tooltip>
       </TooltipProvider>
       {/* Replace */}
@@ -200,7 +236,10 @@ export function SelectionActions({
               <HugeiconsIcon icon={Delete02Icon} size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Delete {selectedMediaIds.size > 1 ? `(${selectedMediaIds.size})` : ''}</TooltipContent>
+          <TooltipContent>
+            <span>Delete {selectedMediaIds.size > 1 ? `(${selectedMediaIds.size})` : ''}</span>
+            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.DELETE)}</span>
+          </TooltipContent>
         </Tooltip>
       </TooltipProvider>
     </div>
@@ -220,10 +259,10 @@ export function AddIframeButton({
         <button
           className={cn(
             "flex items-center gap-1.5 h-7 px-2.5 rounded-sm border-[0.5px] transition-colors cursor-pointer text-xs font-medium",
-            "bg-neutral-900 border-border/50",
+            "border-border/50",
             iframePopoverOpen 
               ? "text-blue-500" 
-              : "text-muted-foreground hover:text-foreground hover:bg-neutral-700"
+              : "text-neutral-300 hover:text-foreground hover:bg-neutral-700"
           )}
         >
           <HugeiconsIcon icon={AddCircleIcon} size={14} />
@@ -299,7 +338,7 @@ export function FigmaUrlDisplay({ prototypeUrl, onRemove }: FigmaUrlDisplayProps
     "";
 
   return (
-    <div className="flex items-center h-7 rounded-md bg-neutral-900 border-[0.5px] border-border/50">
+    <div className="flex items-center h-7">
       <div className="flex items-center gap-1.5 px-2.5">
         <HugeiconsIcon icon={Attachment01Icon} size={14} className="text-muted-foreground" />
         <span className="text-xs font-medium text-muted-foreground">{displayUrl}</span>
@@ -314,4 +353,3 @@ export function FigmaUrlDisplay({ prototypeUrl, onRemove }: FigmaUrlDisplayProps
     </div>
   );
 }
-
