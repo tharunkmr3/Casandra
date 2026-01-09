@@ -609,10 +609,10 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
           
           {/* Embla Carousel Container */}
           <div 
-            className={`flex-1 overflow-hidden py-12 ${isFocusMode ? 'flex items-center' : ''}`} 
+            className="flex-1 overflow-hidden py-12 w-full" 
             ref={emblaRef}
           >
-            <div className={`flex h-full pl-[2.5%] ${isFocusMode ? 'max-h-[85vh]' : ''}`}>
+            <div className={`flex h-full w-full pl-[2.5%] ${isFocusMode ? 'max-h-[85vh] mx-auto' : ''}`}>
               {/* Intro Slide */}
               <div 
                 className={`relative flex-[0_0_95%] min-w-0 px-3 ${activeStep !== 0 ? 'cursor-pointer' : ''}`}

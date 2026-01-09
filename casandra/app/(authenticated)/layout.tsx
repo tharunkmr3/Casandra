@@ -96,18 +96,17 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
       <div
         className="transition-all duration-300 ease-in-out"
         style={{
-          marginLeft: isFocusMode ? "calc(-1 * var(--sidebar-width))" : "0",
+          width: isFocusMode ? 0 : "auto",
+          minWidth: isFocusMode ? 0 : "auto",
           opacity: isFocusMode ? 0 : 1,
           pointerEvents: isFocusMode ? "none" : "auto",
+          overflow: isFocusMode ? "hidden" : "visible",
         }}
       >
         <AppSidebar />
       </div>
       <SidebarInset 
         className="overflow-hidden min-w-0 h-svh transition-all duration-300 ease-in-out"
-        style={{
-          marginLeft: isFocusMode ? "calc(-1 * var(--sidebar-width))" : "0",
-        }}
       >
         {children}
       </SidebarInset>
