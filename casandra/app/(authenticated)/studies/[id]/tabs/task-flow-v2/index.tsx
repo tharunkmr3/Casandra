@@ -565,10 +565,6 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
         {/* Bottom Navigation - Floating Pill - hidden in focus mode */}
         <div 
           className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 px-4 py-2 rounded-full bg-neutral-900/70 backdrop-blur-md border-[0.5px] border-white/10 shadow-lg transition-all duration-300 ease-in-out"
-          style={{
-            opacity: isFocusMode ? 0 : 1,
-            pointerEvents: isFocusMode ? "none" : "auto",
-          }}
         >
           <div className="flex items-center gap-2.5">
             <div className="size-2.5 rounded-full bg-white" />
@@ -672,10 +668,6 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
           {/* Bottom Navigation - Floating Pill - hidden in focus mode */}
           <div 
             className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 px-2 py-1.5 rounded-full bg-neutral-900/70 backdrop-blur-md border-[0.5px] border-white/10 shadow-lg transition-all duration-300 ease-in-out"
-            style={{
-              opacity: isFocusMode ? 0 : 1,
-              pointerEvents: isFocusMode ? "none" : "auto",
-            }}
           >
             {/* Previous Button */}
             <button
