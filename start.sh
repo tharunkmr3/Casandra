@@ -19,6 +19,7 @@ cleanup() {
     echo -e "${YELLOW}Shutting down services...${NC}"
     kill $BACKEND_PID 2>/dev/null
     kill $FRONTEND_PID 2>/dev/null
+    kill $ELECTRON_PID 2>/dev/null
     exit 0
 }
 
@@ -49,10 +50,19 @@ echo -e "${BLUE}========================================${NC}"
 echo -e "Frontend: ${YELLOW}http://localhost:3000${NC}"
 echo -e "Backend:  ${YELLOW}http://localhost:3001${NC}"
 echo ""
+
+# Start Electron desktop app
+echo -e "${GREEN}Starting Desktop App...${NC}"
+cd "$SCRIPT_DIR/casandra"
+(npx wait-on http://localhost:3000 && npx electron .) &
+ELECTRON_PID=$!
+echo -e "Electron PID: $ELECTRON_PID"
+
+echo ""
 echo -e "${BLUE}Press CTRL+C to stop all services${NC}"
 echo ""
 
-# Wait for both processes
-wait $BACKEND_PID $FRONTEND_PID
+# Wait for all processes
+wait $BACKEND_PID $FRONTEND_PID $ELECTRON_PID
 
 

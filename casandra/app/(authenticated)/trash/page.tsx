@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import Image from "next/image";
 import gsap from "gsap";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -39,7 +40,9 @@ export default function TrashPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isEmptying, setIsEmptying] = useState(false);
   const [hoveredStudyId, setHoveredStudyId] = useState<string | null>(null);
+  const [removingIds, setRemovingIds] = useState<Set<string>>(new Set());
   const contentRef = useRef<HTMLDivElement>(null);
+  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const hasAnimated = useRef(false);
 
   const fetchTrashedStudies = useCallback(async () => {
@@ -80,33 +83,96 @@ export default function TrashPage() {
     }
   }, [isLoading]);
 
-  const handleRestore = async (studyId: string) => {
-    try {
-      await api.restoreStudy(studyId);
-      fetchTrashedStudies();
-    } catch {
-      // Handle error
+  // Animate card removal with optimistic UI
+  const animateRemoval = (studyId: string, onComplete: () => void) => {
+    const cardElement = cardRefs.current.get(studyId);
+    if (cardElement) {
+      // Mark as removing for optimistic feedback
+      setRemovingIds((prev) => new Set(prev).add(studyId));
+      
+      gsap.to(cardElement, {
+        opacity: 0,
+        scale: 0.95,
+        y: -10,
+        duration: 0.3,
+        ease: "power2.inOut",
+        onComplete: () => {
+          // Remove from local state immediately (optimistic)
+          setTrashedStudies((prev) => prev.filter((s) => s.id !== studyId));
+          setRemovingIds((prev) => {
+            const next = new Set(prev);
+            next.delete(studyId);
+            return next;
+          });
+          onComplete();
+        },
+      });
+    } else {
+      // If no element ref, just do immediate removal
+      setTrashedStudies((prev) => prev.filter((s) => s.id !== studyId));
+      onComplete();
     }
   };
 
+  const handleRestore = async (studyId: string) => {
+    // Animate and optimistically remove
+    animateRemoval(studyId, async () => {
+      try {
+        await api.restoreStudy(studyId);
+      } catch {
+        // On error, refetch to restore correct state
+        fetchTrashedStudies();
+      }
+    });
+  };
+
   const handlePermanentDelete = async (studyId: string) => {
-    try {
-      await api.deleteStudy(studyId, true);
-      fetchTrashedStudies();
-    } catch {
-      // Handle error
-    }
+    // Animate and optimistically remove
+    animateRemoval(studyId, async () => {
+      try {
+        await api.deleteStudy(studyId, true);
+      } catch {
+        // On error, refetch to restore correct state
+        fetchTrashedStudies();
+      }
+    });
   };
 
   const handleEmptyTrash = async () => {
     setIsEmptying(true);
-    try {
-      await api.emptyTrash();
-      fetchTrashedStudies();
-    } catch {
-      // Handle error
-    } finally {
-      setIsEmptying(false);
+    
+    // Animate all cards out
+    const cards = Array.from(cardRefs.current.values());
+    if (cards.length > 0) {
+      gsap.to(cards, {
+        opacity: 0,
+        scale: 0.95,
+        y: -10,
+        duration: 0.3,
+        stagger: 0.05,
+        ease: "power2.inOut",
+        onComplete: async () => {
+          // Clear local state optimistically
+          setTrashedStudies([]);
+          
+          try {
+            await api.emptyTrash();
+          } catch {
+            // On error, refetch
+            fetchTrashedStudies();
+          } finally {
+            setIsEmptying(false);
+          }
+        },
+      });
+    } else {
+      try {
+        await api.emptyTrash();
+      } catch {
+        // Handle error
+      } finally {
+        setIsEmptying(false);
+      }
     }
   };
 
@@ -158,7 +224,7 @@ export default function TrashPage() {
 
           {/* Trashed Studies Grid */}
           {isLoading ? (
-            <div className="grid grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {[1, 2, 3, 4].map((j) => (
                 <Skeleton key={j} className="h-52 rounded-lg" />
               ))}
@@ -179,28 +245,51 @@ export default function TrashPage() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-4 gap-4">
-              {trashedStudies.map((study) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {trashedStudies.map((study, index) => {
                 const isHovered = hoveredStudyId === study.id;
+                const isRemoving = removingIds.has(study.id);
+                const isPriorityImage = index < 4;
                 
                 return (
                   <Card 
-                    key={study.id} 
-                    className="p-0 overflow-hidden group relative"
+                    key={study.id}
+                    ref={(el) => {
+                      if (el) cardRefs.current.set(study.id, el);
+                      else cardRefs.current.delete(study.id);
+                    }}
+                    className={cn(
+                      "p-0 overflow-hidden group transition-transform duration-300 ease-out hover:scale-[1.02]",
+                      isRemoving && "pointer-events-none"
+                    )}
                     onMouseEnter={() => setHoveredStudyId(study.id)}
                     onMouseLeave={() => setHoveredStudyId(null)}
                   >
                     <div className="block relative">
                       <div className="relative h-52 overflow-hidden">
-                        <GenerativeCardBg seed={study.background_seed || study.id} isHovered={isHovered} />
+                        {study.cover_type === "media" && study.cover_image_url ? (
+                          <Image
+                            src={study.cover_image_url}
+                            alt=""
+                            fill
+                            className="object-cover"
+                            unoptimized
+                            priority={isPriorityImage}
+                          />
+                        ) : (
+                          <GenerativeCardBg seed={study.background_seed || study.id} isHovered={isHovered} />
+                        )}
                         
-                        {/* Days remaining badge */}
-                        <div className="absolute top-3 left-3 z-10">
+                        {/* Dark gradient overlay for text readability */}
+                        <div className="absolute inset-0 bg-linear-to-t from-black/70 via-black/20 to-transparent" />
+                        
+                        {/* Days remaining badge - visible on hover */}
+                        <div className="absolute top-3 left-3 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
                           <span className={cn(
-                            "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm text-xs backdrop-blur-sm",
+                            "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm text-xs backdrop-blur-md",
                             study.days_until_deletion && study.days_until_deletion <= 7
-                              ? "bg-destructive/20 text-red-300"
-                              : "bg-white/10 text-white/70"
+                              ? "bg-destructive/30 text-red-300"
+                              : "bg-black/50 text-white/80"
                           )}>
                             <HugeiconsIcon icon={Clock02Icon} size={12} strokeWidth={2} />
                             {study.days_until_deletion} days left
@@ -208,14 +297,15 @@ export default function TrashPage() {
                         </div>
 
                         {/* Action buttons on hover */}
-                        <div className="absolute top-3 right-3 z-10 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="absolute top-3 right-3 z-10 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="size-7 bg-white/10 hover:bg-white/20 text-white cursor-pointer backdrop-blur-sm"
+                                className="size-7 bg-black/50 hover:bg-black/70 text-white cursor-pointer backdrop-blur-md"
                                 onClick={() => handleRestore(study.id)}
+                                disabled={isRemoving}
                               >
                                 <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={2} />
                               </Button>
@@ -230,7 +320,8 @@ export default function TrashPage() {
                                   <Button
                                     variant="ghost"
                                     size="icon"
-                                    className="size-7 bg-white/10 hover:bg-destructive/80 text-white cursor-pointer backdrop-blur-sm"
+                                    className="size-7 bg-black/50 hover:bg-destructive/80 text-white cursor-pointer backdrop-blur-md"
+                                    disabled={isRemoving}
                                   >
                                     <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={2} />
                                   </Button>
@@ -259,7 +350,7 @@ export default function TrashPage() {
                         </div>
 
                         <ProgressiveBlur
-                          className="pointer-events-none absolute bottom-0 left-0 h-[60%] w-full"
+                          className="pointer-events-none absolute bottom-0 left-0 h-[40%] w-full"
                           blurIntensity={6}
                         />
                         
