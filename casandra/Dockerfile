@@ -2,15 +2,15 @@ FROM node:22-alpine AS base
 
 # Install dependencies only when needed
 FROM base AS deps
-RUN apk add --no-cache libc6-compat python3 make g++
+RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
 # Copy package files
 COPY package.json package-lock.json* ./
 
-# Install dependencies, skip electron scripts but rebuild native modules
+# Install dependencies without Electron scripts, then install lightningcss musl binary
 RUN npm ci --ignore-scripts && \
-    npm rebuild lightningcss
+    npm install lightningcss-linux-x64-musl --save-optional --ignore-scripts
 
 # Rebuild the source code only when needed
 FROM base AS builder

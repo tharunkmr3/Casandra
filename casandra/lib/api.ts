@@ -1,4 +1,12 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+// Detect if running in packaged Electron app
+const isPackagedElectron = typeof window !== "undefined" &&
+  !!(window as unknown as { electronAPI?: { platform?: string } }).electronAPI &&
+  !window.location.href.includes("localhost");
+
+// Use production API for packaged Electron, otherwise use env var or localhost
+const API_BASE_URL = isPackagedElectron
+  ? "https://api.casandra.cloud"
+  : (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001");
 
 export interface User {
   id: string;
