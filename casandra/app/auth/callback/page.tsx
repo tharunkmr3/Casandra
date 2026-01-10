@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Loading03Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 
-export default function AuthCallbackPage() {
+function AuthCallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(null);
@@ -111,5 +111,25 @@ export default function AuthCallbackPage() {
         </>
       )}
     </div>
+  );
+}
+
+function AuthCallbackFallback() {
+  return (
+    <div className="flex h-screen w-full flex-col items-center justify-center gap-4 bg-background">
+      <HugeiconsIcon
+        icon={Loading03Icon}
+        className="size-8 animate-spin text-muted-foreground"
+      />
+      <p className="text-sm text-muted-foreground">Loading...</p>
+    </div>
+  );
+}
+
+export default function AuthCallbackPage() {
+  return (
+    <Suspense fallback={<AuthCallbackFallback />}>
+      <AuthCallbackContent />
+    </Suspense>
   );
 }
