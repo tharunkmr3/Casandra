@@ -107,7 +107,7 @@ export function SignupForm() {
   useEffect(() => {
     if (!isElectron) return;
 
-    const electronAPI = (window as Window & { electronAPI: ElectronAPI }).electronAPI;
+    const electronAPI = (window as unknown as { electronAPI: ElectronAPI }).electronAPI;
     const cleanup = electronAPI.onAuthCallback(handleAuthCallback);
 
     return cleanup;
@@ -178,7 +178,7 @@ export function SignupForm() {
       if (response.success && response.data?.url) {
         if (isElectron) {
           // Open in external browser for Electron
-          const electronAPI = (window as Window & { electronAPI: ElectronAPI }).electronAPI;
+          const electronAPI = (window as unknown as { electronAPI: ElectronAPI }).electronAPI;
           await electronAPI.openExternal(response.data.url);
           // Keep loading state - will be resolved when auth callback is received
         } else {
