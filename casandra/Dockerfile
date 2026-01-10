@@ -7,8 +7,8 @@ WORKDIR /app
 # Copy package files
 COPY package.json package-lock.json* ./
 
-# Install all dependencies (let all scripts run)
-RUN npm ci
+# Cache bust and install all dependencies
+RUN rm -rf node_modules && npm cache clean --force && npm ci
 
 # Rebuild the source code only when needed
 FROM base AS builder
