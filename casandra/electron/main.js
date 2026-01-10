@@ -1,5 +1,8 @@
-const { app, BrowserWindow, ipcMain, session, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, session, shell, dialog, utilityProcess } = require("electron");
 const path = require("path");
+const { spawn } = require("child_process");
+const http = require("http");
+const fs = require("fs");
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 try {
@@ -13,6 +16,21 @@ try {
 }
 
 const isDev = process.env.NODE_ENV === "development" || !app.isPackaged;
+
+// Debug logging - only log to file in production, console in dev
+function log(message) {
+  if (isDev) {
+    console.log(message);
+  } else {
+    // Write to log file only in production (no console output)
+    try {
+      const logPath = path.join(app.getPath("userData"), "app.log");
+      fs.appendFileSync(logPath, `${new Date().toISOString()} - ${message}\n`);
+    } catch (e) {
+      // Ignore logging errors
+    }
+  }
+}
 
 // Custom protocol for OAuth callback
 const PROTOCOL = "casandra";
@@ -28,6 +46,30 @@ if (isDev && process.platform === "darwin") {
 }
 
 let mainWindow;
+let serverProcess = null;
+let SERVER_PORT = 45000; // Use high port to avoid conflicts with other apps
+
+// Find an available port
+function findAvailablePort(startPort) {
+  return new Promise((resolve, reject) => {
+    const net = require("net");
+    const server = net.createServer();
+
+    server.listen(startPort, "127.0.0.1", () => {
+      const port = server.address().port;
+      server.close(() => resolve(port));
+    });
+
+    server.on("error", (err) => {
+      if (err.code === "EADDRINUSE") {
+        // Try next port
+        findAvailablePort(startPort + 1).then(resolve).catch(reject);
+      } else {
+        reject(err);
+      }
+    });
+  });
+}
 
 // Get the appropriate icon based on platform
 function getIconPath() {
@@ -35,10 +77,180 @@ function getIconPath() {
   if (isDev) {
     return path.join(__dirname, "../public", iconName);
   }
-  return path.join(__dirname, "../out", iconName);
+  return path.join(process.resourcesPath, iconName);
+}
+
+// Wait for server to be ready - use GET and check for actual content
+function waitForServer(port, timeout = 30000) {
+  return new Promise((resolve, reject) => {
+    const startTime = Date.now();
+
+    const checkServer = () => {
+      const req = http.request({
+        hostname: "localhost", // Use localhost to match server binding
+        port: port,
+        path: "/",
+        method: "GET",
+        timeout: 2000,
+      }, (res) => {
+        // Consume response data to free up memory
+        res.on("data", () => {});
+        res.on("end", () => {
+          // Server responded
+          resolve();
+        });
+      });
+
+      req.on("error", () => {
+        if (Date.now() - startTime > timeout) {
+          reject(new Error("Server startup timeout"));
+        } else {
+          setTimeout(checkServer, 300);
+        }
+      });
+
+      req.on("timeout", () => {
+        req.destroy();
+        if (Date.now() - startTime > timeout) {
+          reject(new Error("Server startup timeout"));
+        } else {
+          setTimeout(checkServer, 300);
+        }
+      });
+
+      req.end();
+    };
+
+    checkServer();
+  });
+}
+
+// Start the Next.js standalone server
+async function startServer() {
+  if (isDev) {
+    // In development, assume Next.js dev server is already running
+    log("Development mode - skipping server start");
+    return;
+  }
+
+  // Find an available port
+  try {
+    SERVER_PORT = await findAvailablePort(3000);
+    log(`Found available port: ${SERVER_PORT}`);
+  } catch (err) {
+    log(`Failed to find available port: ${err.message}`);
+    dialog.showErrorBox("Port Error", `Failed to find available port: ${err.message}`);
+    throw err;
+  }
+
+  // Path to the standalone server
+  const serverPath = path.join(process.resourcesPath, "standalone", "server.js");
+  const serverCwd = path.join(process.resourcesPath, "standalone");
+
+  log(`isDev: ${isDev}`);
+  log(`app.isPackaged: ${app.isPackaged}`);
+  log(`resourcesPath: ${process.resourcesPath}`);
+  log(`serverPath: ${serverPath}`);
+  log(`serverCwd: ${serverCwd}`);
+  log(`serverPath exists: ${fs.existsSync(serverPath)}`);
+  log(`serverCwd exists: ${fs.existsSync(serverCwd)}`);
+
+  if (!fs.existsSync(serverPath)) {
+    const errMsg = `Server file not found at: ${serverPath}`;
+    log(errMsg);
+    dialog.showErrorBox("Server Error", errMsg);
+    throw new Error(errMsg);
+  }
+
+  // Set environment variables for the server
+  const env = {
+    ...process.env,
+    NODE_ENV: "production",
+    PORT: SERVER_PORT.toString(),
+    HOSTNAME: "localhost",
+  };
+
+  log(`Spawning server process on port ${SERVER_PORT}...`);
+
+  log(`Starting server with utilityProcess...`);
+
+  // Use a helper script that utilityProcess can fork
+  const helperPath = isDev
+    ? path.join(__dirname, "server-helper.js")
+    : path.join(__dirname, "server-helper.js"); // Same path in asar
+
+  log(`Helper path: ${helperPath}`);
+
+  // Use Electron's utilityProcess API to run Node.js code without Terminal
+  try {
+    serverProcess = utilityProcess.fork(helperPath, [], {
+      env: {
+        ...env,
+        NODE_ENV: "production",
+        PORT: SERVER_PORT.toString(),
+        HOSTNAME: "localhost",
+        SERVER_PATH: serverPath,
+      },
+      stdio: "pipe",
+      serviceName: "nextjs-server",
+    });
+
+    serverProcess.on("spawn", () => {
+      log("Server process spawned via utilityProcess");
+    });
+
+    // Consume output
+    serverProcess.stdout?.on("data", (data) => {
+      log(`Server: ${data}`);
+    });
+    serverProcess.stderr?.on("data", (data) => {
+      log(`Server error: ${data}`);
+    });
+  } catch (err) {
+    log(`utilityProcess.fork failed: ${err.message}, falling back to spawn`);
+
+    // Fallback to spawn if utilityProcess fails
+    const nodeExecutable = process.execPath;
+    serverProcess = spawn(nodeExecutable, [serverPath], {
+      env: { ...env, ELECTRON_RUN_AS_NODE: "1" },
+      cwd: serverCwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: false,
+      windowsHide: true,
+    });
+
+    serverProcess.stdout?.on("data", () => {});
+    serverProcess.stderr?.on("data", () => {});
+  }
+
+  serverProcess.on("error", (err) => {
+    log(`Failed to start server: ${err.message}`);
+    dialog.showErrorBox("Server Error", `Failed to start server: ${err.message}`);
+  });
+
+  serverProcess.on("exit", (code) => {
+    log(`Server exited with code ${code}`);
+  });
+
+  // Wait for server to be ready
+  try {
+    log("Waiting for server to be ready...");
+    await waitForServer(SERVER_PORT);
+    log("Server is ready!");
+  } catch (err) {
+    log(`Server failed to start: ${err.message}`);
+    dialog.showErrorBox("Server Error", `Server failed to start: ${err.message}`);
+    throw err;
+  }
 }
 
 function createWindow() {
+  log("Creating window...");
+
+  const preloadPath = path.join(__dirname, "preload.js");
+  log(`Preload path: ${preloadPath}`);
+  log(`Preload exists: ${fs.existsSync(preloadPath)}`);
+
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -51,27 +263,54 @@ function createWindow() {
     backgroundColor: "#1a1a1a",
     icon: getIconPath(),
     webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
+      preload: preloadPath,
       nodeIntegration: false,
       contextIsolation: true,
+      webSecurity: true, // Keep enabled - backend handles CORS properly
     },
     show: false, // Don't show until ready
   });
 
-  // Show window when ready to prevent visual flash
-  mainWindow.once("ready-to-show", () => {
-    mainWindow.show();
+  // Track load attempts for retry
+  let loadAttempts = 0;
+  const maxLoadAttempts = 3;
+  const loadUrl = `http://localhost:${SERVER_PORT}`;
+
+  // Handle load errors - retry a few times
+  mainWindow.webContents.on("did-fail-load", (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    log(`Failed to load: ${errorCode} - ${errorDescription}`);
+    if (isMainFrame && loadAttempts < maxLoadAttempts) {
+      loadAttempts++;
+      log(`Retrying load attempt ${loadAttempts}...`);
+      setTimeout(() => {
+        mainWindow.loadURL(loadUrl);
+      }, 1000);
+    }
   });
 
+  mainWindow.webContents.on("did-finish-load", () => {
+    log("Page finished loading");
+    // Show window only after successful load
+    if (!mainWindow.isVisible()) {
+      mainWindow.show();
+    }
+  });
+
+  // Fallback: show window after timeout even if not loaded
+  setTimeout(() => {
+    if (mainWindow && !mainWindow.isVisible()) {
+      log("Showing window after timeout");
+      mainWindow.show();
+    }
+  }, 10000);
+
   // Load the app
+  log(`Loading URL: ${loadUrl}`);
+  mainWindow.loadURL(loadUrl);
+
   if (isDev) {
-    // In development, load from Next.js dev server
-    mainWindow.loadURL("http://localhost:3000");
     // Open DevTools in development
     mainWindow.webContents.openDevTools({ mode: "detach" });
-  } else {
-    // In production, load the built app
-    mainWindow.loadURL(`file://${path.join(__dirname, "../out/index.html")}`);
   }
 
   // Handle window state changes
@@ -136,12 +375,12 @@ function handleAuthCallback(url) {
   // Parse the URL to extract tokens from hash or query params
   // URL format: casandra://auth/callback#access_token=...&refresh_token=...
   // or casandra://auth/callback?access_token=...&refresh_token=...
-  
+
   let tokenData = {};
-  
+
   try {
     const urlObj = new URL(url);
-    
+
     // Try hash fragment first (Supabase implicit flow)
     if (urlObj.hash) {
       const hashParams = new URLSearchParams(urlObj.hash.substring(1));
@@ -170,7 +409,7 @@ function handleAuthCallback(url) {
 
   // Send the token data to the renderer
   mainWindow.webContents.send("auth-callback", tokenData);
-  
+
   // Focus the window
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.focus();
@@ -196,7 +435,7 @@ if (!gotTheLock) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
     }
-    
+
     // Windows/Linux: Protocol URL is in commandLine
     const url = commandLine.find((arg) => arg.startsWith(`${PROTOCOL}://`));
     if (url) {
@@ -206,7 +445,11 @@ if (!gotTheLock) {
 }
 
 // App lifecycle
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  log("App is ready");
+  log(`__dirname: ${__dirname}`);
+  log(`process.resourcesPath: ${process.resourcesPath}`);
+
   // Set Content Security Policy
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
@@ -215,7 +458,7 @@ app.whenReady().then(() => {
         "Content-Security-Policy": [
           isDev
             ? "default-src 'self' 'unsafe-inline' 'unsafe-eval'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self' ws://localhost:* http://localhost:* https://*.supabase.co wss://*.supabase.co; img-src 'self' data: blob: https://*.supabase.co; style-src 'self' 'unsafe-inline'; font-src 'self' data:;"
-            : "default-src 'self'; script-src 'self'; connect-src 'self' https://api.casandra.cloud https://*.supabase.co wss://*.supabase.co; img-src 'self' data: blob: https://*.supabase.co; style-src 'self' 'unsafe-inline'; font-src 'self' data:;",
+            : "default-src 'self' 'unsafe-inline' 'unsafe-eval'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self' http://localhost:* https://api.casandra.cloud https://*.supabase.co wss://*.supabase.co; img-src 'self' data: blob: https://*.supabase.co; style-src 'self' 'unsafe-inline'; font-src 'self' data:;",
         ],
       },
     });
@@ -225,8 +468,21 @@ app.whenReady().then(() => {
   if (process.platform === "darwin") {
     const iconPath = isDev
       ? path.join(__dirname, "../public/icon.png")
-      : path.join(__dirname, "../out/icon.png");
-    app.dock.setIcon(iconPath);
+      : path.join(process.resourcesPath, "icon.png");
+    try {
+      app.dock.setIcon(iconPath);
+    } catch (e) {
+      // Icon not found, skip
+    }
+  }
+
+  // Start the server in production
+  try {
+    await startServer();
+  } catch (err) {
+    console.error("Failed to start server:", err);
+    app.quit();
+    return;
   }
 
   createWindow();
@@ -240,8 +496,22 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
+  // Kill the server process
+  if (serverProcess) {
+    serverProcess.kill();
+    serverProcess = null;
+  }
+
   // On macOS, keep app running until explicitly quit
   if (process.platform !== "darwin") {
     app.quit();
+  }
+});
+
+app.on("before-quit", () => {
+  // Ensure server is killed before quitting
+  if (serverProcess) {
+    serverProcess.kill();
+    serverProcess = null;
   }
 });

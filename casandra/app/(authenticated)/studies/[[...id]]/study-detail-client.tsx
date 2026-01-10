@@ -44,10 +44,11 @@ import { ResponsesTab } from "./tabs/responses-tab";
 import { InsightsTab } from "./tabs/insights-tab";
 import { OverviewTab } from "./tabs/overview-tab";
 
-export default function StudyDetailPage() {
+export default function StudyDetailClient() {
   const params = useParams();
   const router = useRouter();
-  const studyId = params.id as string;
+  const slugArray = params.id as string[] | undefined;
+  const studyId = slugArray?.[0] || "";
   const focusMode = useFocusModeSafe();
   const isFocusMode = focusMode?.isFocusMode ?? false;
 
@@ -427,9 +428,9 @@ export default function StudyDetailPage() {
         {/* Tab content - full height canvas */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="h-full w-full flex flex-col gap-0! min-w-0">
           <TabsContent value="start-study" className="flex-1 m-0 overflow-auto">
-            <OverviewTab 
-              study={study} 
-              onUpdate={fetchStudy} 
+            <OverviewTab
+              study={study}
+              onUpdate={fetchStudy}
               autoStart={autoStartStudy}
               onStartComplete={handleStartComplete}
             />

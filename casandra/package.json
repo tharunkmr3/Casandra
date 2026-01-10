@@ -71,8 +71,36 @@
     },
     "files": [
       "electron/**/*",
-      "out/**/*",
       "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": ".next/standalone",
+        "to": "standalone",
+        "filter": ["**/*"]
+      },
+      {
+        "from": ".next/standalone/node_modules",
+        "to": "standalone/node_modules",
+        "filter": ["**/*"]
+      },
+      {
+        "from": ".next/static",
+        "to": "standalone/.next/static",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "public",
+        "to": "standalone/public",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "public/icon.png",
+        "to": "icon.png"
+      }
     ],
     "mac": {
       "category": "public.app-category.productivity",
@@ -80,7 +108,13 @@
       "target": [
         "dmg",
         "zip"
-      ]
+      ],
+      "type": "distribution",
+      "extendInfo": {
+        "LSBackgroundOnly": false,
+        "NSSupportsAutomaticTermination": false,
+        "NSSupportsSuddenTermination": false
+      }
     },
     "win": {
       "icon": "public/icon.ico",

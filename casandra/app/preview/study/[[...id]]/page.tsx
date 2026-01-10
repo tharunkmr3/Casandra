@@ -77,7 +77,8 @@ type PreviewStep = "instructions" | "task" | "availability" | "completed";
 
 export default function StudyPreviewPage() {
   const params = useParams();
-  const studyId = params.id as string;
+  const slugArray = params.id as string[] | undefined;
+  const studyId = slugArray?.[0] || "";
 
   const [study, setStudy] = useState<Study | null>(null);
   const [, setTaskFlow] = useState<TaskFlowData | null>(null);
@@ -90,7 +91,7 @@ export default function StudyPreviewPage() {
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [startTime] = useState<number>(Date.now());
-  
+
   // Interview availability state
   const [interviewInterested, setInterviewInterested] = useState<boolean | null>(null);
   const [interviewAvailability, setInterviewAvailability] = useState<InterviewAvailability[]>([
@@ -101,6 +102,10 @@ export default function StudyPreviewPage() {
 
   // Fetch study and task flow data
   const fetchData = useCallback(async () => {
+    if (!studyId) {
+      setIsLoading(false);
+      return;
+    }
     try {
       const [studyRes, taskFlowRes] = await Promise.all([
         api.getStudy(studyId),
@@ -159,11 +164,11 @@ export default function StudyPreviewPage() {
   // Validate required questions
   const validateCurrentTask = (): boolean => {
     if (!currentTask) return true;
-    
+
     const questions = currentTask.data.questions || [];
     const taskResponses = responses[currentTask.id] || [];
     const errors: Record<string, string> = {};
-    
+
     questions.forEach((q) => {
       if (!q.isOptional) {
         const response = taskResponses.find((r) => r.questionId === q.id);
@@ -172,7 +177,7 @@ export default function StudyPreviewPage() {
         }
       }
     });
-    
+
     setValidationErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -182,16 +187,16 @@ export default function StudyPreviewPage() {
     setResponses((prev) => {
       const taskResponses = prev[taskId] || [];
       const existingIndex = taskResponses.findIndex((r) => r.questionId === questionId);
-      
+
       if (existingIndex >= 0) {
         taskResponses[existingIndex] = { questionId, value };
       } else {
         taskResponses.push({ questionId, value });
       }
-      
+
       return { ...prev, [taskId]: [...taskResponses] };
     });
-    
+
     if (validationErrors[questionId]) {
       setValidationErrors((prev) => {
         const newErrors = { ...prev };
@@ -218,7 +223,7 @@ export default function StudyPreviewPage() {
   const handleNext = async () => {
     if (currentStep === "task") {
       if (!validateCurrentTask()) return;
-      
+
       if (currentTaskIndex < tasks.length - 1) {
         setCurrentTaskIndex((prev) => prev + 1);
       } else {
@@ -237,16 +242,16 @@ export default function StudyPreviewPage() {
   // Submit responses to the API
   const submitResponses = async () => {
     if (!study) return;
-    
+
     setIsSubmitting(true);
     try {
       // Convert responses to the API format
       const formattedAnswers: Record<string, Record<string, { value: string | number | string[]; type: string }>> = {};
-      
+
       Object.entries(responses).forEach(([taskId, taskResponses]) => {
         const task = tasks.find((t) => t.id === taskId);
         if (!task) return;
-        
+
         formattedAnswers[taskId] = {};
         taskResponses.forEach((response) => {
           const question = task.data.questions?.find((q) => q.id === response.questionId);
@@ -258,12 +263,12 @@ export default function StudyPreviewPage() {
       });
 
       const timeSpent = Math.round((Date.now() - startTime) / 1000);
-      
+
       // Filter out empty availability slots
-      const validAvailability = interviewInterested 
+      const validAvailability = interviewInterested
         ? interviewAvailability.filter(slot => slot.date && slot.time)
         : [];
-      
+
       const result = await api.submitStudyResponse(study.id, {
         answers: formattedAnswers,
         time_spent: timeSpent,
@@ -303,6 +308,17 @@ export default function StudyPreviewPage() {
     if (study.reward_type === "giftcard") return `$${study.reward_amount?.toFixed(2)} gift card`;
     return "";
   };
+
+  if (!studyId) {
+    return (
+      <div className="h-screen w-screen bg-background flex items-center justify-center">
+        <div className="text-center space-y-4">
+          <p className="text-lg font-medium">No study selected</p>
+          <p className="text-sm text-muted-foreground">Please select a study to preview.</p>
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading) {
     return (
@@ -423,7 +439,7 @@ export default function StudyPreviewPage() {
                   className="mt-0.5"
                 />
                 <Label htmlFor="consent" className="text-sm leading-relaxed cursor-pointer text-muted-foreground">
-                  I understand that my responses will be collected and used for research purposes. 
+                  I understand that my responses will be collected and used for research purposes.
                   I agree to participate in this study.
                 </Label>
               </div>
@@ -567,10 +583,10 @@ function TaskStepContent({
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       if (!isDragging.current || !containerRef.current) return;
-      
+
       const containerRect = containerRef.current.getBoundingClientRect();
       const newWidth = ((containerRect.right - e.clientX) / containerRect.width) * 100;
-      
+
       // Clamp between 25% and 40%
       setRightPanelWidth(Math.min(40, Math.max(25, newWidth)));
     };
@@ -658,7 +674,7 @@ function TaskStepContent({
   return (
     <div ref={containerRef} className="h-full flex">
       {/* Left Panel - Media/Prototype */}
-      <div 
+      <div
         className="h-full flex items-center justify-center p-6"
         style={{ width: `${100 - rightPanelWidth}%` }}
       >
@@ -677,7 +693,7 @@ function TaskStepContent({
       />
 
       {/* Right Panel - Instructions & Questions */}
-      <div 
+      <div
         className="h-full flex flex-col bg-background"
         style={{ width: `${rightPanelWidth}%` }}
       >
@@ -931,10 +947,10 @@ function QuestionItem({ question, index, value, error, onChange }: QuestionItemP
                     : "border-border hover:border-yellow-500/50 hover:bg-yellow-500/5"
                 )}
               >
-                <HugeiconsIcon 
-                  icon={StarIcon} 
-                  size={16} 
-                  className={value !== undefined && rating <= (value as number) ? "fill-current" : ""} 
+                <HugeiconsIcon
+                  icon={StarIcon}
+                  size={16}
+                  className={value !== undefined && rating <= (value as number) ? "fill-current" : ""}
                 />
               </button>
             ))}
@@ -1042,7 +1058,7 @@ function InterviewAvailabilityStep({
   };
 
   const canFinish = interviewInterested !== null && (
-    !interviewInterested || 
+    !interviewInterested ||
     interviewAvailability.some(slot => slot.date && slot.time)
   );
 
@@ -1094,7 +1110,7 @@ function InterviewAvailabilityStep({
             <p className="text-sm text-muted-foreground text-center">
               Please provide your available time slots for an interview
             </p>
-            
+
             <div className="space-y-3">
               {interviewAvailability.map((slot, index) => (
                 <div key={index} className="flex items-center gap-2">
