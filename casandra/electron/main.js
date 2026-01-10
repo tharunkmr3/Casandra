@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session } = require("electron");
+const { app, BrowserWindow, ipcMain, session, shell } = require("electron");
 const path = require("path");
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -13,6 +13,19 @@ try {
 }
 
 const isDev = process.env.NODE_ENV === "development" || !app.isPackaged;
+
+// Custom protocol for OAuth callback
+const PROTOCOL = "casandra";
+
+// Register protocol as default handler (for production)
+if (!isDev) {
+  app.setAsDefaultProtocolClient(PROTOCOL);
+}
+
+// For macOS development - manually set protocol
+if (isDev && process.platform === "darwin") {
+  app.setAsDefaultProtocolClient(PROTOCOL);
+}
 
 let mainWindow;
 
@@ -110,6 +123,87 @@ ipcMain.handle("get-window-state", () => {
     isFullscreen: mainWindow?.isFullScreen() ?? false,
   };
 });
+
+// Open external URL in default browser (for OAuth)
+ipcMain.handle("open-external", async (event, url) => {
+  await shell.openExternal(url);
+});
+
+// Handle OAuth callback from custom protocol
+function handleAuthCallback(url) {
+  if (!mainWindow) return;
+
+  // Parse the URL to extract tokens from hash or query params
+  // URL format: casandra://auth/callback#access_token=...&refresh_token=...
+  // or casandra://auth/callback?access_token=...&refresh_token=...
+  
+  let tokenData = {};
+  
+  try {
+    const urlObj = new URL(url);
+    
+    // Try hash fragment first (Supabase implicit flow)
+    if (urlObj.hash) {
+      const hashParams = new URLSearchParams(urlObj.hash.substring(1));
+      tokenData = {
+        access_token: hashParams.get("access_token"),
+        refresh_token: hashParams.get("refresh_token"),
+        expires_at: hashParams.get("expires_at"),
+        error: hashParams.get("error"),
+        error_description: hashParams.get("error_description"),
+      };
+    } else if (urlObj.search) {
+      // Try query params
+      const queryParams = new URLSearchParams(urlObj.search);
+      tokenData = {
+        access_token: queryParams.get("access_token"),
+        refresh_token: queryParams.get("refresh_token"),
+        expires_at: queryParams.get("expires_at"),
+        error: queryParams.get("error"),
+        error_description: queryParams.get("error_description"),
+      };
+    }
+  } catch (e) {
+    console.error("Failed to parse auth callback URL:", e);
+    tokenData = { error: "Failed to parse callback URL" };
+  }
+
+  // Send the token data to the renderer
+  mainWindow.webContents.send("auth-callback", tokenData);
+  
+  // Focus the window
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+}
+
+// Handle protocol URL on macOS
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  if (url.startsWith(`${PROTOCOL}://`)) {
+    handleAuthCallback(url);
+  }
+});
+
+// Handle protocol URL on Windows/Linux (single instance)
+const gotTheLock = app.requestSingleInstanceLock();
+
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on("second-instance", (event, commandLine) => {
+    // Someone tried to run a second instance, we should focus our window.
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+    
+    // Windows/Linux: Protocol URL is in commandLine
+    const url = commandLine.find((arg) => arg.startsWith(`${PROTOCOL}://`));
+    if (url) {
+      handleAuthCallback(url);
+    }
+  });
+}
 
 // App lifecycle
 app.whenReady().then(() => {

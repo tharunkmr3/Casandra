@@ -504,7 +504,7 @@ export default function HomePage() {
                             <GenerativeCardBg seed={study.background_seed || study.id} isHovered={isHovered} />
                           )}
                           {/* Dark gradient overlay for text readability */}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+                          <div className="absolute inset-0 bg-linear-to-t from-black/70 via-black/20 to-transparent" />
                           {/* Status tag - top left, visible on hover */}
                           <div className="absolute top-3 left-3 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
                             {study.status === "active" ? (
@@ -568,7 +568,7 @@ export default function HomePage() {
                             <GenerativeCardBg seed={study.background_seed || study.id} isHovered={isHovered} />
                           )}
                           {/* Dark gradient overlay for text readability */}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+                          <div className="absolute inset-0 bg-linear-to-t from-black/70 via-black/20 to-transparent" />
                           {/* Status tag - top left, visible on hover */}
                           <div className="absolute top-3 left-3 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
                             {study.status === "active" ? (

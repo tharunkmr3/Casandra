@@ -555,8 +555,9 @@ class ApiClient {
   }
 
   // OAuth endpoints
-  async getGoogleOAuthUrl(): Promise<{ success: boolean; data?: { url: string }; message?: string }> {
-    return this.request("/api/auth/google");
+  async getGoogleOAuthUrl(platform?: "desktop"): Promise<{ success: boolean; data?: { url: string }; message?: string }> {
+    const queryParams = platform ? `?platform=${platform}` : "";
+    return this.request(`/api/auth/google${queryParams}`);
   }
 
   // Email endpoints

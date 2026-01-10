@@ -1,26 +1,40 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Loading03Icon } from "@hugeicons/core-free-icons";
+import { Loading03Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 
 export default function AuthCallbackPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(null);
+  const [isDesktopRedirect, setIsDesktopRedirect] = useState(false);
 
   useEffect(() => {
+    // Check if this is a desktop OAuth callback
+    const platform = searchParams.get("platform");
+    const isDesktop = platform === "desktop";
+
     // Parse the hash fragment from the URL (implicit OAuth flow)
     const hash = window.location.hash.substring(1);
-    const params = new URLSearchParams(hash);
+    const hashParams = new URLSearchParams(hash);
 
-    const accessToken = params.get("access_token");
-    const refreshToken = params.get("refresh_token");
-    const expiresAt = params.get("expires_at");
-    const errorParam = params.get("error");
-    const errorDescription = params.get("error_description");
+    const accessToken = hashParams.get("access_token");
+    const refreshToken = hashParams.get("refresh_token");
+    const expiresAt = hashParams.get("expires_at");
+    const errorParam = hashParams.get("error");
+    const errorDescription = hashParams.get("error_description");
 
     if (errorParam) {
+      if (isDesktop) {
+        // Redirect to desktop app with error
+        const errorUrl = `casandra://auth/callback#error=${encodeURIComponent(errorParam)}&error_description=${encodeURIComponent(errorDescription || errorParam)}`;
+        window.location.href = errorUrl;
+        setIsDesktopRedirect(true);
+        return;
+      }
+      
       setError(errorDescription || errorParam);
       setTimeout(() => {
         router.replace(`/login?error=${encodeURIComponent(errorDescription || errorParam)}`);
@@ -29,7 +43,15 @@ export default function AuthCallbackPage() {
     }
 
     if (accessToken && refreshToken) {
-      // Store tokens in localStorage
+      if (isDesktop) {
+        // For desktop apps, redirect to custom protocol with tokens
+        const callbackUrl = `casandra://auth/callback#access_token=${encodeURIComponent(accessToken)}&refresh_token=${encodeURIComponent(refreshToken)}${expiresAt ? `&expires_at=${encodeURIComponent(expiresAt)}` : ""}`;
+        window.location.href = callbackUrl;
+        setIsDesktopRedirect(true);
+        return;
+      }
+
+      // Web flow: Store tokens in localStorage
       localStorage.setItem("access_token", accessToken);
       localStorage.setItem("refresh_token", refreshToken);
       if (expiresAt) {
@@ -39,12 +61,38 @@ export default function AuthCallbackPage() {
       // Use window.location to force a full page load so auth context refreshes
       window.location.href = "/home";
     } else {
+      if (isDesktop) {
+        const errorUrl = `casandra://auth/callback#error=auth_failed&error_description=${encodeURIComponent("No tokens received")}`;
+        window.location.href = errorUrl;
+        setIsDesktopRedirect(true);
+        return;
+      }
+
       setError("Authentication failed - no tokens received");
       setTimeout(() => {
         router.replace("/login?error=Authentication failed");
       }, 2000);
     }
-  }, [router]);
+  }, [router, searchParams]);
+
+  if (isDesktopRedirect) {
+    return (
+      <div className="flex h-screen w-full flex-col items-center justify-center gap-4 bg-background">
+        <div className="flex size-16 items-center justify-center rounded-full bg-green-500/10">
+          <HugeiconsIcon
+            icon={Tick02Icon}
+            className="size-8 text-green-500"
+          />
+        </div>
+        <div className="text-center">
+          <p className="text-sm font-medium text-foreground">Authentication successful!</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            You can close this window and return to the app.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen w-full flex-col items-center justify-center gap-4 bg-background">

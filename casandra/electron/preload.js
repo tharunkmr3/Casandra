@@ -20,4 +20,15 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
   // Platform detection
   platform: process.platform,
+
+  // Open URL in external browser (for OAuth)
+  openExternal: (url) => ipcRenderer.invoke("open-external", url),
+
+  // Listen for auth callback from OAuth
+  onAuthCallback: (callback) => {
+    const handler = (event, tokenData) => callback(tokenData);
+    ipcRenderer.on("auth-callback", handler);
+    // Return cleanup function
+    return () => ipcRenderer.removeListener("auth-callback", handler);
+  },
 });

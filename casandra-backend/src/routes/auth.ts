@@ -431,10 +431,18 @@ router.post("/logout", async (req: Request, res: Response<AuthResponse>) => {
 // Google OAuth - get sign in URL
 router.get("/google", async (req: Request, res: Response) => {
   try {
+    const platform = req.query.platform as string | undefined;
+    
+    // For desktop apps, redirect to a page that will redirect to custom protocol
+    // For web apps, redirect directly to the callback page
+    const redirectTo = platform === "desktop"
+      ? `${process.env.FRONTEND_URL}/auth/callback?platform=desktop`
+      : `${process.env.FRONTEND_URL}/auth/callback`;
+
     const { data, error } = await supabaseAdmin.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${process.env.FRONTEND_URL}/auth/callback`,
+        redirectTo,
       },
     });
 

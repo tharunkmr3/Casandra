@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import gsap from "gsap";
@@ -17,6 +17,24 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
 import { api } from "@/lib/api";
+
+// Type for Electron API exposed via preload
+interface ElectronAPI {
+  openExternal: (url: string) => Promise<void>;
+  onAuthCallback: (callback: (tokenData: AuthCallbackData) => void) => () => void;
+  platform: string;
+}
+
+interface AuthCallbackData {
+  access_token?: string | null;
+  refresh_token?: string | null;
+  expires_at?: string | null;
+  error?: string | null;
+  error_description?: string | null;
+}
+
+// Check if running in Electron
+const isElectron = typeof window !== "undefined" && !!(window as Window & { electronAPI?: ElectronAPI }).electronAPI;
 
 function GoogleIcon({ className }: { className?: string }) {
   return (
@@ -43,7 +61,7 @@ function GoogleIcon({ className }: { className?: string }) {
 
 export function LoginForm() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, refreshUser } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -52,6 +70,41 @@ export function LoginForm() {
   const [error, setError] = useState("");
 
   const formRef = useRef<HTMLFormElement>(null);
+
+  // Handle auth callback from Electron
+  const handleAuthCallback = useCallback(async (tokenData: AuthCallbackData) => {
+    if (tokenData.error) {
+      setError(tokenData.error_description || tokenData.error);
+      setIsGoogleLoading(false);
+      return;
+    }
+
+    if (tokenData.access_token && tokenData.refresh_token) {
+      // Store tokens in localStorage
+      localStorage.setItem("access_token", tokenData.access_token);
+      localStorage.setItem("refresh_token", tokenData.refresh_token);
+      if (tokenData.expires_at) {
+        localStorage.setItem("expires_at", tokenData.expires_at);
+      }
+
+      // Refresh user context and navigate
+      await refreshUser();
+      router.push("/home");
+    } else {
+      setError("Authentication failed - no tokens received");
+      setIsGoogleLoading(false);
+    }
+  }, [refreshUser, router]);
+
+  // Listen for auth callback from Electron
+  useEffect(() => {
+    if (!isElectron) return;
+
+    const electronAPI = (window as Window & { electronAPI: ElectronAPI }).electronAPI;
+    const cleanup = electronAPI.onAuthCallback(handleAuthCallback);
+
+    return cleanup;
+  }, [handleAuthCallback]);
 
   useEffect(() => {
     const ctx = gsap.context(() => {
@@ -92,9 +145,18 @@ export function LoginForm() {
     setIsGoogleLoading(true);
 
     try {
-      const response = await api.getGoogleOAuthUrl();
+      // For Electron, request OAuth URL with desktop redirect
+      const response = await api.getGoogleOAuthUrl(isElectron ? "desktop" : undefined);
       if (response.success && response.data?.url) {
-        window.location.href = response.data.url;
+        if (isElectron) {
+          // Open in external browser for Electron
+          const electronAPI = (window as Window & { electronAPI: ElectronAPI }).electronAPI;
+          await electronAPI.openExternal(response.data.url);
+          // Keep loading state - will be resolved when auth callback is received
+        } else {
+          // Web: redirect in current window
+          window.location.href = response.data.url;
+        }
       } else {
         throw new Error(response.message || "Failed to initiate Google sign in");
       }
