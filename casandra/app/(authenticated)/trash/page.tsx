@@ -151,18 +151,18 @@ export default function TrashPage() {
         duration: 0.3,
         stagger: 0.05,
         ease: "power2.inOut",
-        onComplete: async () => {
+        onComplete: () => {
           // Clear local state optimistically
           setTrashedStudies([]);
-          
-          try {
-            await api.emptyTrash();
-          } catch {
-            // On error, refetch
-            fetchTrashedStudies();
-          } finally {
-            setIsEmptying(false);
-          }
+
+          api.emptyTrash()
+            .catch(() => {
+              // On error, refetch
+              fetchTrashedStudies();
+            })
+            .finally(() => {
+              setIsEmptying(false);
+            });
         },
       });
     } else {
