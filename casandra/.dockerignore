@@ -1,0 +1,9 @@
+node_modules
+.next
+.git
+*.md
+.env*
+electron
+dist
+.DS_Store
+*.log
