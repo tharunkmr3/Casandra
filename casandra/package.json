@@ -129,7 +129,13 @@
       "extendInfo": {
         "LSBackgroundOnly": false,
         "NSSupportsAutomaticTermination": false,
-        "NSSupportsSuddenTermination": false
+        "NSSupportsSuddenTermination": false,
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLName": "Casandra OAuth",
+            "CFBundleURLSchemes": ["casandra"]
+          }
+        ]
       }
     },
     "win": {
