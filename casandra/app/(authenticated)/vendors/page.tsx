@@ -264,7 +264,7 @@ export default function VendorsPage() {
   const activeVendors = vendors.filter((v) => v.status === "active").length;
 
   return (
-    <>
+    <div className="flex flex-col h-full">
       <PageHeader title="Vendors">
         <Button
           onClick={() => {
@@ -681,7 +681,7 @@ export default function VendorsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </div>
   );
 }
 

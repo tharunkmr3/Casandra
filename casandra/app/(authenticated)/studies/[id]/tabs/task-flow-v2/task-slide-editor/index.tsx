@@ -69,15 +69,15 @@ export function TaskSlideEditor({
   
   // Refs
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const titleInputRef = useRef<HTMLInputElement>(null);
+  const titleTextareaRef = useRef<HTMLTextAreaElement>(null);
   const instructionsTextareaRef = useRef<HTMLTextAreaElement>(null);
   const mediaSectionRef = useRef<HTMLDivElement>(null);
   const lastAddedMediaIdRef = useRef<string | null>(null);
 
   // Focus inputs when editing starts
   useEffect(() => {
-    if (isEditingTitle && titleInputRef.current) {
-      titleInputRef.current.focus();
+    if (isEditingTitle && titleTextareaRef.current) {
+      titleTextareaRef.current.focus();
     }
   }, [isEditingTitle]);
 
@@ -155,12 +155,10 @@ export function TaskSlideEditor({
     setIsEditingTitle(false);
   };
 
-  const handleTitleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleTitleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape") {
       setTitle(task.data.label || "");
       setIsEditingTitle(false);
-    } else if (e.key === "Enter") {
-      handleSaveTitle();
     }
   };
 
@@ -740,7 +738,7 @@ export function TaskSlideEditor({
               questions={questions}
               isEditingTitle={isEditingTitle}
               isEditingInstructions={isEditingInstructions}
-              titleInputRef={titleInputRef}
+              titleTextareaRef={titleTextareaRef}
               instructionsTextareaRef={instructionsTextareaRef}
               onTitleChange={setTitle}
               onInstructionsChange={setInstructions}
@@ -791,7 +789,7 @@ export function TaskSlideEditor({
             questions={questions}
             isEditingTitle={isEditingTitle}
             isEditingInstructions={isEditingInstructions}
-            titleInputRef={titleInputRef}
+            titleTextareaRef={titleTextareaRef}
             instructionsTextareaRef={instructionsTextareaRef}
             onTitleChange={setTitle}
             onInstructionsChange={setInstructions}

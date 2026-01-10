@@ -97,7 +97,7 @@ function PaymentsContent() {
   };
 
   return (
-    <>
+    <div className="flex flex-col h-full">
       <PageHeader title="Payments" />
       <MainPanel>
         <div className="mx-auto max-w-lg space-y-6">
@@ -237,7 +237,7 @@ function PaymentsContent() {
           )}
         </div>
       </MainPanel>
-    </>
+    </div>
   );
 }
 

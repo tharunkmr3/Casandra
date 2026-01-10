@@ -42,15 +42,22 @@ function useAutoResize(
     const textarea = ref.current;
     if (!textarea) return;
     
-    // Reset height to calculate new scroll height
-    textarea.style.height = `${minHeight}px`;
+    // Reset height to auto to get accurate scrollHeight
+    textarea.style.height = 'auto';
     
-    // Calculate new height
-    const newHeight = Math.min(Math.max(textarea.scrollHeight, minHeight), maxHeight);
+    // Get the scroll height (content height)
+    const scrollHeight = textarea.scrollHeight;
+    
+    // Calculate new height within bounds
+    const newHeight = Math.min(Math.max(scrollHeight, minHeight), maxHeight);
     textarea.style.height = `${newHeight}px`;
     
     // Enable scrolling if content exceeds max height
-    textarea.style.overflowY = textarea.scrollHeight > maxHeight ? 'auto' : 'hidden';
+    if (scrollHeight > maxHeight) {
+      textarea.style.overflowY = 'auto';
+    } else {
+      textarea.style.overflowY = 'hidden';
+    }
   }, [ref, value, minHeight, maxHeight]);
 }
 
@@ -653,7 +660,8 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
                     onKeyDown={handleInstructionsKeyDown}
                     onBlur={handleSaveInstructions}
                     placeholder="Add instructions for participants..."
-                    className="w-full min-h-[100px] max-h-[200px] resize-none text-sm text-foreground/90 leading-relaxed bg-transparent focus:outline-none border-border border-2 rounded-md px-2 py-1 transition-colors"
+                    className="w-full resize-none text-sm text-foreground/90 leading-relaxed bg-transparent focus:outline-none border-border border-2 rounded-md px-2 py-1 transition-colors overflow-hidden"
+                    style={{ minHeight: '100px' }}
                     disabled={isSaving}
                   />
                   <p className="text-xs text-muted-foreground text-left">

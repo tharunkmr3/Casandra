@@ -128,6 +128,32 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* Electron custom titlebar spacing */
+  body.electron-app {
+    --titlebar-height: 28px;
+  }
+
+  /* Fullscreen mode - no titlebar offset */
+  body.electron-app.electron-fullscreen {
+    --titlebar-height: 0px;
+  }
+
+  /* Adjust sidebar wrapper for Electron titlebar */
+  body.electron-app .group\/sidebar-wrapper {
+    min-height: calc(100svh - var(--titlebar-height));
+    margin-top: var(--titlebar-height);
+  }
+
+  /* Adjust fixed sidebar container for Electron titlebar */
+  body.electron-app [data-slot="sidebar-container"] {
+    top: var(--titlebar-height) !important;
+    height: calc(100svh - var(--titlebar-height)) !important;
+  }
+
+  /* Adjust sidebar inset for Electron titlebar */
+  body.electron-app [data-slot="sidebar-inset"] {
+    height: calc(100svh - var(--titlebar-height));
+  }
 
   /* Text selection styles */
   ::selection {

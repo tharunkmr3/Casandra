@@ -122,7 +122,7 @@ function BillingContent() {
 
   if (paymentStatus !== "idle") {
     return (
-      <>
+      <div className="flex flex-col h-full">
         <PageHeader title="Billing" />
         <MainPanel>
           <div className="mx-auto max-w-lg">
@@ -162,12 +162,12 @@ function BillingContent() {
             </Card>
           </div>
         </MainPanel>
-      </>
+      </div>
     );
   }
 
   return (
-    <>
+    <div className="flex flex-col h-full">
       <PageHeader title="Billing">
         <Button className="cursor-pointer" size="sm">
           <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} />
@@ -358,7 +358,7 @@ function BillingContent() {
           </Tabs>
         </div>
       </MainPanel>
-    </>
+    </div>
   );
 }
 

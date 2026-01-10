@@ -7,6 +7,7 @@ import emailRoutes from "./routes/emails";
 import productRoutes from "./routes/products";
 import studyRoutes from "./routes/studies";
 import participantRoutes from "./routes/participants";
+import participantColumnsRoutes from "./routes/participant-columns";
 import vendorRoutes from "./routes/vendors";
 import uploadRoutes from "./routes/uploads";
 import searchRoutes from "./routes/search";
@@ -53,6 +54,9 @@ app.use("/api/studies", studyRoutes);
 
 // Participant routes
 app.use("/api/participants", participantRoutes);
+
+// Participant columns routes
+app.use("/api/participant-columns", participantColumnsRoutes);
 
 // Vendor routes
 app.use("/api/vendors", vendorRoutes);

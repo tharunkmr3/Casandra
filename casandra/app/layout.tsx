@@ -4,6 +4,7 @@ import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
 import { ThemeProvider } from "@/lib/theme-context";
 import { Toaster } from "@/components/ui/sonner";
+import { WindowTitlebar } from "@/components/ui/window-titlebar";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 
@@ -33,8 +34,11 @@ export default function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <ThemeProvider>
-          <AuthProvider>{children}</AuthProvider>
-          <Toaster position="bottom-right" />
+          <div className="tauri-window">
+            <WindowTitlebar />
+            <AuthProvider>{children}</AuthProvider>
+            <Toaster position="bottom-right" />
+          </div>
         </ThemeProvider>
       </body>
     </html>

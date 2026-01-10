@@ -52,7 +52,7 @@ export interface QuestionsSectionProps {
   questions: TaskQuestion[];
   isEditingTitle: boolean;
   isEditingInstructions: boolean;
-  titleInputRef: React.RefObject<HTMLInputElement | null>;
+  titleTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
   instructionsTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
   onTitleChange: (value: string) => void;
   onInstructionsChange: (value: string) => void;
@@ -60,7 +60,7 @@ export interface QuestionsSectionProps {
   onSetEditingInstructions: (editing: boolean) => void;
   onSaveTitle: () => void;
   onSaveInstructions: () => void;
-  onTitleKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  onTitleKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   onInstructionsKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   onAddQuestion: () => void;
   onUpdateQuestion: (id: string, updates: Partial<TaskQuestion>) => void;

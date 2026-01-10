@@ -111,7 +111,7 @@ export default function TrashPage() {
   };
 
   return (
-    <>
+    <div className="flex flex-col h-full">
       <PageHeader title="Trash">
         {trashedStudies.length > 0 && (
           <AlertDialog>
@@ -287,7 +287,7 @@ export default function TrashPage() {
           )}
         </div>
       </MainPanel>
-    </>
+    </div>
   );
 }
 

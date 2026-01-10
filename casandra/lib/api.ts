@@ -191,6 +191,20 @@ export interface Participant {
   total_earnings?: number;
 }
 
+// Custom column types
+export interface ParticipantCustomColumn {
+  id: string;
+  name: string;
+  key: string;
+  column_type: "text" | "number" | "select" | "date" | "boolean";
+  options: { value: string; label: string }[];
+  is_required: boolean;
+  is_visible: boolean;
+  order_index: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface TesterGroup {
   id: string;
   name: string;
@@ -1043,6 +1057,86 @@ class ApiClient {
     return this.request(`/api/participants/groups/${id}`, {
       method: "DELETE",
     });
+  }
+
+  // ============ CUSTOM COLUMNS ============
+
+  async getParticipantCustomColumns(): Promise<ApiResponse<ParticipantCustomColumn[]>> {
+    return this.request("/api/participant-columns");
+  }
+
+  async createParticipantCustomColumn(data: {
+    name: string;
+    column_type?: ParticipantCustomColumn["column_type"];
+    options?: { value: string; label: string }[];
+    is_required?: boolean;
+  }): Promise<ApiResponse<ParticipantCustomColumn>> {
+    return this.request("/api/participant-columns", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateParticipantCustomColumn(
+    id: string,
+    data: Partial<ParticipantCustomColumn>
+  ): Promise<ApiResponse<ParticipantCustomColumn>> {
+    return this.request(`/api/participant-columns/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteParticipantCustomColumn(id: string): Promise<ApiResponse> {
+    return this.request(`/api/participant-columns/${id}`, {
+      method: "DELETE",
+    });
+  }
+
+  async reorderParticipantCustomColumns(
+    columns: { id: string; order_index: number }[]
+  ): Promise<ApiResponse> {
+    return this.request("/api/participant-columns/reorder", {
+      method: "PUT",
+      body: JSON.stringify({ columns }),
+    });
+  }
+
+  async importParticipants(
+    file: File
+  ): Promise<ApiResponse<{ imported: number; skipped: number; errors: string[] }>> {
+    const accessToken = this.getAccessToken();
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const response = await fetch(`${this.baseUrl}/api/participant-columns/import`, {
+      method: "POST",
+      headers: {
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: formData,
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.message || "Import failed");
+    }
+    return data;
+  }
+
+  async downloadParticipantTemplate(): Promise<Blob> {
+    const accessToken = this.getAccessToken();
+    const response = await fetch(`${this.baseUrl}/api/participant-columns/template`, {
+      headers: {
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error("Failed to download template");
+    }
+
+    return response.blob();
   }
 
   // ============ VENDORS ============

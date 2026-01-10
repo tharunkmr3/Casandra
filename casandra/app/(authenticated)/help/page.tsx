@@ -92,7 +92,7 @@ export default function HelpPage() {
   }, []);
 
   return (
-    <>
+    <div className="flex flex-col h-full">
       <PageHeader title="Help" />
       <MainPanel>
         <div ref={contentRef} className="max-w-2xl mx-auto py-4">
@@ -148,7 +148,7 @@ export default function HelpPage() {
           </div>
         </div>
       </MainPanel>
-    </>
+    </div>
   );
 }
 

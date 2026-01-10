@@ -227,7 +227,7 @@ export default function StudyDetailPage() {
 
   if (isLoading) {
     return (
-      <>
+      <div className="flex flex-col h-full">
         <PageHeader title="Loading...">
           <div className="flex items-center gap-3">
             {/* Skeleton toggle group */}
@@ -247,13 +247,13 @@ export default function StudyDetailPage() {
             />
           </div>
         </MainPanel>
-      </>
+      </div>
     );
   }
 
   if (!study) {
     return (
-      <>
+      <div className="flex flex-col h-full">
         <PageHeader title="Study not found" />
         <MainPanel>
           <div className="flex flex-col items-center justify-center h-64 space-y-4">
@@ -263,12 +263,12 @@ export default function StudyDetailPage() {
             </Button>
           </div>
         </MainPanel>
-      </>
+      </div>
     );
   }
 
   return (
-    <>
+    <div className="flex flex-col h-full">
       {/* Header - hidden in focus mode */}
       <div
         className="transition-all duration-300 ease-in-out overflow-hidden"
@@ -472,6 +472,6 @@ export default function StudyDetailPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-    </>
+    </div>
   );
 }

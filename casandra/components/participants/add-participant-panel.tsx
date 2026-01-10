@@ -14,7 +14,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { api, type Participant, type TesterGroup } from "@/lib/api";
+import { Checkbox } from "@/components/ui/checkbox";
+import { api, type Participant, type TesterGroup, type ParticipantCustomColumn } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 interface AddParticipantPanelProps {
@@ -30,11 +31,9 @@ interface FormData {
   first_name: string;
   last_name: string;
   phone: string;
-  city: string;
-  gender: string;
-  profession: string;
   group_id: string;
   status: string;
+  custom_fields: Record<string, string>;
 }
 
 export function AddParticipantPanel({
@@ -49,31 +48,55 @@ export function AddParticipantPanel({
     first_name: "",
     last_name: "",
     phone: "",
-    city: "",
-    gender: "",
-    profession: "",
     group_id: "",
     status: "pending",
+    custom_fields: {},
   });
+  const [customColumns, setCustomColumns] = useState<ParticipantCustomColumn[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<keyof FormData, string>>>({});
   const panelRef = useRef<HTMLDivElement>(null);
   const isEditing = !!participant;
 
+  // Fetch custom columns
+  const fetchCustomColumns = useCallback(async () => {
+    try {
+      const response = await api.getParticipantCustomColumns();
+      if (response.success && response.data) {
+        setCustomColumns(response.data.filter((c) => c.is_visible));
+      }
+    } catch {
+      // Handle error
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      fetchCustomColumns();
+    }
+  }, [isOpen, fetchCustomColumns]);
+
   // Reset form when panel opens/closes or participant changes
   useEffect(() => {
     if (isOpen) {
       if (participant) {
+        // Build custom_fields from participant data
+        const customFieldValues: Record<string, string> = {};
+        if (participant.custom_fields) {
+          for (const key of Object.keys(participant.custom_fields)) {
+            const val = participant.custom_fields[key];
+            customFieldValues[key] = val !== undefined && val !== null ? String(val) : "";
+          }
+        }
+
         setFormData({
           email: participant.email || "",
           first_name: participant.first_name || "",
           last_name: participant.last_name || "",
           phone: participant.phone || "",
-          city: (participant.custom_fields?.city as string) || participant.location || "",
-          gender: (participant.custom_fields?.gender as string) || "",
-          profession: (participant.custom_fields?.profession as string) || "",
           group_id: participant.group_id || "",
           status: participant.status || "pending",
+          custom_fields: customFieldValues,
         });
       } else {
         setFormData({
@@ -81,11 +104,9 @@ export function AddParticipantPanel({
           first_name: "",
           last_name: "",
           phone: "",
-          city: "",
-          gender: "",
-          profession: "",
           group_id: "",
           status: "pending",
+          custom_fields: {},
         });
       }
       setErrors({});
@@ -94,10 +115,16 @@ export function AddParticipantPanel({
 
   const updateField = <K extends keyof FormData>(field: K, value: FormData[K]) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
-    // Clear error when user starts typing
     if (errors[field]) {
       setErrors((prev) => ({ ...prev, [field]: undefined }));
     }
+  };
+
+  const updateCustomField = (key: string, value: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      custom_fields: { ...prev.custom_fields, [key]: value },
+    }));
   };
 
   const validateForm = (): boolean => {
@@ -109,6 +136,14 @@ export function AddParticipantPanel({
       newErrors.email = "Invalid email format";
     }
 
+    // Validate required custom fields
+    for (const col of customColumns) {
+      if (col.is_required && !formData.custom_fields[col.key]) {
+        newErrors.custom_fields = `${col.name} is required`;
+        break;
+      }
+    }
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -118,7 +153,6 @@ export function AddParticipantPanel({
 
     setIsSubmitting(true);
     try {
-      // Derive full_name from first_name and last_name
       const fullName = [formData.first_name, formData.last_name].filter(Boolean).join(" ");
       
       const payload = {
@@ -127,14 +161,9 @@ export function AddParticipantPanel({
         first_name: formData.first_name || undefined,
         last_name: formData.last_name || undefined,
         phone: formData.phone || undefined,
-        location: formData.city || undefined,
         group_id: formData.group_id || undefined,
         status: formData.status as Participant["status"],
-        custom_fields: {
-          city: formData.city || undefined,
-          gender: formData.gender || undefined,
-          profession: formData.profession || undefined,
-        },
+        custom_fields: formData.custom_fields,
       };
 
       if (isEditing && participant) {
@@ -145,7 +174,6 @@ export function AddParticipantPanel({
 
       onSuccess();
     } catch (error) {
-      // Handle error
       console.error("Failed to save participant:", error);
     } finally {
       setIsSubmitting(false);
@@ -159,19 +187,87 @@ export function AddParticipantPanel({
   const labelClassName = "text-xs text-muted-foreground whitespace-nowrap";
   const fieldRowClassName = "grid grid-cols-[100px_1fr] gap-3 items-center";
 
-  const genderOptions = [
-    { value: "male", label: "Male" },
-    { value: "female", label: "Female" },
-    { value: "other", label: "Other" },
-    { value: "prefer_not_to_say", label: "Prefer not to say" },
-  ];
-
   const statusOptions = [
     { value: "pending", label: "Pending" },
     { value: "active", label: "Active" },
     { value: "inactive", label: "Inactive" },
     { value: "blocked", label: "Blocked" },
   ];
+
+  // Render input based on column type
+  const renderCustomFieldInput = (column: ParticipantCustomColumn) => {
+    const value = formData.custom_fields[column.key] || "";
+
+    switch (column.column_type) {
+      case "select":
+        return (
+          <Select
+            value={value}
+            onValueChange={(val) => updateCustomField(column.key, val)}
+          >
+            <SelectTrigger className={selectTriggerClassName}>
+              <SelectValue placeholder={`Select ${column.name.toLowerCase()}`} />
+            </SelectTrigger>
+            <SelectContent>
+              {column.options.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        );
+
+      case "boolean":
+        return (
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={column.key}
+              checked={value === "true"}
+              onCheckedChange={(checked) =>
+                updateCustomField(column.key, checked ? "true" : "false")
+              }
+              className="cursor-pointer"
+            />
+            <Label htmlFor={column.key} className="text-xs cursor-pointer">
+              Yes
+            </Label>
+          </div>
+        );
+
+      case "number":
+        return (
+          <Input
+            type="number"
+            value={value}
+            onChange={(e) => updateCustomField(column.key, e.target.value)}
+            placeholder={`Enter ${column.name.toLowerCase()}`}
+            className={inputClassName}
+          />
+        );
+
+      case "date":
+        return (
+          <Input
+            type="date"
+            value={value}
+            onChange={(e) => updateCustomField(column.key, e.target.value)}
+            className={inputClassName}
+          />
+        );
+
+      default:
+        return (
+          <Input
+            type="text"
+            value={value}
+            onChange={(e) => updateCustomField(column.key, e.target.value)}
+            placeholder={`Enter ${column.name.toLowerCase()}`}
+            className={inputClassName}
+          />
+        );
+    }
+  };
 
   return (
     <div
@@ -260,57 +356,29 @@ export function AddParticipantPanel({
           </div>
         </section>
 
-        <Separator />
-
-        {/* Demographics */}
-        <section>
-          <h3 className="text-xs font-medium mb-4 text-muted-foreground uppercase tracking-wider">Demographics</h3>
-          <div className="space-y-3">
-            {/* City */}
-            <div className={fieldRowClassName}>
-              <Label className={labelClassName}>City</Label>
-              <Input
-                type="text"
-                value={formData.city}
-                onChange={(e) => updateField("city", e.target.value)}
-                placeholder="New York"
-                className={inputClassName}
-              />
-            </div>
-
-            {/* Gender */}
-            <div className={fieldRowClassName}>
-              <Label className={labelClassName}>Gender</Label>
-              <Select
-                value={formData.gender}
-                onValueChange={(value) => updateField("gender", value)}
-              >
-                <SelectTrigger className={selectTriggerClassName}>
-                  <SelectValue placeholder="Select gender" />
-                </SelectTrigger>
-                <SelectContent>
-                  {genderOptions.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Profession */}
-            <div className={fieldRowClassName}>
-              <Label className={labelClassName}>Profession</Label>
-              <Input
-                type="text"
-                value={formData.profession}
-                onChange={(e) => updateField("profession", e.target.value)}
-                placeholder="Software Engineer"
-                className={inputClassName}
-              />
-            </div>
-          </div>
-        </section>
+        {/* Custom Fields Section */}
+        {customColumns.length > 0 && (
+          <>
+            <Separator />
+            <section>
+              <h3 className="text-xs font-medium mb-4 text-muted-foreground uppercase tracking-wider">Additional Information</h3>
+              <div className="space-y-3">
+                {customColumns.map((column) => (
+                  <div key={column.id} className={fieldRowClassName}>
+                    <Label className={labelClassName}>
+                      {column.name}
+                      {column.is_required && <span className="text-destructive"> *</span>}
+                    </Label>
+                    {renderCustomFieldInput(column)}
+                  </div>
+                ))}
+              </div>
+              {errors.custom_fields && (
+                <p className="text-xs text-destructive mt-2">{errors.custom_fields}</p>
+              )}
+            </section>
+          </>
+        )}
 
         <Separator />
 
@@ -380,4 +448,3 @@ export function AddParticipantPanel({
     </div>
   );
 }
-

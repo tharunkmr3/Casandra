@@ -16,15 +16,22 @@ function useAutoResize(
     const textarea = ref.current;
     if (!textarea) return;
     
-    // Reset height to calculate new scroll height
-    textarea.style.height = `${minHeight}px`;
+    // Reset height to auto to get accurate scrollHeight
+    textarea.style.height = 'auto';
     
-    // Calculate new height
-    const newHeight = Math.min(Math.max(textarea.scrollHeight, minHeight), maxHeight);
+    // Get the scroll height (content height)
+    const scrollHeight = textarea.scrollHeight;
+    
+    // Calculate new height within bounds
+    const newHeight = Math.min(Math.max(scrollHeight, minHeight), maxHeight);
     textarea.style.height = `${newHeight}px`;
     
     // Enable scrolling if content exceeds max height
-    textarea.style.overflowY = textarea.scrollHeight > maxHeight ? 'auto' : 'hidden';
+    if (scrollHeight > maxHeight) {
+      textarea.style.overflowY = 'auto';
+    } else {
+      textarea.style.overflowY = 'hidden';
+    }
   }, [ref, value, minHeight, maxHeight]);
 }
 
@@ -41,7 +48,7 @@ export function QuestionsSection({
   questions,
   isEditingTitle,
   isEditingInstructions,
-  titleInputRef,
+  titleTextareaRef,
   instructionsTextareaRef,
   onTitleChange,
   onInstructionsChange,
@@ -66,7 +73,8 @@ export function QuestionsSection({
   const containerRef = useRef<HTMLDivElement>(null);
   const pendingExpandRef = useRef<boolean>(false);
   
-  // Auto-resize for instructions textarea
+  // Auto-resize for title and instructions textareas
+  useAutoResize(titleTextareaRef, title, 28, 150);
   useAutoResize(instructionsTextareaRef, instructions, 60, 200);
 
   // Handle click outside to collapse expanded question
@@ -122,20 +130,21 @@ export function QuestionsSection({
         {/* Task Title & Instructions */}
         <div className="flex flex-col gap-[5px]">
           {isEditingTitle ? (
-            <input
-              ref={titleInputRef}
-              type="text"
+            <textarea
+              ref={titleTextareaRef}
               value={title}
               onChange={(e) => onTitleChange(e.target.value)}
               onKeyDown={onTitleKeyDown}
               onBlur={onSaveTitle}
               placeholder="Task name..."
-              className="text-[22px] font-semibold leading-[28px] text-foreground w-full bg-transparent border-0 border-b border-b-foreground/30 focus:border-b-foreground focus:outline-none py-1 px-0 transition-colors"
+              className="text-[22px] font-semibold leading-[28px] text-foreground w-full bg-transparent border-0 border-b border-b-foreground/30 focus:border-b-foreground focus:outline-none py-1 px-0 transition-colors resize-none overflow-hidden"
+              style={{ minHeight: '28px' }}
+              rows={1}
             />
           ) : (
             <h2
               onClick={() => onSetEditingTitle(true)}
-              className="text-[22px] font-semibold leading-[28px] text-foreground cursor-pointer px-2 py-1 -ml-2 rounded-md transition-colors duration-200 hover:bg-neutral-200 dark:hover:bg-neutral-700"
+              className="text-[22px] font-semibold leading-[28px] text-foreground cursor-pointer px-2 py-1 -ml-2 rounded-md transition-colors duration-200 hover:bg-neutral-200 dark:hover:bg-neutral-700 whitespace-pre-wrap"
             >
               {title || "Untitled Task"}
             </h2>
@@ -149,7 +158,8 @@ export function QuestionsSection({
               onKeyDown={onInstructionsKeyDown}
               onBlur={onSaveInstructions}
               placeholder="Add instructions for this task..."
-              className="w-full min-h-[60px] resize-none text-sm leading-[20px] text-foreground/90 bg-transparent focus:outline-none border-[0.5px] border-border rounded-lg px-3 py-2 transition-colors"
+              className="w-full resize-none text-sm leading-[20px] text-foreground/90 bg-transparent focus:outline-none border-[0.5px] border-border rounded-lg px-3 py-2 transition-colors overflow-hidden"
+              style={{ minHeight: '60px' }}
             />
           ) : (
             <p 
@@ -295,7 +305,8 @@ function QuestionItem({ question, isExpanded, onExpand, onCollapse, onUpdate, on
             onChange={(e) => onUpdate(question.id, { text: e.target.value })}
             onKeyDown={handleKeyDown}
             placeholder="Choose all that apply to the design"
-            className="relative w-full min-h-[81px] max-h-[200px] px-3 py-[10px] bg-transparent text-sm leading-[20px] text-white placeholder:text-[#a9a9a9] rounded-[12px] resize-none focus:outline-none focus:ring-[1px] focus:ring-blue-500/50"
+            className="relative w-full px-3 py-[10px] bg-transparent text-sm leading-[20px] text-white placeholder:text-[#a9a9a9] rounded-[12px] resize-none focus:outline-none focus:ring-[1px] focus:ring-blue-500/50 overflow-hidden"
+            style={{ minHeight: '81px' }}
           />
         </div>
         

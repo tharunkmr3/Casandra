@@ -76,7 +76,7 @@ export default function WhatsNewPage() {
   }, []);
 
   return (
-    <>
+    <div className="flex flex-col h-full">
       <PageHeader title="What's New" />
       <MainPanel>
         <div ref={contentRef} className="max-w-2xl mx-auto space-y-6 py-4">
@@ -105,7 +105,7 @@ export default function WhatsNewPage() {
           ))}
         </div>
       </MainPanel>
-    </>
+    </div>
   );
 }
 

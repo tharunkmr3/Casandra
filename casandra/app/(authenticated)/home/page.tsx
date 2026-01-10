@@ -280,7 +280,7 @@ export default function HomePage() {
   };
 
   return (
-    <>
+    <div className="flex flex-col h-full">
       <PageHeader title="Home">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -475,9 +475,10 @@ export default function HomePage() {
                   </div>
                 ) : (
             <div className="grid grid-cols-4 gap-4">
-              {filteredStudies.map((study) => {
+              {filteredStudies.map((study, index) => {
                 const isEditing = editingStudyId === study.id;
                 const isHovered = hoveredStudyId === study.id;
+                const isPriorityImage = index < 4; // First row (4 columns) should load eagerly
                 
                 return (
                   <Card 
@@ -497,6 +498,7 @@ export default function HomePage() {
                               fill
                               className="object-cover"
                               unoptimized
+                              priority={isPriorityImage}
                             />
                           ) : (
                             <GenerativeCardBg seed={study.background_seed || study.id} isHovered={isHovered} />
@@ -560,6 +562,7 @@ export default function HomePage() {
                               fill
                               className="object-cover"
                               unoptimized
+                              priority={isPriorityImage}
                             />
                           ) : (
                             <GenerativeCardBg seed={study.background_seed || study.id} isHovered={isHovered} />
@@ -580,7 +583,7 @@ export default function HomePage() {
                             )}
                           </div>
                           <ProgressiveBlur
-                            className="pointer-events-none absolute bottom-0 left-0 h-[60%] w-full"
+                            className="pointer-events-none absolute bottom-0 left-0 h-[40%] w-full"
                             blurIntensity={6}
                           />
                           {/* Card Content - overlaid on gradient */}
@@ -668,6 +671,6 @@ export default function HomePage() {
         onOpenChange={setShowCreateProductDialog}
         onSuccess={fetchProducts}
       />
-    </>
+    </div>
   );
 }

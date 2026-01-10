@@ -25,6 +25,7 @@ import {
   Settings01Icon,
   Cancel01Icon,
   RefreshIcon,
+  CircleArrowUp02Icon,
 } from "@hugeicons/core-free-icons";
 import { PageHeader, MainPanel } from "@/components/dashboard";
 import { Button } from "@/components/ui/button";
@@ -38,31 +39,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  DropdownMenuCheckboxItem,
-  DropdownMenuLabel,
-} from "@/components/ui/dropdown-menu";
-import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { EmptyState } from "@/components/shared";
-import { api, type Participant, type TesterGroup } from "@/lib/api";
+import { api, type Participant, type TesterGroup, type ParticipantCustomColumn } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { AddParticipantPanel } from "@/components/participants/add-participant-panel";
+import { AddParticipantPanel, ManageColumnsDialog, ImportDialog } from "@/components/participants";
 
 // Extended participant type with additional fields
 interface ExtendedParticipant extends Participant {
-  city?: string;
-  gender?: string;
-  profession?: string;
-  products?: { id: string; name: string }[];
   linked_products_count?: number;
-  _rowNumber?: number; // Static row number for display
+  _rowNumber?: number;
 }
 
 // Editable cell component
@@ -73,18 +62,18 @@ function EditableCell({
   options,
   placeholder,
 }: {
-  value: string | null;
+  value: string | number | null;
   onSave: (value: string) => void;
-  type?: "text" | "select";
+  type?: "text" | "select" | "number" | "date" | "boolean";
   options?: { value: string; label: string }[];
   placeholder?: string;
 }) {
   const [isEditing, setIsEditing] = useState(false);
-  const [value, setValue] = useState(initialValue || "");
+  const [value, setValue] = useState(String(initialValue || ""));
   const inputRef = useRef<HTMLInputElement>(null);
 
   const startEditing = () => {
-    setValue(initialValue || "");
+    setValue(String(initialValue || ""));
     setIsEditing(true);
   };
 
@@ -97,7 +86,7 @@ function EditableCell({
 
   const handleSave = () => {
     setIsEditing(false);
-    if (value !== initialValue) {
+    if (value !== String(initialValue || "")) {
       onSave(value);
     }
   };
@@ -106,7 +95,7 @@ function EditableCell({
     if (e.key === "Enter") {
       handleSave();
     } else if (e.key === "Escape") {
-      setValue(initialValue || "");
+      setValue(String(initialValue || ""));
       setIsEditing(false);
     }
   };
@@ -140,10 +129,35 @@ function EditableCell({
       );
     }
 
+    if (type === "boolean") {
+      return (
+        <Select
+          value={value}
+          onValueChange={(v) => {
+            setValue(v);
+            onSave(v);
+            setIsEditing(false);
+          }}
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) setIsEditing(false);
+          }}
+        >
+          <SelectTrigger className="h-full w-full text-xs px-3 py-2 rounded-none border-2 border-blue-500 shadow-none bg-background focus:ring-0 focus:ring-offset-0">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="true">Yes</SelectItem>
+            <SelectItem value="false">No</SelectItem>
+          </SelectContent>
+        </Select>
+      );
+    }
+
     return (
       <input
         ref={inputRef}
-        type="text"
+        type={type === "number" ? "number" : type === "date" ? "date" : "text"}
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onBlur={handleSave}
@@ -154,13 +168,22 @@ function EditableCell({
     );
   }
 
+  // Display value
+  let displayValue = initialValue;
+  if (type === "select" && options && initialValue) {
+    const option = options.find((o) => o.value === initialValue);
+    displayValue = option?.label || initialValue;
+  } else if (type === "boolean") {
+    displayValue = String(initialValue) === "true" ? "Yes" : String(initialValue) === "false" ? "No" : null;
+  }
+
   return (
     <div
       onClick={startEditing}
       className="cursor-text h-full w-full flex items-center px-3 py-2 hover:bg-muted/50 transition-colors"
     >
-      <span className={cn("text-[13px]", !initialValue && "text-muted-foreground/50")}>
-        {initialValue || placeholder || "—"}
+      <span className={cn("text-[13px]", !displayValue && "text-muted-foreground/50")}>
+        {displayValue || placeholder || "—"}
       </span>
     </div>
   );
@@ -169,12 +192,13 @@ function EditableCell({
 export default function ParticipantsPage() {
   const [participants, setParticipants] = useState<ExtendedParticipant[]>([]);
   const [groups, setGroups] = useState<TesterGroup[]>([]);
+  const [customColumns, setCustomColumns] = useState<ParticipantCustomColumn[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const initialLoadDone = useRef(false);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const pageSize = 50; // Fixed page size for infinite scroll
+  const pageSize = 50;
   const [hasMore, setHasMore] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -183,6 +207,8 @@ export default function ParticipantsPage() {
   const searchDebounceRef = useRef<NodeJS.Timeout | null>(null);
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [editingParticipant, setEditingParticipant] = useState<ExtendedParticipant | null>(null);
+  const [isManageColumnsOpen, setIsManageColumnsOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
   // Table state
@@ -192,7 +218,6 @@ export default function ParticipantsPage() {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [tablePrefsLoaded, setTablePrefsLoaded] = useState(false);
 
-  // Storage key for table preferences
   const tablePrefsKey = "participants-table-prefs";
   const tableContainerRef = useRef<HTMLDivElement>(null);
 
@@ -201,6 +226,17 @@ export default function ParticipantsPage() {
       const response = await api.getTesterGroups();
       if (response.success && response.data) {
         setGroups(response.data);
+      }
+    } catch {
+      // Handle error
+    }
+  }, []);
+
+  const fetchCustomColumns = useCallback(async () => {
+    try {
+      const response = await api.getParticipantCustomColumns();
+      if (response.success && response.data) {
+        setCustomColumns(response.data);
       }
     } catch {
       // Handle error
@@ -230,16 +266,10 @@ export default function ParticipantsPage() {
       });
 
       if (response.success && response.data) {
-        // Calculate starting row number based on current page
         const startingRowNumber = (currentPage - 1) * pageSize + 1;
         
-        // Map participants with extended fields from custom_fields
         const extendedParticipants: ExtendedParticipant[] = response.data.items.map((p, index) => ({
           ...p,
-          city: (p.custom_fields?.city as string) || undefined,
-          gender: (p.custom_fields?.gender as string) || undefined,
-          profession: (p.custom_fields?.profession as string) || undefined,
-          products: (p.custom_fields?.products as { id: string; name: string }[]) || [],
           linked_products_count: p.linked_products_count,
           _rowNumber: startingRowNumber + index,
         }));
@@ -256,7 +286,7 @@ export default function ParticipantsPage() {
         if (loadMore) {
           setPage(currentPage + 1);
         } else {
-          setPage(2); // Next page to load
+          setPage(2);
         }
       }
       initialLoadDone.current = true;
@@ -270,9 +300,9 @@ export default function ParticipantsPage() {
 
   useEffect(() => {
     fetchGroups();
-  }, [fetchGroups]);
+    fetchCustomColumns();
+  }, [fetchGroups, fetchCustomColumns]);
 
-  // Fetch participants when filters change (reset to page 1)
   useEffect(() => {
     setPage(1);
     setHasMore(true);
@@ -280,7 +310,6 @@ export default function ParticipantsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusFilter, groupFilter, searchQuery]);
 
-  // Infinite scroll: load more when scrolling to bottom
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
@@ -303,7 +332,6 @@ export default function ParticipantsPage() {
     };
   }, [hasMore, isLoading, isLoadingMore, fetchParticipants]);
 
-  // Update participant field
   const updateParticipantField = useCallback(async (
     participant: ExtendedParticipant,
     field: string,
@@ -312,7 +340,6 @@ export default function ParticipantsPage() {
     try {
       const updateData: Partial<Participant> = {};
       
-      // Direct fields
       if (["full_name", "email", "phone", "location", "status"].includes(field)) {
         (updateData as Record<string, string>)[field] = value;
       } else if (field === "group_id") {
@@ -327,31 +354,31 @@ export default function ParticipantsPage() {
 
       await api.updateParticipant(participant.id, updateData);
       
-      // Update local state
       setParticipants((prev) =>
-        prev.map((p) =>
-          p.id === participant.id
-            ? { ...p, [field]: value, ...(field !== "group_id" ? {} : { group: groups.find((g) => g.id === value) }) }
-            : p
-        )
+        prev.map((p) => {
+          if (p.id !== participant.id) return p;
+          
+          if (field === "group_id") {
+            return { ...p, group_id: value || null, group: groups.find((g) => g.id === value) };
+          } else if (["full_name", "email", "phone", "location", "status"].includes(field)) {
+            return { ...p, [field]: value };
+          } else {
+            return {
+              ...p,
+              custom_fields: { ...p.custom_fields, [field]: value },
+            };
+          }
+        })
       );
     } catch {
-      // Handle error - revert optimistic update
       setPage(1);
       setHasMore(true);
       fetchParticipants(false);
     }
   }, [groups, fetchParticipants]);
 
-  // Define columns
+  // Build columns dynamically
   const columns = useMemo<ColumnDef<ExtendedParticipant>[]>(() => {
-    const genderOptions = [
-      { value: "male", label: "Male" },
-      { value: "female", label: "Female" },
-      { value: "other", label: "Other" },
-      { value: "prefer_not_to_say", label: "Prefer not to say" },
-    ];
-
     const statusOptions = [
       { value: "pending", label: "Pending" },
       { value: "active", label: "Active" },
@@ -359,7 +386,7 @@ export default function ParticipantsPage() {
       { value: "blocked", label: "Blocked" },
     ];
 
-    return [
+    const baseColumns: ColumnDef<ExtendedParticipant>[] = [
       // Row number with checkbox
       {
         id: "rowNumber",
@@ -436,7 +463,7 @@ export default function ParticipantsPage() {
         size: 220,
         minSize: 150,
         cell: ({ row }) => (
-          <span className="text-[13px] text-foreground/70 truncate">
+          <span className="text-[13px] text-foreground/70 truncate px-3">
             {row.original.email}
           </span>
         ),
@@ -459,64 +486,6 @@ export default function ParticipantsPage() {
           );
         },
       },
-      // City column
-      {
-        id: "city",
-        accessorFn: (row) => row.city || row.location,
-        header: "City",
-        size: 130,
-        minSize: 100,
-        cell: ({ row }) => {
-          const participant = row.original;
-          return (
-            <EditableCell
-              value={participant.city || participant.location}
-              onSave={(value) => updateParticipantField(participant, "city", value)}
-              placeholder="Add city"
-            />
-          );
-        },
-      },
-      // Gender column
-      {
-        id: "gender",
-        accessorKey: "gender",
-        header: "Gender",
-        size: 120,
-        minSize: 90,
-        cell: ({ row }) => {
-          const participant = row.original;
-          const gender = participant.gender;
-          const displayLabel = genderOptions.find((o) => o.value === gender)?.label;
-          return (
-            <EditableCell
-              value={gender || ""}
-              onSave={(value) => updateParticipantField(participant, "gender", value)}
-              type="select"
-              options={genderOptions}
-              placeholder={displayLabel || "Select"}
-            />
-          );
-        },
-      },
-      // Profession column
-      {
-        id: "profession",
-        accessorKey: "profession",
-        header: "Profession",
-        size: 150,
-        minSize: 100,
-        cell: ({ row }) => {
-          const participant = row.original;
-          return (
-            <EditableCell
-              value={participant.profession || ""}
-              onSave={(value) => updateParticipantField(participant, "profession", value)}
-              placeholder="Add profession"
-            />
-          );
-        },
-      },
       // Status column
       {
         id: "status",
@@ -527,20 +496,20 @@ export default function ParticipantsPage() {
         cell: ({ row }) => {
           const participant = row.original;
           const status = participant.status;
-  const statusConfig = {
-    pending: {
+          const statusConfig = {
+            pending: {
               bg: "bg-[#fef3c7] dark:bg-amber-900/40",
               text: "text-[#92400e] dark:text-amber-300",
-    },
-    active: {
+            },
+            active: {
               bg: "bg-[#d1fae5] dark:bg-emerald-900/40",
               text: "text-[#065f46] dark:text-emerald-300",
-    },
-    inactive: {
+            },
+            inactive: {
               bg: "bg-[#f3f4f6] dark:bg-slate-900/40",
               text: "text-[#4b5563] dark:text-slate-300",
-    },
-    blocked: {
+            },
+            blocked: {
               bg: "bg-[#fee2e2] dark:bg-red-900/40",
               text: "text-[#991b1b] dark:text-red-300",
             },
@@ -620,6 +589,37 @@ export default function ParticipantsPage() {
           );
         },
       },
+    ];
+
+    // Add dynamic custom columns
+    const visibleCustomColumns = customColumns.filter((col) => col.is_visible);
+    
+    for (const customCol of visibleCustomColumns) {
+      baseColumns.push({
+        id: customCol.key,
+        accessorFn: (row) => row.custom_fields?.[customCol.key] as string | number | null,
+        header: customCol.name,
+        size: 130,
+        minSize: 80,
+        cell: ({ row }) => {
+          const participant = row.original;
+          const value = participant.custom_fields?.[customCol.key] as string | number | null;
+          
+          return (
+            <EditableCell
+              value={value}
+              onSave={(newValue) => updateParticipantField(participant, customCol.key, newValue)}
+              type={customCol.column_type}
+              options={customCol.options}
+              placeholder={`Add ${customCol.name.toLowerCase()}`}
+            />
+          );
+        },
+      });
+    }
+
+    // Add fixed columns at the end
+    baseColumns.push(
       // Products column
       {
         id: "products",
@@ -630,7 +630,7 @@ export default function ParticipantsPage() {
         cell: ({ row }) => {
           const count = row.original.linked_products_count || 0;
           return (
-            <span className="text-[13px] text-foreground/70 tabular-nums">
+            <span className="text-[13px] text-foreground/70 tabular-nums px-3">
               {count}
             </span>
           );
@@ -644,7 +644,7 @@ export default function ParticipantsPage() {
         size: 80,
         minSize: 60,
         cell: ({ row }) => (
-          <span className="text-[13px] text-foreground/70 tabular-nums">
+          <span className="text-[13px] text-foreground/70 tabular-nums px-3">
             {row.original.total_tests_completed}
           </span>
         ),
@@ -657,13 +657,15 @@ export default function ParticipantsPage() {
         size: 100,
         minSize: 80,
         cell: ({ row }) => (
-          <span className="text-[13px] text-foreground/70 tabular-nums">
+          <span className="text-[13px] text-foreground/70 tabular-nums px-3">
             ${(row.original.total_earnings || 0).toFixed(2)}
           </span>
         ),
-      },
-    ];
-  }, [groups, updateParticipantField]);
+      }
+    );
+
+    return baseColumns;
+  }, [groups, customColumns, updateParticipantField]);
 
   // Load table preferences
   useEffect(() => {
@@ -746,31 +748,36 @@ export default function ParticipantsPage() {
 
   // Export to CSV
   const handleExport = () => {
-    const headers = [
-      "Name",
-      "Email",
-      "Phone",
-      "City",
-      "Gender",
-      "Profession",
-      "Status",
-      "Group",
-      "Tests Completed",
-      "Earnings",
-    ];
+    // Build headers: standard fields + custom columns
+    const standardHeaders = ["Name", "Email", "Phone", "Status", "Group"];
+    const customHeaders = customColumns.filter((c) => c.is_visible).map((c) => c.name);
+    const fixedHeaders = ["Products", "Tests Completed", "Earnings"];
+    const headers = [...standardHeaders, ...customHeaders, ...fixedHeaders];
 
-    const rows = participants.map((p) => [
-      p.full_name || `${p.first_name || ""} ${p.last_name || ""}`.trim() || "",
-      p.email,
-      p.phone || "",
-      p.city || p.location || "",
-      p.gender || "",
-      p.profession || "",
-      p.status,
-      p.group?.name || "",
-      p.total_tests_completed,
-      p.total_earnings || 0,
-    ]);
+    const rows = participants.map((p) => {
+      const standardValues = [
+        p.full_name || `${p.first_name || ""} ${p.last_name || ""}`.trim() || "",
+        p.email,
+        p.phone || "",
+        p.status,
+        p.group?.name || "",
+      ];
+      
+      const customValues = customColumns
+        .filter((c) => c.is_visible)
+        .map((c) => {
+          const val = p.custom_fields?.[c.key];
+          return val !== undefined && val !== null ? String(val) : "";
+        });
+      
+      const fixedValues = [
+        p.linked_products_count || 0,
+        p.total_tests_completed,
+        p.total_earnings || 0,
+      ];
+
+      return [...standardValues, ...customValues, ...fixedValues];
+    });
 
     const csv = [headers.join(","), ...rows.map((r) => r.map((c) => `"${c}"`).join(","))].join(
       "\n"
@@ -803,9 +810,20 @@ export default function ParticipantsPage() {
     handlePanelClose();
   };
 
+  const handleColumnsChange = () => {
+    fetchCustomColumns();
+  };
+
+  const handleImportSuccess = () => {
+    setPage(1);
+    setHasMore(true);
+    fetchParticipants(false);
+    fetchCustomColumns(); // Refresh columns in case new ones were created
+  };
+
   if (isLoading && participants.length === 0) {
     return (
-      <>
+      <div className="flex flex-col h-full">
         <PageHeader title="Participants">
           <Button 
             size="lg"
@@ -829,21 +847,32 @@ export default function ParticipantsPage() {
             </div>
           </div>
         </MainPanel>
-      </>
+      </div>
     );
   }
 
   return (
-    <>
+    <div className="flex flex-col h-full">
       <PageHeader title="Participants">
-        <Button 
-          size="lg"
-          className="cursor-pointer bg-blue-600 text-white hover:bg-blue-700 rounded-sm"
-          onClick={handleAddParticipant}
-        >
-          <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} />
-          Add Participant
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button 
+            variant="outline"
+            size="lg"
+            className="cursor-pointer rounded-sm"
+            onClick={() => setIsImportOpen(true)}
+          >
+            <HugeiconsIcon icon={CircleArrowUp02Icon} size={16} />
+            Upload
+          </Button>
+          <Button 
+            size="lg"
+            className="cursor-pointer bg-blue-600 text-white hover:bg-blue-700 rounded-sm"
+            onClick={handleAddParticipant}
+          >
+            <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} />
+            Add Participant
+          </Button>
+        </div>
       </PageHeader>
 
       <MainPanel noPadding>
@@ -991,41 +1020,24 @@ export default function ParticipantsPage() {
                   <TooltipContent>Export CSV</TooltipContent>
                 </Tooltip>
 
-                {/* Column visibility */}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" className="size-8 cursor-pointer">
+                {/* Column settings */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 cursor-pointer"
+                      onClick={() => setIsManageColumnsOpen(!isManageColumnsOpen)}
+                    >
                       <HugeiconsIcon icon={Settings01Icon} size={18} />
                     </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-56 max-h-80 overflow-auto">
-                    <DropdownMenuLabel>Toggle columns</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    {table
-                      .getAllColumns()
-                      .filter((column) => column.getCanHide())
-                      .map((column) => {
-                        const headerContent = column.columnDef.header;
-                        const displayName =
-                          typeof headerContent === "string" ? headerContent : column.id;
-
-                        return (
-                          <DropdownMenuCheckboxItem
-                            key={column.id}
-                            className="cursor-pointer capitalize"
-                            checked={column.getIsVisible()}
-                            onCheckedChange={(value) => column.toggleVisibility(!!value)}
-                          >
-                            <span className="truncate">{displayName}</span>
-                          </DropdownMenuCheckboxItem>
-                        );
-                      })}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                  </TooltipTrigger>
+                  <TooltipContent>Manage Columns</TooltipContent>
+                </Tooltip>
               </div>
             </div>
 
-            {/* Table container - scrollable without visible scrollbar */}
+            {/* Table container - scrollable */}
             <div ref={tableContainerRef} className="flex-1 overflow-auto overscroll-contain min-w-0">
               {participants.length === 0 && !isLoading && !searchInput && statusFilter === "all" && groupFilter === "all" ? (
                 <div className="flex items-center justify-center h-full p-8">
@@ -1050,9 +1062,9 @@ export default function ParticipantsPage() {
                     />
                     <p className="text-sm text-muted-foreground">
                       No participants match your filters
-                          </p>
-                        </div>
-                      </div>
+                    </p>
+                  </div>
+                </div>
               ) : (
                 <>
                   <table
@@ -1132,7 +1144,7 @@ export default function ParticipantsPage() {
                             {visibleCells.map((cell, cellIndex) => {
                               const isFirstColumn = cell.column.id === "rowNumber";
                               const isLastColumn = cellIndex === visibleCells.length - 1;
-                              const isEditableCell = ["full_name", "phone", "city", "gender", "profession", "status", "group"].includes(cell.column.id);
+                              const isEditableCell = !["rowNumber", "email", "products", "tests", "earnings"].includes(cell.column.id);
                               return (
                                 <td
                                   key={cell.id}
@@ -1188,8 +1200,27 @@ export default function ParticipantsPage() {
             groups={groups}
             participant={editingParticipant}
           />
+
+          {/* Manage Columns Panel */}
+          <ManageColumnsDialog
+            isOpen={isManageColumnsOpen}
+            onClose={() => setIsManageColumnsOpen(false)}
+            columns={customColumns}
+            onColumnsChange={handleColumnsChange}
+            columnVisibility={columnVisibility}
+            onColumnVisibilityChange={(columnId, isVisible) => {
+              setColumnVisibility((prev) => ({ ...prev, [columnId]: isVisible }));
+            }}
+          />
         </div>
       </MainPanel>
-    </>
+
+      {/* Import Dialog */}
+      <ImportDialog
+        isOpen={isImportOpen}
+        onClose={() => setIsImportOpen(false)}
+        onSuccess={handleImportSuccess}
+      />
+    </div>
   );
 }

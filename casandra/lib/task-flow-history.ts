@@ -14,6 +14,7 @@ export type HistoryActionType =
   | "media-delete"
   | "media-reorder"
   | "media-paste"
+  | "media-replace"
   | "text-change"
   | "layout-change"
   | "question-add"
