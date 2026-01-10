@@ -7,9 +7,8 @@ WORKDIR /app
 # Copy package files
 COPY package.json package-lock.json* ./
 
-# Install dependencies - skip only electron postinstall
-RUN npm ci --ignore-scripts && \
-    npm rebuild
+# Install all dependencies (let all scripts run)
+RUN npm ci
 
 # Rebuild the source code only when needed
 FROM base AS builder

@@ -15,6 +15,10 @@ node_modules/
 .env.local
 .env.*.local
 
+# SSH keys
+ssh_hetzner
+ssh_hetzner.pub
+
 # Build outputs
 dist/
 build/
