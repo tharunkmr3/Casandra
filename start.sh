@@ -51,10 +51,24 @@ echo -e "Frontend: ${YELLOW}http://localhost:3000${NC}"
 echo -e "Backend:  ${YELLOW}http://localhost:3001${NC}"
 echo ""
 
+# Function to wait for server
+wait_for_server() {
+    echo -e "${YELLOW}Waiting for frontend to be ready...${NC}"
+    for i in {1..30}; do
+        if curl -s http://localhost:3000 > /dev/null 2>&1; then
+            echo -e "${GREEN}Frontend is ready!${NC}"
+            return 0
+        fi
+        sleep 1
+    done
+    echo -e "${RED}Timeout waiting for frontend${NC}"
+    return 1
+}
+
 # Start Electron desktop app
 echo -e "${GREEN}Starting Desktop App...${NC}"
 cd "$SCRIPT_DIR/casandra"
-(npx wait-on http://localhost:3000 && npx electron .) &
+(wait_for_server && ./node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .) &
 ELECTRON_PID=$!
 echo -e "Electron PID: $ELECTRON_PID"
 

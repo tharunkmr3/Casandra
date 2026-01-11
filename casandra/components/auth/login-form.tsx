@@ -152,7 +152,70 @@ export function LoginForm() {
           // Open in external browser for Electron
           const electronAPI = (window as unknown as { electronAPI: ElectronAPI }).electronAPI;
           await electronAPI.openExternal(response.data.url);
-          // Keep loading state - will be resolved when auth callback is received
+          
+          // Poll for tokens from backend (for dev mode)
+          const isDev = window.location.hostname === "localhost";
+          if (isDev) {
+            let attempts = 0;
+            const maxAttempts = 120; // 2 minutes with 1 second interval
+            const pollInterval = setInterval(async () => {
+              attempts++;
+              try {
+                const tokenResponse = await fetch("http://localhost:3001/api/auth/desktop-token/default");
+                if (tokenResponse.ok) {
+                  const data = await tokenResponse.json();
+                  if (data.success && data.data) {
+                    clearInterval(pollInterval);
+                    // Store tokens and refresh
+                    localStorage.setItem("access_token", data.data.access_token);
+                    localStorage.setItem("refresh_token", data.data.refresh_token);
+                    if (data.data.expires_at) {
+                      localStorage.setItem("expires_at", data.data.expires_at);
+                    }
+                    await refreshUser();
+                    router.push("/home");
+                    return;
+                  }
+                }
+              } catch {
+                // Ignore poll errors
+              }
+              
+              if (attempts >= maxAttempts) {
+                clearInterval(pollInterval);
+                setIsGoogleLoading(false);
+              }
+            }, 1000);
+            
+            // Also stop polling when window regains focus after timeout
+            const handleFocus = () => {
+              setTimeout(() => {
+                if (attempts >= 5) {
+                  // If we've been polling for a while, give it one more chance then stop
+                  setTimeout(() => {
+                    clearInterval(pollInterval);
+                    setIsGoogleLoading(false);
+                  }, 3000);
+                }
+              }, 1000);
+              window.removeEventListener("focus", handleFocus);
+            };
+            window.addEventListener("focus", handleFocus);
+          } else {
+            // Production: rely on protocol handler
+            const timeoutId = setTimeout(() => {
+              setIsGoogleLoading(false);
+            }, 120000);
+            
+            const handleFocus = () => {
+              setTimeout(() => {
+                clearTimeout(timeoutId);
+                setIsGoogleLoading(false);
+              }, 2000);
+              window.removeEventListener("focus", handleFocus);
+            };
+            window.addEventListener("focus", handleFocus);
+          }
         } else {
           // Web: redirect in current window
           window.location.href = response.data.url;

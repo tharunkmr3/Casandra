@@ -520,5 +520,61 @@ router.get("/me", async (req: Request, res: Response<AuthResponse>) => {
   }
 });
 
+// Temporary token storage for desktop dev OAuth flow
+const pendingDesktopTokens: Map<string, { tokens: { access_token: string; refresh_token: string; expires_at?: string }; timestamp: number }> = new Map();
+
+// Clean up old tokens every 5 minutes
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, value] of pendingDesktopTokens.entries()) {
+    if (now - value.timestamp > 5 * 60 * 1000) {
+      pendingDesktopTokens.delete(key);
+    }
+  }
+}, 60000);
+
+// Store tokens for desktop dev flow
+router.post("/desktop-token", async (req: Request, res: Response) => {
+  try {
+    const { access_token, refresh_token, expires_at, session_id } = req.body;
+    
+    if (!access_token || !refresh_token || !session_id) {
+      res.status(400).json({ success: false, message: "Missing required fields" });
+      return;
+    }
+
+    pendingDesktopTokens.set(session_id, {
+      tokens: { access_token, refresh_token, expires_at },
+      timestamp: Date.now()
+    });
+
+    res.json({ success: true, message: "Tokens stored" });
+  } catch (err) {
+    console.error("Desktop token store error:", err);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+});
+
+// Retrieve and delete tokens for desktop dev flow
+router.get("/desktop-token/:sessionId", async (req: Request, res: Response) => {
+  try {
+    const { sessionId } = req.params;
+    const stored = pendingDesktopTokens.get(sessionId);
+
+    if (!stored) {
+      res.status(404).json({ success: false, message: "No pending tokens" });
+      return;
+    }
+
+    // Delete after retrieval
+    pendingDesktopTokens.delete(sessionId);
+
+    res.json({ success: true, data: stored.tokens });
+  } catch (err) {
+    console.error("Desktop token retrieve error:", err);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+});
+
 export default router;
 

@@ -47,7 +47,7 @@ if (isDev && process.platform === "darwin") {
 
 let mainWindow;
 let serverProcess = null;
-let SERVER_PORT = 45000; // Use high port to avoid conflicts with other apps
+let SERVER_PORT = isDev ? 3000 : 45000; // Use port 3000 in dev, high port in production
 
 // Find an available port
 function findAvailablePort(startPort) {

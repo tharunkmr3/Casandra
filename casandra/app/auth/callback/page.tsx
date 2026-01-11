@@ -15,6 +15,7 @@ function AuthCallbackContent() {
     // Check if this is a desktop OAuth callback
     const platform = searchParams.get("platform");
     const isDesktop = platform === "desktop";
+    const isDev = window.location.hostname === "localhost";
 
     // Parse the hash fragment from the URL (implicit OAuth flow)
     const hash = window.location.hash.substring(1);
@@ -27,8 +28,8 @@ function AuthCallbackContent() {
     const errorDescription = hashParams.get("error_description");
 
     if (errorParam) {
-      if (isDesktop) {
-        // Redirect to desktop app with error
+      if (isDesktop && !isDev) {
+        // Redirect to desktop app with error (production only)
         const errorUrl = `casandra://auth/callback#error=${encodeURIComponent(errorParam)}&error_description=${encodeURIComponent(errorDescription || errorParam)}`;
         window.location.href = errorUrl;
         setIsDesktopRedirect(true);
@@ -44,7 +45,23 @@ function AuthCallbackContent() {
 
     if (accessToken && refreshToken) {
       if (isDesktop) {
-        // For desktop apps, redirect to custom protocol with tokens
+        if (isDev) {
+          // For desktop dev: Store tokens via backend API so Electron app can retrieve them
+          const sessionId = searchParams.get("session_id") || "default";
+          fetch(`http://localhost:3001/api/auth/desktop-token`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              access_token: accessToken,
+              refresh_token: refreshToken,
+              expires_at: expiresAt,
+              session_id: sessionId
+            })
+          }).catch(console.error);
+          setIsDesktopRedirect(true);
+          return;
+        }
+        // For desktop production: redirect to custom protocol with tokens
         const callbackUrl = `casandra://auth/callback#access_token=${encodeURIComponent(accessToken)}&refresh_token=${encodeURIComponent(refreshToken)}${expiresAt ? `&expires_at=${encodeURIComponent(expiresAt)}` : ""}`;
         window.location.href = callbackUrl;
         setIsDesktopRedirect(true);
@@ -61,7 +78,7 @@ function AuthCallbackContent() {
       // Use window.location to force a full page load so auth context refreshes
       window.location.href = "/home";
     } else {
-      if (isDesktop) {
+      if (isDesktop && !isDev) {
         const errorUrl = `casandra://auth/callback#error=auth_failed&error_description=${encodeURIComponent("No tokens received")}`;
         window.location.href = errorUrl;
         setIsDesktopRedirect(true);
