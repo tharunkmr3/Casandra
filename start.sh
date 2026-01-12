@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# Add Node to PATH (needed for Next.js dev server)
+export PATH="/usr/local/opt/node@22/bin:$PATH"
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'

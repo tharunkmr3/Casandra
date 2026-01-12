@@ -31,4 +31,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     // Return cleanup function
     return () => ipcRenderer.removeListener("auth-callback", handler);
   },
+
+  // Retry loading the app (for error recovery)
+  retry: () => ipcRenderer.invoke("retry-load"),
 });

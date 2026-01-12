@@ -244,12 +244,15 @@ async function startServer() {
   }
 }
 
-function createWindow() {
+async function createWindow() {
   log("Creating window...");
 
   const preloadPath = path.join(__dirname, "preload.js");
+  const loadingPath = path.join(__dirname, "loading.html");
   log(`Preload path: ${preloadPath}`);
+  log(`Loading path: ${loadingPath}`);
   log(`Preload exists: ${fs.existsSync(preloadPath)}`);
+  log(`Loading exists: ${fs.existsSync(loadingPath)}`);
 
   mainWindow = new BrowserWindow({
     width: 1400,
@@ -260,7 +263,7 @@ function createWindow() {
     transparent: false,
     titleBarStyle: "hidden", // Hide default titlebar but keep traffic lights on macOS
     trafficLightPosition: { x: 12, y: 10 }, // Position traffic lights
-    backgroundColor: "#1a1a1a",
+    backgroundColor: "#0a0a0a", // Dark background to match loading screen
     icon: getIconPath(),
     webPreferences: {
       preload: preloadPath,
@@ -271,42 +274,115 @@ function createWindow() {
     show: false, // Don't show until ready
   });
 
-  // Track load attempts for retry
-  let loadAttempts = 0;
-  const maxLoadAttempts = 3;
   const loadUrl = `http://localhost:${SERVER_PORT}`;
+  let loadAttempts = 0;
+  const maxLoadAttempts = 5;
+  let isLoadingScreen = true;
 
-  // Handle load errors - retry a few times
-  mainWindow.webContents.on("did-fail-load", (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-    log(`Failed to load: ${errorCode} - ${errorDescription}`);
-    if (isMainFrame && loadAttempts < maxLoadAttempts) {
-      loadAttempts++;
-      log(`Retrying load attempt ${loadAttempts}...`);
-      setTimeout(() => {
-        mainWindow.loadURL(loadUrl);
-      }, 1000);
+  // Load and show loading screen immediately
+  if (fs.existsSync(loadingPath)) {
+    await mainWindow.loadFile(loadingPath);
+    mainWindow.show();
+    log("Loading screen displayed");
+  } else {
+    log("Loading screen not found, showing window directly");
+    mainWindow.show();
+  }
+
+  // Function to update loading screen status
+  const updateLoadingStatus = (message, progress) => {
+    if (isLoadingScreen && mainWindow) {
+      mainWindow.webContents.executeJavaScript(`
+        if (window.electronLoading) {
+          window.electronLoading.setStatus("${message}");
+          ${progress !== undefined ? `window.electronLoading.setProgress(${progress});` : ''}
+        }
+      `).catch(() => {});
     }
+  };
+
+  // Function to show error on loading screen
+  const showLoadingError = (title, message) => {
+    if (mainWindow) {
+      mainWindow.webContents.executeJavaScript(`
+        if (window.electronLoading) {
+          window.electronLoading.showError("${title}", "${message}");
+        }
+      `).catch(() => {});
+    }
+  };
+
+  // Function to load the main app
+  const loadMainApp = async () => {
+    log(`Loading URL: ${loadUrl}`);
+    updateLoadingStatus("Connecting to server...", 70);
+    
+    try {
+      isLoadingScreen = false;
+      await mainWindow.loadURL(loadUrl);
+      log("Main app loaded successfully");
+    } catch (err) {
+      log(`Failed to load URL: ${err.message}`);
+      isLoadingScreen = true;
+      
+      if (loadAttempts < maxLoadAttempts) {
+        loadAttempts++;
+        log(`Retrying load attempt ${loadAttempts}...`);
+        updateLoadingStatus(`Retrying... (${loadAttempts}/${maxLoadAttempts})`, 50);
+        
+        // Reload loading screen and retry
+        if (fs.existsSync(loadingPath)) {
+          await mainWindow.loadFile(loadingPath);
+        }
+        setTimeout(loadMainApp, 2000);
+      } else {
+        // Show error
+        if (fs.existsSync(loadingPath)) {
+          await mainWindow.loadFile(loadingPath);
+        }
+        showLoadingError(
+          "Unable to Start",
+          "The application couldn't connect to its server. Please try again or restart the app."
+        );
+      }
+    }
+  };
+
+  // IPC handler for retry from loading screen (remove existing handler first to avoid duplicate)
+  try {
+    ipcMain.removeHandler("retry-load");
+  } catch (e) {
+    // Handler didn't exist, that's fine
+  }
+  ipcMain.handle("retry-load", async () => {
+    log("Retry requested");
+    loadAttempts = 0;
+    isLoadingScreen = true;
+    if (fs.existsSync(loadingPath)) {
+      await mainWindow.loadFile(loadingPath);
+    }
+    updateLoadingStatus("Retrying...", 30);
+    setTimeout(loadMainApp, 1000);
   });
 
-  mainWindow.webContents.on("did-finish-load", () => {
-    log("Page finished loading");
-    // Show window only after successful load
-    if (!mainWindow.isVisible()) {
-      mainWindow.show();
+  // Wait for server to be ready before loading main app
+  if (!isDev) {
+    updateLoadingStatus("Starting server...", 30);
+    try {
+      await waitForServer(SERVER_PORT, 60000); // Wait up to 60 seconds
+      updateLoadingStatus("Server ready!", 90);
+    } catch (err) {
+      log(`Server wait failed: ${err.message}`);
+      showLoadingError(
+        "Server Error",
+        "The application server failed to start. Please restart the app."
+      );
+      return;
     }
-  });
+  }
 
-  // Fallback: show window after timeout even if not loaded
-  setTimeout(() => {
-    if (mainWindow && !mainWindow.isVisible()) {
-      log("Showing window after timeout");
-      mainWindow.show();
-    }
-  }, 10000);
-
-  // Load the app
-  log(`Loading URL: ${loadUrl}`);
-  mainWindow.loadURL(loadUrl);
+  // Load the main app
+  await loadMainApp();
 
   if (isDev) {
     // Open DevTools in development
