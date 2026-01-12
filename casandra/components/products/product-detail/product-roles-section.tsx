@@ -197,7 +197,7 @@ export function ProductRolesSection({
                       <HugeiconsIcon icon={Edit02Icon} size={12} strokeWidth={2} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Edit role</TooltipContent>
+                  <TooltipContent side="bottom">Edit role</TooltipContent>
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -210,7 +210,7 @@ export function ProductRolesSection({
                       <HugeiconsIcon icon={Delete02Icon} size={12} strokeWidth={2} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Delete role</TooltipContent>
+                  <TooltipContent side="bottom">Delete role</TooltipContent>
                 </Tooltip>
               </div>
             </div>

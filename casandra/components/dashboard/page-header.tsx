@@ -40,6 +40,7 @@ export function PageHeader({
   const headerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const lastAnimatedPath = useRef<string | null>(null);
+  const hasFocusedRef = useRef(false);
 
   // Auto-generate breadcrumbs from pathname if not provided
   const generatedBreadcrumbs = breadcrumbs || generateBreadcrumbs(pathname, title);
@@ -56,11 +57,23 @@ export function PageHeader({
     );
   }, [pathname]);
 
-  // Focus and select input when editing starts
+  // Focus and select all text when editing starts
   useEffect(() => {
     if (isEditingTitle && inputRef.current) {
-      inputRef.current.focus();
-      inputRef.current.select();
+      hasFocusedRef.current = false;
+      // Use setTimeout to ensure the input is fully rendered and dropdown is closed
+      setTimeout(() => {
+        if (inputRef.current) {
+          inputRef.current.focus();
+          inputRef.current.select();
+          // Mark as focused after a brief delay to allow the select to complete
+          setTimeout(() => {
+            hasFocusedRef.current = true;
+          }, 50);
+        }
+      }, 10);
+    } else {
+      hasFocusedRef.current = false;
     }
   }, [isEditingTitle]);
 
@@ -106,7 +119,12 @@ export function PageHeader({
                     value={editingValue || ""}
                     onChange={(e) => onEditingValueChange?.(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    onBlur={onEditingComplete}
+                    onBlur={() => {
+                      // Only complete editing if the input was properly focused first
+                      if (hasFocusedRef.current) {
+                        onEditingComplete?.();
+                      }
+                    }}
                     className="text-sm font-semibold text-foreground bg-transparent border-b-[0.5px] border-foreground/30 outline-none focus:border-foreground/60 min-w-[100px]"
                   />
                 ) : (

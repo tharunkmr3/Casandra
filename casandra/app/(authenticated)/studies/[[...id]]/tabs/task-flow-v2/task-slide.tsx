@@ -96,7 +96,7 @@ export function TaskSlide({
                   <HugeiconsIcon icon={Delete02Icon} size={18} />
                 </button>
               </TooltipTrigger>
-              <TooltipContent>Delete task</TooltipContent>
+              <TooltipContent side="bottom">Delete task</TooltipContent>
             </Tooltip>
           </TooltipProvider>
         </div>
@@ -172,7 +172,7 @@ export function TaskSlide({
                 <HugeiconsIcon icon={Delete02Icon} size={18} />
               </button>
             </TooltipTrigger>
-            <TooltipContent>Delete task</TooltipContent>
+            <TooltipContent side="bottom">Delete task</TooltipContent>
           </Tooltip>
         </TooltipProvider>
       </div>

@@ -164,7 +164,7 @@ export function ProductCard({ product, onEdit, onDelete, index }: ProductCardPro
                     <span>studies</span>
                   </div>
                 </TooltipTrigger>
-                <TooltipContent>
+                <TooltipContent side="bottom">
                   <p>{product.active_studies || 0} active studies</p>
                 </TooltipContent>
               </Tooltip>

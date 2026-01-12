@@ -735,7 +735,7 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
                 <HugeiconsIcon icon={RefreshIcon} size={18} className={isLoading || isSearching ? "animate-spin" : ""} />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Refresh</TooltipContent>
+            <TooltipContent side="bottom">Refresh</TooltipContent>
           </Tooltip>
 
           {hasResponses && (
@@ -751,7 +751,7 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
                 <HugeiconsIcon icon={Download01Icon} size={18} />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Export CSV</TooltipContent>
+            <TooltipContent side="bottom">Export CSV</TooltipContent>
           </Tooltip>
 
           {/* Column visibility */}

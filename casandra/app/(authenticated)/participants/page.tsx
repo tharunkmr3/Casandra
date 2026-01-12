@@ -2237,7 +2237,7 @@ export default function ParticipantsPage() {
                       />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Refresh</TooltipContent>
+                  <TooltipContent side="bottom">Refresh</TooltipContent>
                 </Tooltip>
 
                 <Tooltip>
@@ -2251,7 +2251,7 @@ export default function ParticipantsPage() {
                       <HugeiconsIcon icon={Download01Icon} size={18} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Export CSV</TooltipContent>
+                  <TooltipContent side="bottom">Export CSV</TooltipContent>
                 </Tooltip>
 
                 {/* Group management */}
@@ -2266,7 +2266,7 @@ export default function ParticipantsPage() {
                       <HugeiconsIcon icon={UserGroupIcon} size={18} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Manage Groups</TooltipContent>
+                  <TooltipContent side="bottom">Manage Groups</TooltipContent>
                 </Tooltip>
 
                 {/* Column settings */}
@@ -2281,7 +2281,7 @@ export default function ParticipantsPage() {
                       <HugeiconsIcon icon={Settings01Icon} size={18} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Manage Columns</TooltipContent>
+                  <TooltipContent side="bottom">Manage Columns</TooltipContent>
                 </Tooltip>
               </div>
               </div>

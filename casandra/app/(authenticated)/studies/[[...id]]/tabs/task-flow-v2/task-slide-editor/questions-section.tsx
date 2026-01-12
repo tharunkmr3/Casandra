@@ -74,7 +74,8 @@ export function QuestionsSection({
   const pendingExpandRef = useRef<boolean>(false);
   
   // Auto-resize for title and instructions textareas
-  useAutoResize(titleTextareaRef, title, 28, 150);
+  // Title: max ~4 rows at 28px line height = ~112px
+  useAutoResize(titleTextareaRef, title, 36, 112);
   useAutoResize(instructionsTextareaRef, instructions, 60, 200);
 
   // Handle click outside to collapse expanded question
@@ -136,17 +137,16 @@ export function QuestionsSection({
               onChange={(e) => onTitleChange(e.target.value)}
               onKeyDown={onTitleKeyDown}
               onBlur={onSaveTitle}
-              placeholder="Task name..."
-              className="text-[22px] font-semibold leading-[28px] text-foreground w-full bg-transparent border-0 border-b border-b-foreground/30 focus:border-b-foreground focus:outline-none py-1 px-0 transition-colors resize-none overflow-hidden"
-              style={{ minHeight: '28px' }}
-              rows={1}
+              placeholder="Enter task title"
+              className="text-[22px] font-semibold leading-[28px] text-foreground w-full bg-transparent border-2 border-border rounded-md focus:border-foreground/50 focus:outline-none py-2 px-2 transition-colors resize-none"
+              style={{ minHeight: '36px' }}
             />
           ) : (
             <h2
               onClick={() => onSetEditingTitle(true)}
               className="text-[22px] font-semibold leading-[28px] text-foreground cursor-pointer px-2 py-1 -ml-2 rounded-md transition-colors duration-200 hover:bg-neutral-200 dark:hover:bg-neutral-700 whitespace-pre-wrap"
             >
-              {title || "Untitled Task"}
+              {title || "Enter task title"}
             </h2>
           )}
           
@@ -158,13 +158,13 @@ export function QuestionsSection({
               onKeyDown={onInstructionsKeyDown}
               onBlur={onSaveInstructions}
               placeholder="Add instructions for this task..."
-              className="w-full resize-none text-sm leading-[20px] text-foreground/90 bg-transparent focus:outline-none border-[0.5px] border-border rounded-lg px-3 py-2 transition-colors overflow-hidden"
+              className="w-full resize-none text-sm leading-[20px] text-foreground/90 bg-transparent focus:outline-none border-2 border-border rounded-md focus:border-foreground/50 px-2 py-2 transition-colors"
               style={{ minHeight: '60px' }}
             />
           ) : (
             <p 
               onClick={() => onSetEditingInstructions(true)}
-              className="text-sm leading-[20px] text-foreground/90 cursor-pointer px-2 py-1 -ml-2 rounded-md transition-colors duration-200 hover:bg-neutral-200 dark:hover:bg-neutral-700"
+              className="text-sm leading-[20px] text-foreground/90 cursor-pointer px-2 py-1 -ml-2 rounded-md transition-colors duration-200 hover:bg-neutral-200 dark:hover:bg-neutral-700 whitespace-pre-wrap"
             >
               {instructions || <span className="text-muted-foreground">Click to add instructions</span>}
             </p>

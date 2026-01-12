@@ -249,7 +249,7 @@ export function ImageCropper({
                       <HugeiconsIcon icon={Upload02Icon} size={16} strokeWidth={2} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Change logo</TooltipContent>
+                  <TooltipContent side="bottom">Change logo</TooltipContent>
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -264,7 +264,7 @@ export function ImageCropper({
                       <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={2} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Remove logo</TooltipContent>
+                  <TooltipContent side="bottom">Remove logo</TooltipContent>
                 </Tooltip>
               </div>
             </div>
@@ -347,7 +347,7 @@ export function ImageCropper({
                     <HugeiconsIcon icon={ZoomOutAreaIcon} size={16} strokeWidth={2} />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Zoom out</TooltipContent>
+                <TooltipContent side="bottom">Zoom out</TooltipContent>
               </Tooltip>
               <span className="text-xs text-muted-foreground w-12 text-center">
                 {Math.round(scale * 100)}%
@@ -364,7 +364,7 @@ export function ImageCropper({
                     <HugeiconsIcon icon={ZoomInAreaIcon} size={16} strokeWidth={2} />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Zoom in</TooltipContent>
+                <TooltipContent side="bottom">Zoom in</TooltipContent>
               </Tooltip>
               <div className="w-px h-6 bg-border mx-2" />
               <Tooltip>
@@ -379,7 +379,7 @@ export function ImageCropper({
                     <HugeiconsIcon icon={RotateClockwiseIcon} size={16} strokeWidth={2} />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Rotate 90°</TooltipContent>
+                <TooltipContent side="bottom">Rotate 90°</TooltipContent>
               </Tooltip>
             </div>
           </div>

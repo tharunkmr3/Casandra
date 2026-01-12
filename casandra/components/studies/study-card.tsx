@@ -268,7 +268,7 @@ export function StudyCard({
                     </span>
                   </div>
                 </TooltipTrigger>
-                <TooltipContent>Responses collected</TooltipContent>
+                <TooltipContent side="bottom">Responses collected</TooltipContent>
               </Tooltip>
 
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">

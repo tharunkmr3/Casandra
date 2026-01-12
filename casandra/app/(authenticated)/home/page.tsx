@@ -270,7 +270,8 @@ export default function HomePage() {
         study_type: "combined",
       });
       if (response.success && response.data) {
-        router.push(`/studies/${response.data.id}`);
+        // Add ?new=true to trigger auto-rename mode
+        router.push(`/studies/${response.data.id}?new=true`);
       }
     } catch {
       // Handle error

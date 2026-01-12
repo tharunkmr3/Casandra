@@ -328,7 +328,7 @@ export function AppSidebar() {
                     />
                   </button>
                 </TooltipTrigger>
-                <TooltipContent>{isMuted ? "Unmute sounds" : "Mute sounds"}</TooltipContent>
+                <TooltipContent side="bottom">{isMuted ? "Unmute sounds" : "Mute sounds"}</TooltipContent>
               </Tooltip>
             </TooltipProvider>
           </div>

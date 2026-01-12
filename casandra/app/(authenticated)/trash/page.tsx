@@ -310,7 +310,7 @@ export default function TrashPage() {
                                 <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={2} />
                               </Button>
                             </TooltipTrigger>
-                            <TooltipContent>Restore</TooltipContent>
+                            <TooltipContent side="bottom">Restore</TooltipContent>
                           </Tooltip>
 
                           <AlertDialog>
@@ -327,7 +327,7 @@ export default function TrashPage() {
                                   </Button>
                                 </AlertDialogTrigger>
                               </TooltipTrigger>
-                              <TooltipContent>Delete permanently</TooltipContent>
+                              <TooltipContent side="bottom">Delete permanently</TooltipContent>
                             </Tooltip>
                             <AlertDialogContent>
                               <AlertDialogHeader>

@@ -492,7 +492,7 @@ export function ProductParticipantsSection({
                               <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={2} />
                             </Button>
                           </TooltipTrigger>
-                          <TooltipContent>Remove from product</TooltipContent>
+                          <TooltipContent side="bottom">Remove from product</TooltipContent>
                         </Tooltip>
                       )}
                     </TableCell>

@@ -775,7 +775,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
                     Exit Focus Mode
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>
+                <TooltipContent side="bottom">
                   <span>Exit focus mode</span>
                   <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.FOCUS_MODE)}</span>
                 </TooltipContent>
@@ -836,7 +836,7 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
                       Exit Focus Mode
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>
+                  <TooltipContent side="bottom">
                     <span>Exit focus mode</span>
                     <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.FOCUS_MODE)}</span>
                   </TooltipContent>

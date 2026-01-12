@@ -36,7 +36,7 @@ export function AddStepDivider({ position, onAddStep, orientation = "horizontal"
                 <span className="text-xs font-medium">Add task</span>
               </button>
             </TooltipTrigger>
-            <TooltipContent>Add a new task</TooltipContent>
+            <TooltipContent side="bottom">Add a new task</TooltipContent>
           </Tooltip>
         </TooltipProvider>
       </div>
@@ -65,7 +65,7 @@ export function AddStepDivider({ position, onAddStep, orientation = "horizontal"
               <HugeiconsIcon icon={Add01Icon} size={16} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Add a new task</TooltipContent>
+          <TooltipContent side="bottom">Add a new task</TooltipContent>
         </Tooltip>
       </TooltipProvider>
     </div>

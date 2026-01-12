@@ -12,6 +12,7 @@ import {
   LayoutLeftIcon,
   LayoutAlignTopIcon,
   Copy01Icon,
+  PencilEdit02Icon,
 } from "@hugeicons/core-free-icons";
 import Image from "next/image";
 import { api, type Study } from "@/lib/api";
@@ -24,6 +25,13 @@ import {
   ContextMenuSeparator, 
   ContextMenuTrigger 
 } from "@/components/ui/context-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -75,7 +83,7 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
   const [isEditingInstructions, setIsEditingInstructions] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
-  const welcomeInputRef = useRef<HTMLInputElement>(null);
+  const welcomeTextareaRef = useRef<HTMLTextAreaElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   
   // Cover image state
@@ -100,8 +108,11 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
 
   // Focus inputs when editing starts
   useEffect(() => {
-    if (isEditingWelcome && welcomeInputRef.current) {
-      welcomeInputRef.current.focus();
+    if (isEditingWelcome && welcomeTextareaRef.current) {
+      welcomeTextareaRef.current.focus();
+      // Place cursor at end
+      const len = welcomeTextareaRef.current.value.length;
+      welcomeTextareaRef.current.setSelectionRange(len, len);
     }
   }, [isEditingWelcome]);
 
@@ -110,6 +121,9 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
       textareaRef.current.focus();
     }
   }, [isEditingInstructions]);
+  
+  // Auto-resize for welcome textarea (max ~4 rows at 32px line height = ~128px)
+  useAutoResize(welcomeTextareaRef, welcomeMessage, 40, 128);
   
   // Auto-resize for instructions textarea
   useAutoResize(textareaRef, instructions, 100, 200);
@@ -152,13 +166,12 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
     }
   }, [instructions, study.instructions, study.id, onUpdate]);
 
-  const handleWelcomeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleWelcomeKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape") {
       setWelcomeMessage(study.welcome_message || "");
       setIsEditingWelcome(false);
-    } else if (e.key === "Enter") {
-      handleSaveWelcome();
     }
+    // Allow Enter for new lines, no special handling needed for multiline
   };
 
   const handleInstructionsKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -388,86 +401,73 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
             </TooltipProvider>
           </div>
           
-          {/* Media Actions - shown when coverType is media */}
+          {/* Edit dropdown - shown when coverType is media */}
           {coverType === "media" && (
-            <>
-              <div className="w-px h-4 bg-border/50" />
-              <div className="flex items-center gap-px p-px h-[28px]">
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
+            <DropdownMenu>
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <DropdownMenuTrigger asChild>
                       <button
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={isUploadingCover}
-                        className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium disabled:opacity-50"
+                        className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium"
                       >
-                        <HugeiconsIcon icon={UploadCircle01Icon} size={14} />
-                        <span>{coverImageUrl ? "Change Cover" : "Upload"}</span>
+                        <HugeiconsIcon icon={PencilEdit02Icon} size={14} />
+                        <span>Edit</span>
                       </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom">{coverImageUrl ? "Change cover image" : "Upload cover image"}</TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-                <div className="w-px h-4 bg-border/50" />
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        onClick={handlePasteCoverImage}
-                        disabled={isUploadingCover}
-                        className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium disabled:opacity-50"
-                      >
-                        <HugeiconsIcon icon={ClipboardIcon} size={14} />
-                        <span>Paste</span>
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom">Paste image from clipboard</TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
+                    </DropdownMenuTrigger>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">Edit options</TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+              <DropdownMenuContent align="start" className="w-48">
+                <DropdownMenuItem 
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isUploadingCover}
+                  className="cursor-pointer"
+                >
+                  <HugeiconsIcon icon={UploadCircle01Icon} size={14} className="mr-2" />
+                  {coverImageUrl ? "Change Cover" : "Upload"}
+                </DropdownMenuItem>
+                <DropdownMenuItem 
+                  onClick={handlePasteCoverImage}
+                  disabled={isUploadingCover}
+                  className="cursor-pointer"
+                >
+                  <HugeiconsIcon icon={ClipboardIcon} size={14} className="mr-2" />
+                  Paste
+                </DropdownMenuItem>
+                
                 {/* Copy - only shown when there's an image */}
                 {coverImageUrl && (
                   <>
-                    <div className="w-px h-4 bg-border/50" />
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            onClick={handleCopyCoverImage}
-                            disabled={isUploadingCover}
-                            className="flex items-center gap-1.5 px-2.5 h-[26px] rounded-sm transition-all cursor-pointer text-neutral-300 hover:text-foreground hover:bg-neutral-700 text-xs font-medium disabled:opacity-50"
-                          >
-                            <HugeiconsIcon icon={Copy01Icon} size={14} />
-                            <span>Copy</span>
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">Copy cover image to clipboard</TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem 
+                      onClick={handleCopyCoverImage}
+                      disabled={isUploadingCover}
+                      className="cursor-pointer"
+                    >
+                      <HugeiconsIcon icon={Copy01Icon} size={14} className="mr-2" />
+                      Copy
+                    </DropdownMenuItem>
                   </>
                 )}
-              </div>
-              
-              {/* Remove button - shown when there's an image */}
-              {coverImageUrl && (
-                <>
-                  <div className="w-px h-4 bg-border/50" />
-                  <TooltipProvider>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          onClick={handleRemoveCoverImage}
-                          disabled={isUploadingCover}
-                          className="flex items-center justify-center w-7 h-[26px] rounded-sm transition-all cursor-pointer text-muted-foreground hover:text-destructive hover:bg-neutral-700 disabled:opacity-50"
-                        >
-                          <HugeiconsIcon icon={Delete02Icon} size={14} />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom">Remove cover image</TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                </>
-              )}
-            </>
+                
+                {/* Delete - only shown when there's an image */}
+                {coverImageUrl && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem 
+                      onClick={handleRemoveCoverImage}
+                      disabled={isUploadingCover}
+                      className="cursor-pointer text-destructive focus:text-destructive"
+                    >
+                      <HugeiconsIcon icon={Delete02Icon} size={14} className="mr-2" />
+                      Delete
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           </>
           )}
@@ -628,23 +628,23 @@ export function IntroSlide({ study, totalTasks, onUpdate }: IntroSlideProps) {
             {/* Welcome Message - Editable */}
             <div className="text-left">
               {isEditingWelcome ? (
-                <input
-                  ref={welcomeInputRef}
-                  type="text"
+                <textarea
+                  ref={welcomeTextareaRef}
                   value={welcomeMessage}
                   onChange={(e) => setWelcomeMessage(e.target.value)}
                   onKeyDown={handleWelcomeKeyDown}
                   onBlur={handleSaveWelcome}
-                  placeholder="Welcome message..."
-                  className="text-2xl font-semibold w-full bg-transparent border-0 border-b border-b-foreground/30 focus:border-b-foreground focus:outline-none py-1 px-0 transition-colors"
+                  placeholder="Enter message for your participants"
+                  className="text-2xl font-semibold w-full bg-transparent border-2 border-border rounded-md focus:border-foreground/50 focus:outline-none py-2 px-2 transition-colors resize-none leading-8"
+                  style={{ minHeight: '40px' }}
                   disabled={isSaving}
                 />
               ) : (
                 <h1
                   onClick={() => setIsEditingWelcome(true)}
-                  className="text-2xl font-semibold text-foreground cursor-pointer px-2 py-1 -ml-2 rounded-md transition-colors duration-200 hover:bg-neutral-200 dark:hover:bg-neutral-700"
+                  className="text-2xl font-semibold text-foreground cursor-pointer px-2 py-1 -ml-2 rounded-md transition-colors duration-200 hover:bg-neutral-200 dark:hover:bg-neutral-700 whitespace-pre-wrap"
                 >
-                  {welcomeMessage || "Welcome to our study!"}
+                  {welcomeMessage || "Enter message for your participants"}
                 </h1>
               )}
             </div>

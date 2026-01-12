@@ -197,7 +197,7 @@ export function ProductLocationsSection({
                       <HugeiconsIcon icon={Edit02Icon} size={12} strokeWidth={2} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Edit location</TooltipContent>
+                  <TooltipContent side="bottom">Edit location</TooltipContent>
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -210,7 +210,7 @@ export function ProductLocationsSection({
                       <HugeiconsIcon icon={Delete02Icon} size={12} strokeWidth={2} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Delete location</TooltipContent>
+                  <TooltipContent side="bottom">Delete location</TooltipContent>
                 </Tooltip>
               </div>
             </div>

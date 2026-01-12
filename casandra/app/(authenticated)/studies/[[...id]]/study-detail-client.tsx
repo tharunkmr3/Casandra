@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Loading03Icon,
@@ -26,7 +26,12 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,8 +42,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { api, type Study } from "@/lib/api";
+import { api, type Study, type Product } from "@/lib/api";
 import { useFocusModeSafe } from "@/lib/focus-mode-context";
+import { toast } from "sonner";
 import { TaskFlowV2Tab } from "./tabs/task-flow-v2-tab";
 import { ResponsesTab } from "./tabs/responses-tab";
 import { InsightsTab } from "./tabs/insights-tab";
@@ -47,8 +53,10 @@ import { OverviewTab } from "./tabs/overview-tab";
 export default function StudyDetailClient() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const slugArray = params.id as string[] | undefined;
   const studyId = slugArray?.[0] || "";
+  const isNewStudy = searchParams.get("new") === "true";
   const focusMode = useFocusModeSafe();
   const isFocusMode = focusMode?.isFocusMode ?? false;
 
@@ -70,6 +78,10 @@ export default function StudyDetailClient() {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editingTitle, setEditingTitle] = useState("");
 
+  // Move study state
+  const [products, setProducts] = useState<Product[]>([]);
+  const [isMoving, setIsMoving] = useState(false);
+  const [productSearch, setProductSearch] = useState("");
 
   // Save selected tab to localStorage
   useEffect(() => {
@@ -95,6 +107,31 @@ export default function StudyDetailClient() {
     fetchStudy();
   }, [fetchStudy]);
 
+  // Fetch products for move study feature
+  const fetchProducts = useCallback(async () => {
+    try {
+      const response = await api.getProducts({ limit: 100 });
+      if (response.success && response.data) {
+        setProducts(response.data.items);
+      }
+    } catch {
+      // Handle error
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchProducts();
+  }, [fetchProducts]);
+
+  // Auto-trigger rename mode for newly created studies
+  useEffect(() => {
+    if (isNewStudy && study && !isLoading) {
+      setEditingTitle(study.name);
+      setIsEditingTitle(true);
+      // Remove the query parameter from URL without triggering navigation
+      router.replace(`/studies/${studyId}`, { scroll: false });
+    }
+  }, [isNewStudy, study, isLoading, studyId, router]);
 
   const handlePauseStudy = async () => {
     if (!study || study.status !== "active") return;
@@ -128,16 +165,24 @@ export default function StudyDetailClient() {
   };
 
   const handlePreview = () => {
-    // Open preview in new tab
-    window.open(`/preview/study/${studyId}`, "_blank");
+    const previewUrl = `${window.location.origin}/preview/study/${studyId}`;
+    
+    // Check if running in Electron and use external browser
+    if (typeof window !== "undefined" && (window as unknown as { electronAPI?: { openExternal: (url: string) => void } }).electronAPI?.openExternal) {
+      (window as unknown as { electronAPI: { openExternal: (url: string) => void } }).electronAPI.openExternal(previewUrl);
+    } else {
+      // Open in new tab for regular browser
+      window.open(previewUrl, "_blank");
+    }
   };
 
   const handleCopyLink = async () => {
     const studyLink = `${window.location.origin}/preview/study/${studyId}`;
     try {
       await navigator.clipboard.writeText(studyLink);
+      toast.success("Link copied to clipboard");
     } catch {
-      // Handle error
+      toast.error("Failed to copy link");
     }
   };
 
@@ -163,6 +208,23 @@ export default function StudyDetailClient() {
       }
     } catch {
       // Handle error
+    }
+  };
+
+  const handleMoveStudy = async (productId: string) => {
+    if (!study || productId === study.product_id) return;
+    setIsMoving(true);
+    try {
+      const response = await api.updateStudy(study.id, { product_id: productId });
+      if (response.success && response.data) {
+        setStudy(response.data);
+        const product = products.find(p => p.id === productId);
+        toast.success(`Study moved to ${product?.name || "new product"}`);
+      }
+    } catch {
+      toast.error("Failed to move study");
+    } finally {
+      setIsMoving(false);
     }
   };
 
@@ -364,10 +426,46 @@ export default function StudyDetailClient() {
                   <HugeiconsIcon icon={Link01Icon} size={16} strokeWidth={2} />
                   <span>Copy link</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem className="cursor-pointer hover:bg-foreground/10!">
-                  <HugeiconsIcon icon={ArrowTurnBackwardIcon} size={16} strokeWidth={2} />
-                  <span>Move study</span>
-                </DropdownMenuItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className="cursor-pointer hover:bg-foreground/10!">
+                    <HugeiconsIcon icon={ArrowTurnBackwardIcon} size={16} strokeWidth={2} />
+                    <span>Move study</span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="min-w-56 bg-background dark:bg-muted border-[0.5px] border-border rounded-lg shadow-lg p-1">
+                    <div className="px-2 py-1.5">
+                      <Input
+                        placeholder="Search products..."
+                        value={productSearch}
+                        onChange={(e) => setProductSearch(e.target.value)}
+                        className="h-8 text-xs"
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </div>
+                    <DropdownMenuSeparator />
+                    <div className="max-h-[200px] overflow-y-auto">
+                      {products
+                        .filter(p => p.name.toLowerCase().includes(productSearch.toLowerCase()))
+                        .map((product) => (
+                          <DropdownMenuItem
+                            key={product.id}
+                            onClick={() => handleMoveStudy(product.id)}
+                            disabled={isMoving || product.id === study.product_id}
+                            className="cursor-pointer hover:bg-foreground/10!"
+                          >
+                            <span className={product.id === study.product_id ? "text-muted-foreground" : ""}>
+                              {product.name}
+                              {product.id === study.product_id && " (current)"}
+                            </span>
+                          </DropdownMenuItem>
+                        ))}
+                      {products.filter(p => p.name.toLowerCase().includes(productSearch.toLowerCase())).length === 0 && (
+                        <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                          No products found
+                        </div>
+                      )}
+                    </div>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
                 <DropdownMenuItem onClick={handleDuplicate} className="cursor-pointer hover:bg-foreground/10!">
                   <HugeiconsIcon icon={Copy01Icon} size={16} strokeWidth={2} />
                   <span>Duplicate</span>
@@ -385,7 +483,7 @@ export default function StudyDetailClient() {
                   Preview
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Preview study as participant</TooltipContent>
+              <TooltipContent side="bottom">Preview study as participant</TooltipContent>
             </Tooltip>
 
             {/* Show Pause button only when study is active */}
@@ -407,7 +505,7 @@ export default function StudyDetailClient() {
                     Pause Study
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Pause the study</TooltipContent>
+                <TooltipContent side="bottom">Pause the study</TooltipContent>
               </Tooltip>
             )}
 

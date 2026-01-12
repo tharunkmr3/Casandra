@@ -244,11 +244,36 @@ export function TaskSlideEditor({
       }
       setReplacingMediaId(null);
     } else {
-      const newItems: MediaItem[] = [];
       const previousItems = [...mediaItems];
       
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
+      // Step 1: Create placeholder items immediately with local blob URLs
+      const placeholderItems: MediaItem[] = [];
+      const filesList = Array.from(files);
+      
+      for (let i = 0; i < filesList.length; i++) {
+        const file = filesList[i];
+        const isVideo = file.type.startsWith("video/");
+        const localUrl = URL.createObjectURL(file);
+        
+        placeholderItems.push({
+          id: `media-${Date.now()}-${i}`,
+          type: isVideo ? "video" : "image",
+          url: localUrl,
+          thumbnail: isVideo ? undefined : localUrl,
+        });
+      }
+      
+      // Step 2: Add placeholders to state immediately and scroll to first one
+      if (placeholderItems.length > 0) {
+        lastAddedMediaIdRef.current = placeholderItems[0].id;
+      }
+      
+      const updatedWithPlaceholders = [...mediaItems, ...placeholderItems];
+      setMediaItems(updatedWithPlaceholders);
+      
+      // Step 3: Upload files in background and update URLs
+      const uploadPromises = filesList.map(async (file, i) => {
+        const itemId = placeholderItems[i].id;
         const isVideo = file.type.startsWith("video/");
         
         try {
@@ -270,45 +295,48 @@ export function TaskSlideEditor({
             result = { success: false };
           }
 
-          const newItem: MediaItem = {
-            id: `media-${Date.now()}-${i}`,
-            type: isVideo ? "video" : "image",
-            url: response.ok && result.success && result.data ? result.data.url : URL.createObjectURL(file),
-            thumbnail: isVideo ? undefined : (response.ok && result.success && result.data ? result.data.url : undefined),
-          };
-          newItems.push(newItem);
+          if (response.ok && result.success && result.data) {
+            return { itemId, url: result.data.url, isVideo };
+          }
         } catch (error) {
           console.error("Upload error:", error);
-          const localUrl = URL.createObjectURL(file);
-          const newItem: MediaItem = {
-            id: `media-${Date.now()}-${i}`,
-            type: file.type.startsWith("video/") ? "video" : "image",
-            url: localUrl,
-          };
-          newItems.push(newItem);
         }
-      }
+        return null; // Keep local URL on failure
+      });
       
-      // Track first added item for scrolling
-      if (newItems.length > 0) {
-        lastAddedMediaIdRef.current = newItems[0].id;
-      }
+      // Wait for all uploads and update URLs
+      const results = await Promise.all(uploadPromises);
       
-      const updated = [...mediaItems, ...newItems];
-      setMediaItems(updated);
-      handleSave({ mediaItems: updated });
+      setMediaItems(currentItems => {
+        const finalItems = currentItems.map(item => {
+          const uploadResult = results.find(r => r && r.itemId === item.id);
+          if (uploadResult) {
+            return {
+              ...item,
+              url: uploadResult.url,
+              thumbnail: uploadResult.isVideo ? undefined : uploadResult.url,
+            };
+          }
+          return item;
+        });
+        handleSave({ mediaItems: finalItems });
+        return finalItems;
+      });
       
       // Push to history
       pushAction({
         type: "media-add",
-        description: `Added ${newItems.length} media item${newItems.length > 1 ? "s" : ""}`,
+        description: `Added ${placeholderItems.length} media item${placeholderItems.length > 1 ? "s" : ""}`,
         undo: () => {
           setMediaItems(previousItems);
           handleSave({ mediaItems: previousItems });
         },
         redo: () => {
-          setMediaItems(updated);
-          handleSave({ mediaItems: updated });
+          setMediaItems(currentItems => {
+            const redoItems = [...previousItems, ...placeholderItems];
+            handleSave({ mediaItems: redoItems });
+            return redoItems;
+          });
         },
       });
     }
