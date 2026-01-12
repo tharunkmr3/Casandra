@@ -102,8 +102,32 @@ router.get(
         query = query.eq("status", status);
       }
 
+      // Filter by group using tester_group_memberships (many-to-many)
       if (groupId) {
-        query = query.eq("group_id", groupId);
+        const { data: groupMembers } = await supabaseAdmin
+          .from("tester_group_memberships")
+          .select("tester_id")
+          .eq("group_id", groupId);
+        
+        const memberIds = (groupMembers || []).map((m: { tester_id: string }) => m.tester_id);
+        
+        if (memberIds.length === 0) {
+          // No members in this group, return empty
+          res.json({
+            success: true,
+            message: "Participants retrieved successfully",
+            data: {
+              items: [],
+              total: 0,
+              page,
+              limit,
+              totalPages: 0,
+            },
+          });
+          return;
+        }
+        
+        query = query.in("id", memberIds);
       }
 
       if (productParticipantIds !== null) {
@@ -144,7 +168,7 @@ router.get(
         return;
       }
 
-      // Get earnings and product links for each tester
+      // Get earnings, product links, and group memberships for each tester
       const testersWithDetails = await Promise.all(
         (testers || []).map(async (tester) => {
           const { data: payouts } = await supabaseAdmin
@@ -162,9 +186,20 @@ router.get(
             .eq("tester_id", tester.id)
             .eq("status", "active");
 
+          // Get group memberships (many-to-many)
+          const { data: groupMemberships } = await supabaseAdmin
+            .from("tester_group_memberships")
+            .select("group:tester_groups(id, name, color)")
+            .eq("tester_id", tester.id);
+
+          const groups = (groupMemberships || [])
+            .map((m: { group: TesterGroup | null }) => m.group)
+            .filter((g: TesterGroup | null): g is TesterGroup => g !== null);
+
           return {
             ...tester,
-            group: tester.tester_groups,
+            group: tester.tester_groups, // Keep legacy single group for backwards compatibility
+            groups, // New array of groups from memberships
             total_earnings: totalEarnings,
             linked_products_count: productCount || 0,
             tester_groups: undefined,
@@ -609,6 +644,240 @@ router.get(
       });
     } catch (err) {
       console.error("Get history error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+// ==================== TESTER GROUP MEMBERSHIPS ====================
+
+interface TesterGroupMembership {
+  id: string;
+  tester_id: string;
+  group_id: string;
+  created_at: string;
+}
+
+// Get groups for a participant
+router.get(
+  "/:id/groups",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response<ApiResponse<TesterGroup[]>>) => {
+    try {
+      const { id } = req.params;
+
+      const { data: memberships, error } = await supabaseAdmin
+        .from("tester_group_memberships")
+        .select("*, group:tester_groups(*)")
+        .eq("tester_id", id);
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: error.message,
+          error: error.code,
+        });
+        return;
+      }
+
+      const groups = memberships?.map((m: { group: TesterGroup }) => m.group) || [];
+
+      res.json({
+        success: true,
+        message: "Groups retrieved successfully",
+        data: groups,
+      });
+    } catch (err) {
+      console.error("Get participant groups error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+// Bulk add participants to a group
+router.post(
+  "/bulk/add-to-group",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
+    try {
+      const { tester_ids, group_id } = req.body;
+
+      if (!tester_ids || !Array.isArray(tester_ids) || tester_ids.length === 0) {
+        res.status(400).json({
+          success: false,
+          message: "Tester IDs are required",
+          error: "MISSING_FIELDS",
+        });
+        return;
+      }
+
+      if (!group_id) {
+        res.status(400).json({
+          success: false,
+          message: "Group ID is required",
+          error: "MISSING_FIELDS",
+        });
+        return;
+      }
+
+      // Get existing memberships to avoid duplicates
+      const { data: existing } = await supabaseAdmin
+        .from("tester_group_memberships")
+        .select("tester_id")
+        .eq("group_id", group_id)
+        .in("tester_id", tester_ids);
+
+      const existingTesterIds = new Set(existing?.map((e: { tester_id: string }) => e.tester_id) || []);
+      const newMemberships = tester_ids
+        .filter((id: string) => !existingTesterIds.has(id))
+        .map((tester_id: string) => ({
+          tester_id,
+          group_id,
+        }));
+
+      if (newMemberships.length > 0) {
+        const { error } = await supabaseAdmin
+          .from("tester_group_memberships")
+          .insert(newMemberships);
+
+        if (error) {
+          res.status(400).json({
+            success: false,
+            message: error.message,
+            error: error.code,
+          });
+          return;
+        }
+      }
+
+      res.json({
+        success: true,
+        message: `Added ${newMemberships.length} participants to group`,
+      });
+    } catch (err) {
+      console.error("Bulk add to group error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+// Bulk remove participants from a group
+router.post(
+  "/bulk/remove-from-group",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
+    try {
+      const { tester_ids, group_id } = req.body;
+
+      if (!tester_ids || !Array.isArray(tester_ids) || tester_ids.length === 0) {
+        res.status(400).json({
+          success: false,
+          message: "Tester IDs are required",
+          error: "MISSING_FIELDS",
+        });
+        return;
+      }
+
+      if (!group_id) {
+        res.status(400).json({
+          success: false,
+          message: "Group ID is required",
+          error: "MISSING_FIELDS",
+        });
+        return;
+      }
+
+      const { error, count } = await supabaseAdmin
+        .from("tester_group_memberships")
+        .delete()
+        .eq("group_id", group_id)
+        .in("tester_id", tester_ids);
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: error.message,
+          error: error.code,
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: `Removed ${count || 0} participants from group`,
+      });
+    } catch (err) {
+      console.error("Bulk remove from group error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+// Get all memberships for multiple participants (for display)
+router.post(
+  "/bulk/get-groups",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response<ApiResponse<Record<string, TesterGroup[]>>>) => {
+    try {
+      const { tester_ids } = req.body;
+
+      if (!tester_ids || !Array.isArray(tester_ids) || tester_ids.length === 0) {
+        res.status(400).json({
+          success: false,
+          message: "Tester IDs are required",
+          error: "MISSING_FIELDS",
+        });
+        return;
+      }
+
+      const { data: memberships, error } = await supabaseAdmin
+        .from("tester_group_memberships")
+        .select("tester_id, group:tester_groups(*)")
+        .in("tester_id", tester_ids);
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: error.message,
+          error: error.code,
+        });
+        return;
+      }
+
+      // Group by tester_id
+      const groupsByTester: Record<string, TesterGroup[]> = {};
+      for (const m of memberships || []) {
+        if (!groupsByTester[m.tester_id]) {
+          groupsByTester[m.tester_id] = [];
+        }
+        if (m.group) {
+          groupsByTester[m.tester_id].push(m.group as TesterGroup);
+        }
+      }
+
+      res.json({
+        success: true,
+        message: "Groups retrieved successfully",
+        data: groupsByTester,
+      });
+    } catch (err) {
+      console.error("Bulk get groups error:", err);
       res.status(500).json({
         success: false,
         message: "Internal server error",

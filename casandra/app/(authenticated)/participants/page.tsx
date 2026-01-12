@@ -12,6 +12,7 @@ import {
   ColumnSizingState,
   VisibilityState,
   RowSelectionState,
+  ColumnOrderState,
 } from "@tanstack/react-table";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -50,6 +51,7 @@ import {
   Image01Icon,
   FolderIcon,
   EyeIcon,
+  MinusSignIcon,
 } from "@hugeicons/core-free-icons";
 import { PageHeader, MainPanel } from "@/components/dashboard";
 import { Button } from "@/components/ui/button";
@@ -76,7 +78,16 @@ import {
 import { EmptyState } from "@/components/shared";
 import { api, type Participant, type TesterGroup, type ParticipantCustomColumn } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { AddParticipantPanel, ManageColumnsDialog, ImportDialog } from "@/components/participants";
+import { AddParticipantPanel, ManageColumnsDialog, ImportDialog, ManageGroupsDialog } from "@/components/participants";
+import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 
 // Icon mapping for filter icons
 const iconMap: Record<string, typeof UserIcon> = {
@@ -450,20 +461,38 @@ function EditableCell({
   type = "text",
   options,
   placeholder,
+  suggestions = [],
+  isSelected = false,
+  onCellClick,
 }: {
   value: string | number | null;
   onSave: (value: string) => void;
   type?: "text" | "select" | "number" | "date" | "boolean";
   options?: { value: string; label: string }[];
   placeholder?: string;
+  suggestions?: string[];
+  isSelected?: boolean;
+  onCellClick?: (e: React.MouseEvent) => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [value, setValue] = useState(String(initialValue || ""));
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const startEditing = () => {
     setValue(String(initialValue || ""));
     setIsEditing(true);
+    setShowSuggestions(true);
+  };
+
+  const handleClick = (e: React.MouseEvent) => {
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
+      e.preventDefault();
+      onCellClick?.(e);
+    } else {
+      startEditing();
+    }
   };
 
   useEffect(() => {
@@ -473,8 +502,18 @@ function EditableCell({
     }
   }, [isEditing]);
 
+  // Filter suggestions based on current value
+  const filteredSuggestions = useMemo(() => {
+    if (!suggestions || suggestions.length === 0) return [];
+    const searchValue = value.toLowerCase();
+    return suggestions
+      .filter(s => s && s.toLowerCase().includes(searchValue) && s !== String(initialValue))
+      .slice(0, 8); // Limit to 8 suggestions
+  }, [suggestions, value, initialValue]);
+
   const handleSave = () => {
     setIsEditing(false);
+    setShowSuggestions(false);
     if (value !== String(initialValue || "")) {
       onSave(value);
     }
@@ -486,7 +525,15 @@ function EditableCell({
     } else if (e.key === "Escape") {
       setValue(String(initialValue || ""));
       setIsEditing(false);
+      setShowSuggestions(false);
     }
+  };
+
+  const handleSelectSuggestion = (suggestion: string) => {
+    setValue(suggestion);
+    onSave(suggestion);
+    setIsEditing(false);
+    setShowSuggestions(false);
   };
 
   if (isEditing) {
@@ -543,17 +590,52 @@ function EditableCell({
       );
     }
 
+    // Text/number/date input with suggestions
+    const shouldShowSuggestions = showSuggestions && 
+      filteredSuggestions.length > 0 && 
+      type !== "date";
+
     return (
-      <input
-        ref={inputRef}
-        type={type === "number" ? "number" : type === "date" ? "date" : "text"}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onBlur={handleSave}
-        onKeyDown={handleKeyDown}
-        className="h-full w-full px-3 py-2 text-[13px] bg-background border-2 border-blue-500 rounded-none outline-none"
-        placeholder={placeholder}
-      />
+      <div ref={containerRef} className="relative h-full w-full">
+        <input
+          ref={inputRef}
+          type={type === "number" ? "text" : type === "date" ? "date" : "text"}
+          inputMode={type === "number" ? "decimal" : undefined}
+          value={value}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setShowSuggestions(true);
+          }}
+          onBlur={(e) => {
+            // Delay to allow clicking on suggestions
+            setTimeout(() => {
+              if (!containerRef.current?.contains(document.activeElement)) {
+                handleSave();
+              }
+            }, 150);
+          }}
+          onKeyDown={handleKeyDown}
+          className="h-full w-full px-3 py-2 text-[13px] bg-background border-2 border-blue-500 rounded-none outline-none"
+          placeholder={placeholder}
+        />
+        {shouldShowSuggestions && (
+          <div className="absolute top-full left-0 right-0 z-50 mt-0.5 bg-popover border border-border rounded-md shadow-lg max-h-48 overflow-y-auto">
+            {filteredSuggestions.map((suggestion, index) => (
+              <button
+                key={index}
+                type="button"
+                className="w-full px-3 py-1.5 text-[13px] text-left hover:bg-muted transition-colors"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  handleSelectSuggestion(suggestion);
+                }}
+              >
+                {suggestion}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     );
   }
 
@@ -568,13 +650,133 @@ function EditableCell({
 
   return (
     <div
-      onClick={startEditing}
-      className="cursor-text h-full w-full flex items-center px-3 py-2 hover:bg-muted/50 transition-colors"
+      onClick={handleClick}
+      data-cell-selectable
+      className={cn(
+        "cursor-text h-full w-full flex items-center px-3 py-2 hover:bg-muted/50 transition-colors",
+        isSelected && "bg-blue-500/20 ring-2 ring-blue-500 ring-inset"
+      )}
     >
       <span className={cn("text-[13px]", !displayValue && "text-muted-foreground/50")}>
         {displayValue || placeholder || "—"}
       </span>
     </div>
+  );
+}
+
+// Preset colors for groups
+const PRESET_COLORS = [
+  "#3B82F6", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#EC4899",
+  "#06B6D4", "#84CC16", "#F97316", "#6366F1", "#14B8A6", "#A855F7",
+];
+
+// Create Group Dialog Component
+function CreateGroupDialog({
+  isOpen,
+  onClose,
+  onGroupCreated,
+  participantCount,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onGroupCreated: (groupId: string) => void;
+  participantCount: number;
+}) {
+  const [name, setName] = useState("");
+  const [color, setColor] = useState(PRESET_COLORS[0]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setName("");
+      setColor(PRESET_COLORS[Math.floor(Math.random() * PRESET_COLORS.length)]);
+    }
+  }, [isOpen]);
+
+  const handleSubmit = async () => {
+    if (!name.trim()) {
+      toast.error("Group name is required");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const result = await api.createTesterGroup({
+        name: name.trim(),
+        color,
+      });
+      if (result.success && result.data) {
+        onGroupCreated(result.data.id);
+      } else {
+        toast.error(result.message || "Failed to create group");
+      }
+    } catch (error) {
+      console.error("Failed to create group:", error);
+      toast.error("Failed to create group");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open={isOpen} onOpenChange={onClose}>
+      <DialogContent className="max-w-[400px]">
+        <DialogHeader>
+          <DialogTitle>Create New Group</DialogTitle>
+          <DialogDescription>
+            Create a new group and add {participantCount} selected participant{participantCount !== 1 ? "s" : ""} to it.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 py-2">
+          <div className="space-y-2">
+            <Label htmlFor="group-name" className="text-xs">Group Name</Label>
+            <Input
+              id="group-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Enter group name"
+              className="text-[13px] h-9"
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !isSubmitting) {
+                  handleSubmit();
+                }
+              }}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label className="text-xs">Color</Label>
+            <div className="flex flex-wrap gap-2">
+              {PRESET_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setColor(c)}
+                  className={cn(
+                    "size-7 rounded-md border-2 transition-all",
+                    color === c
+                      ? "border-foreground scale-110"
+                      : "border-border hover:border-foreground/50"
+                  )}
+                  style={{ backgroundColor: c }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
+            Cancel
+          </Button>
+          <Button onClick={handleSubmit} disabled={isSubmitting || !name.trim()}>
+            {isSubmitting ? "Creating..." : "Create & Add Participants"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -608,15 +810,30 @@ export default function ParticipantsPage() {
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [editingParticipant, setEditingParticipant] = useState<ExtendedParticipant | null>(null);
   const [isManageColumnsOpen, setIsManageColumnsOpen] = useState(false);
+  const [isManageGroupsOpen, setIsManageGroupsOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false);
+  const [pendingGroupParticipants, setPendingGroupParticipants] = useState<string[]>([]);
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
   // Table state
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [columnOrder, setColumnOrder] = useState<ColumnOrderState>([]);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [tablePrefsLoaded, setTablePrefsLoaded] = useState(false);
+  
+  // Drag state for column reordering
+  const [draggedColumn, setDraggedColumn] = useState<string | null>(null);
+  
+  // Cell selection state for copy/paste
+  interface CellSelection {
+    rowIndex: number;
+    columnId: string;
+  }
+  const [selectedCells, setSelectedCells] = useState<CellSelection[]>([]);
+  const [selectionAnchor, setSelectionAnchor] = useState<CellSelection | null>(null);
 
   const tablePrefsKey = "participants-table-prefs";
   const tableContainerRef = useRef<HTMLDivElement>(null);
@@ -659,7 +876,7 @@ export default function ParticipantsPage() {
     // Build filter params from active filters
     const statusFilter = activeFilters.find(f => f.key === "status");
     const groupFilter = activeFilters.find(f => f.key === "group_id");
-    
+
     try {
       const response = await api.getParticipants({
         page: currentPage,
@@ -672,11 +889,83 @@ export default function ParticipantsPage() {
       if (response.success && response.data) {
         const startingRowNumber = (currentPage - 1) * pageSize + 1;
         
-        const extendedParticipants: ExtendedParticipant[] = response.data.items.map((p, index) => ({
+        let extendedParticipants: ExtendedParticipant[] = response.data.items.map((p, index) => ({
           ...p,
           linked_products_count: p.linked_products_count,
           _rowNumber: startingRowNumber + index,
         }));
+        
+        // Apply client-side filters with AND logic (all filters must match)
+        extendedParticipants = extendedParticipants.filter(participant => {
+          return activeFilters.every(filter => {
+            if (filter.values.length === 0) return true;
+            
+            // Status filter - handled by backend, but verify client-side too
+            if (filter.key === "status") {
+              return filter.values.includes(participant.status);
+            }
+            
+            // Group filter - check against groups array (many-to-many)
+            if (filter.key === "group_id") {
+              const participantGroupIds = participant.groups?.map(g => g.id) || [];
+              // If participant has no groups and we're filtering, exclude them
+              if (participantGroupIds.length === 0) return false;
+              // Check if any of the participant's groups match the filter values
+              return filter.values.some(v => participantGroupIds.includes(v));
+            }
+            
+            // Name filter
+            if (filter.key === "full_name") {
+              const name = participant.full_name || 
+                `${participant.first_name || ""} ${participant.last_name || ""}`.trim() ||
+                participant.email.split("@")[0];
+              return filter.values.some(v => 
+                name.toLowerCase().includes(v.toLowerCase())
+              );
+            }
+            
+            // Email filter
+            if (filter.key === "email") {
+              return filter.values.some(v => 
+                participant.email.toLowerCase().includes(v.toLowerCase())
+              );
+            }
+            
+            // Phone filter
+            if (filter.key === "phone") {
+              const phone = participant.phone || "";
+              return filter.values.some(v => 
+                phone.includes(v)
+              );
+            }
+            
+            // Products filter
+            if (filter.key === "products") {
+              const count = participant.linked_products_count || 0;
+              return filter.values.some(v => String(count) === v);
+            }
+            
+            // Tests filter
+            if (filter.key === "tests") {
+              const count = participant.total_tests_completed || 0;
+              return filter.values.some(v => String(count) === v);
+            }
+            
+            // Earnings filter
+            if (filter.key === "earnings") {
+              const earnings = participant.total_earnings || 0;
+              return filter.values.some(v => Math.abs(earnings - parseFloat(v)) < 0.01);
+            }
+            
+            // Custom fields
+            const customValue = participant.custom_fields?.[filter.key];
+            if (customValue !== undefined && customValue !== null) {
+              return filter.values.some(v => String(customValue) === v);
+            }
+            
+            return false;
+          });
+        });
         
         if (loadMore) {
           setParticipants((prev) => [...prev, ...extendedParticipants]);
@@ -684,6 +973,9 @@ export default function ParticipantsPage() {
           setParticipants(extendedParticipants);
         }
         
+        // Update total based on filtered results
+        // Note: For accurate totals with client-side filtering, we'd need to fetch all and filter
+        // For now, we'll use the backend total as an approximation
         setTotal(response.data.total);
         setHasMore(currentPage * pageSize < response.data.total);
         
@@ -781,6 +1073,105 @@ export default function ParticipantsPage() {
     }
   }, [groups, fetchParticipants]);
 
+  // Cell selection handlers
+  const handleCellClick = useCallback((rowIndex: number, columnId: string, e: React.MouseEvent) => {
+    const newCell = { rowIndex, columnId };
+    
+    if (e.shiftKey && selectionAnchor) {
+      // Range selection - select all cells between anchor and current
+      const minRow = Math.min(selectionAnchor.rowIndex, rowIndex);
+      const maxRow = Math.max(selectionAnchor.rowIndex, rowIndex);
+      
+      const newSelection: CellSelection[] = [];
+      for (let r = minRow; r <= maxRow; r++) {
+        newSelection.push({ rowIndex: r, columnId });
+      }
+      setSelectedCells(newSelection);
+    } else if (e.metaKey || e.ctrlKey) {
+      // Toggle selection
+      const isSelected = selectedCells.some(c => c.rowIndex === rowIndex && c.columnId === columnId);
+      if (isSelected) {
+        setSelectedCells(selectedCells.filter(c => !(c.rowIndex === rowIndex && c.columnId === columnId)));
+      } else {
+        setSelectedCells([...selectedCells, newCell]);
+        setSelectionAnchor(newCell);
+      }
+    } else {
+      // Single selection
+      setSelectedCells([newCell]);
+      setSelectionAnchor(newCell);
+    }
+  }, [selectedCells, selectionAnchor]);
+
+  const isCellSelected = useCallback((rowIndex: number, columnId: string) => {
+    return selectedCells.some(c => c.rowIndex === rowIndex && c.columnId === columnId);
+  }, [selectedCells]);
+
+  // Handle paste event
+  useEffect(() => {
+    const handlePaste = async (e: ClipboardEvent) => {
+      if (selectedCells.length === 0) return;
+      
+      const pastedText = e.clipboardData?.getData("text");
+      if (!pastedText) return;
+
+      // Prevent default paste behavior
+      e.preventDefault();
+
+      // Split by newlines and tabs for multi-cell paste
+      const rows = pastedText.split("\n").filter(r => r.trim());
+      
+      if (rows.length === 0) return;
+
+      // Get the first selected cell as starting point
+      const sortedCells = [...selectedCells].sort((a, b) => a.rowIndex - b.rowIndex);
+      const startRowIndex = sortedCells[0].rowIndex;
+      const columnId = sortedCells[0].columnId;
+
+      // Apply pasted values to cells
+      for (let i = 0; i < rows.length; i++) {
+        const targetRowIndex = startRowIndex + i;
+        if (targetRowIndex >= participants.length) break;
+        
+        const participant = participants[targetRowIndex];
+        if (!participant) continue;
+
+        const value = rows[i].trim();
+        
+        // Determine if it's a standard field or custom field
+        const standardFields = ["full_name", "phone", "status"];
+        if (standardFields.includes(columnId)) {
+          await updateParticipantField(participant, columnId, value);
+        } else {
+          // Custom field
+          await updateParticipantField(participant, columnId, value);
+        }
+      }
+
+      // Clear selection after paste
+      setSelectedCells([]);
+      setSelectionAnchor(null);
+      toast.success(`Pasted data into ${Math.min(rows.length, participants.length - startRowIndex)} cell(s)`);
+    };
+
+    document.addEventListener("paste", handlePaste);
+    return () => document.removeEventListener("paste", handlePaste);
+  }, [selectedCells, participants, updateParticipantField]);
+
+  // Clear cell selection when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest("[data-cell-selectable]")) {
+        setSelectedCells([]);
+        setSelectionAnchor(null);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
   // Build columns dynamically
   const columns = useMemo<ColumnDef<ExtendedParticipant>[]>(() => {
     const statusOptions = [
@@ -789,6 +1180,23 @@ export default function ParticipantsPage() {
       { value: "inactive", label: "Inactive" },
       { value: "blocked", label: "Blocked" },
     ];
+
+    // Helper to get unique values for a column (for suggestions)
+    const getColumnSuggestions = (key: string, isCustomField = false): string[] => {
+      const values = new Set<string>();
+      for (const p of participants) {
+        let val: unknown;
+        if (isCustomField) {
+          val = p.custom_fields?.[key];
+        } else {
+          val = (p as unknown as Record<string, unknown>)[key];
+        }
+        if (val !== null && val !== undefined && val !== "") {
+          values.add(String(val));
+        }
+      }
+      return Array.from(values).sort();
+    };
 
     const baseColumns: ColumnDef<ExtendedParticipant>[] = [
       // Row number with checkbox
@@ -855,6 +1263,9 @@ export default function ParticipantsPage() {
               value={participant.full_name}
               onSave={(value) => updateParticipantField(participant, "full_name", value)}
               placeholder={name}
+              suggestions={getColumnSuggestions("full_name")}
+              isSelected={isCellSelected(row.index, "full_name")}
+              onCellClick={(e) => handleCellClick(row.index, "full_name", e)}
             />
           );
         },
@@ -886,6 +1297,9 @@ export default function ParticipantsPage() {
               value={participant.phone}
               onSave={(value) => updateParticipantField(participant, "phone", value)}
               placeholder="Add phone"
+              suggestions={getColumnSuggestions("phone")}
+              isSelected={isCellSelected(row.index, "phone")}
+              onCellClick={(e) => handleCellClick(row.index, "phone", e)}
             />
           );
         },
@@ -921,52 +1335,84 @@ export default function ParticipantsPage() {
           );
         },
       },
-      // Group column
+      // Groups column (multiple groups as tags)
       {
         id: "group",
-        accessorFn: (row) => row.group?.name,
-        header: "Group",
-        size: 150,
-        minSize: 100,
+        accessorFn: (row) => row.groups?.map((g) => g.name).join(", ") || row.group?.name,
+        header: "Groups",
+        size: 200,
+        minSize: 120,
         cell: ({ row }) => {
           const participant = row.original;
+          const participantGroups = participant.groups || (participant.group ? [participant.group] : []);
+          
           return (
-            <Select
-              value={participant.group_id || "none"}
-              onValueChange={(value) =>
-                updateParticipantField(participant, "group_id", value === "none" ? "" : value)
-              }
-            >
-              <SelectTrigger className="h-full w-full text-xs border-0 shadow-none rounded-none px-3 py-2 hover:bg-muted/50 focus:border-2 focus:border-blue-500 focus:ring-0 focus:ring-offset-0 !bg-transparent bg-transparent dark:!bg-transparent dark:bg-transparent [&>*]:!bg-transparent [&>*]:bg-transparent">
-                <SelectValue placeholder="Select group" className="!bg-transparent bg-transparent">
-                  {participant.group ? (
-                    <div className="flex items-center gap-2">
-                      <div
-                        className="size-2 rounded-full"
-                        style={{ backgroundColor: participant.group.color || "#3B82F6" }}
-                      />
-                      <span>{participant.group.name}</span>
-                    </div>
+            <Popover>
+              <PopoverTrigger asChild>
+                <button className="h-full w-full text-left px-3 py-1.5 hover:bg-muted/50 flex flex-wrap items-center gap-1 min-h-[32px]">
+                  {participantGroups.length > 0 ? (
+                    participantGroups.map((group) => (
+                      <span
+                        key={group.id}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] bg-foreground/10"
+                      >
+                        <span
+                          className="size-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: group.color || "#3B82F6" }}
+                        />
+                        {group.name}
+                      </span>
+                    ))
                   ) : (
-                    <span className="text-muted-foreground">—</span>
+                    <span className="text-muted-foreground text-xs">—</span>
                   )}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">None</SelectItem>
-                {groups.map((group) => (
-                  <SelectItem key={group.id} value={group.id}>
-                    <div className="flex items-center gap-2">
-                      <div
-                        className="size-2 rounded-full"
-                        style={{ backgroundColor: group.color || "#3B82F6" }}
-                      />
-                      {group.name}
-                    </div>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto min-w-[220px] max-w-[300px] p-0" align="start">
+                <div className="p-2">
+                  <div className="text-xs font-medium text-muted-foreground mb-2">
+                    Manage Groups
+                  </div>
+                  <div className="space-y-1 max-h-64 overflow-y-auto">
+                    {groups.length === 0 ? (
+                      <div className="px-2 py-4 text-center text-[12px] text-muted-foreground">
+                        No groups available
+                      </div>
+                    ) : (
+                      groups.map((group) => {
+                        const isInGroup = participantGroups.some((g) => g.id === group.id);
+                        return (
+                          <button
+                            key={group.id}
+                            onClick={async () => {
+                              if (isInGroup) {
+                                await api.bulkRemoveFromGroup([participant.id], group.id);
+                              } else {
+                                await api.bulkAddToGroup([participant.id], group.id);
+                              }
+                              fetchParticipants(false);
+                            }}
+                            className={cn(
+                              "w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[12px] text-left hover:bg-muted transition-colors",
+                              isInGroup && "bg-muted"
+                            )}
+                          >
+                            <div
+                              className="size-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: group.color || "#3B82F6" }}
+                            />
+                            <span className="flex-1 truncate">{group.name}</span>
+                            {isInGroup && (
+                              <HugeiconsIcon icon={Tick02Icon} size={14} className="text-foreground shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </PopoverContent>
+            </Popover>
           );
         },
       },
@@ -976,23 +1422,29 @@ export default function ParticipantsPage() {
     const visibleCustomColumns = customColumns.filter((col) => col.is_visible);
     
     for (const customCol of visibleCustomColumns) {
+      const colKey = customCol.key;
       baseColumns.push({
-        id: customCol.key,
-        accessorFn: (row) => row.custom_fields?.[customCol.key] as string | number | null,
+        id: colKey,
+        accessorFn: (row) => row.custom_fields?.[colKey] as string | number | null,
         header: customCol.name,
         size: 130,
         minSize: 80,
         cell: ({ row }) => {
           const participant = row.original;
-          const value = participant.custom_fields?.[customCol.key] as string | number | null;
+          const value = participant.custom_fields?.[colKey] as string | number | null;
           
           return (
             <EditableCell
               value={value}
-              onSave={(newValue) => updateParticipantField(participant, customCol.key, newValue)}
+              onSave={(newValue) => updateParticipantField(participant, colKey, newValue)}
               type={customCol.column_type}
               options={customCol.options}
               placeholder={`Add ${customCol.name.toLowerCase()}`}
+              suggestions={customCol.column_type === "text" || customCol.column_type === "number" 
+                ? getColumnSuggestions(colKey, true) 
+                : undefined}
+              isSelected={isCellSelected(row.index, colKey)}
+              onCellClick={(e) => handleCellClick(row.index, colKey, e)}
             />
           );
         },
@@ -1046,7 +1498,7 @@ export default function ParticipantsPage() {
     );
 
     return baseColumns;
-  }, [groups, customColumns, updateParticipantField]);
+  }, [groups, customColumns, updateParticipantField, participants, isCellSelected, handleCellClick]);
 
   // Load table preferences
   useEffect(() => {
@@ -1058,6 +1510,7 @@ export default function ParticipantsPage() {
         const prefs = JSON.parse(savedPrefs);
         if (prefs.columnSizing) setColumnSizing(prefs.columnSizing);
         if (prefs.columnVisibility) setColumnVisibility(prefs.columnVisibility);
+        if (prefs.columnOrder && prefs.columnOrder.length > 0) setColumnOrder(prefs.columnOrder);
       }
     } catch {
       // Ignore
@@ -1076,7 +1529,7 @@ export default function ParticipantsPage() {
     }
 
     saveTimeoutRef.current = setTimeout(() => {
-      const prefs = { columnSizing, columnVisibility };
+      const prefs = { columnSizing, columnVisibility, columnOrder };
       localStorage.setItem(tablePrefsKey, JSON.stringify(prefs));
     }, 500);
 
@@ -1085,7 +1538,7 @@ export default function ParticipantsPage() {
         clearTimeout(saveTimeoutRef.current);
       }
     };
-  }, [columnSizing, columnVisibility, tablePrefsLoaded]);
+  }, [columnSizing, columnVisibility, columnOrder, tablePrefsLoaded]);
 
   // Initialize table
   const table = useReactTable({
@@ -1095,6 +1548,7 @@ export default function ParticipantsPage() {
       sorting,
       columnSizing,
       columnVisibility,
+      columnOrder,
       rowSelection,
     },
     enableColumnResizing: true,
@@ -1102,6 +1556,7 @@ export default function ParticipantsPage() {
     onSortingChange: setSorting,
     onColumnSizingChange: setColumnSizing,
     onColumnVisibilityChange: setColumnVisibility,
+    onColumnOrderChange: setColumnOrder,
     onRowSelectionChange: setRowSelection,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -1125,6 +1580,82 @@ export default function ParticipantsPage() {
     setPage(1);
     setHasMore(true);
     fetchParticipants(false);
+  };
+
+  // Handle bulk add to group
+  const handleBulkAddToGroup = async (groupId: string) => {
+    const selectedIds = Object.keys(rowSelection)
+      .map((index) => participants[parseInt(index)]?.id)
+      .filter(Boolean);
+
+    if (selectedIds.length === 0) return;
+
+    try {
+      const result = await api.bulkAddToGroup(selectedIds, groupId);
+      if (result.success) {
+        toast.success(result.message || `Added ${selectedIds.length} participant(s) to group`);
+        setRowSelection({});
+        fetchParticipants(false);
+      } else {
+        toast.error(result.message || "Failed to add participants to group");
+      }
+    } catch (error) {
+      console.error("Bulk add to group error:", error);
+      toast.error("Failed to add participants to group");
+    }
+  };
+
+  // Handle bulk remove from group
+  const handleBulkRemoveFromGroup = async (groupId: string) => {
+    const selectedIds = Object.keys(rowSelection)
+      .map((index) => participants[parseInt(index)]?.id)
+      .filter(Boolean);
+
+    if (selectedIds.length === 0) return;
+
+    try {
+      const result = await api.bulkRemoveFromGroup(selectedIds, groupId);
+      if (result.success) {
+        toast.success(result.message || `Removed ${selectedIds.length} participant(s) from group`);
+        setRowSelection({});
+        fetchParticipants(false);
+      } else {
+        toast.error(result.message || "Failed to remove participants from group");
+      }
+    } catch (error) {
+      console.error("Bulk remove from group error:", error);
+      toast.error("Failed to remove participants from group");
+    }
+  };
+
+  // Handle opening create group dialog with selected participants
+  const handleOpenCreateGroupWithParticipants = () => {
+    const selectedIds = Object.keys(rowSelection)
+      .map((index) => participants[parseInt(index)]?.id)
+      .filter(Boolean);
+    
+    setPendingGroupParticipants(selectedIds);
+    setIsCreateGroupOpen(true);
+  };
+
+  // Handle group created - add pending participants to the new group
+  const handleGroupCreatedWithParticipants = async (groupId: string) => {
+    if (pendingGroupParticipants.length > 0) {
+      try {
+        const result = await api.bulkAddToGroup(pendingGroupParticipants, groupId);
+        if (result.success) {
+          toast.success(`Created group and added ${pendingGroupParticipants.length} participant(s)`);
+          setRowSelection({});
+          fetchParticipants(false);
+        }
+      } catch (error) {
+        console.error("Failed to add participants to new group:", error);
+        toast.error("Group created but failed to add participants");
+      }
+    }
+    setPendingGroupParticipants([]);
+    setIsCreateGroupOpen(false);
+    fetchGroups();
   };
 
   // Export to CSV
@@ -1193,6 +1724,10 @@ export default function ParticipantsPage() {
 
   const handleColumnsChange = () => {
     fetchCustomColumns();
+  };
+
+  const handleGroupsChange = () => {
+    fetchGroups();
   };
 
   const handleImportSuccess = () => {
@@ -1486,7 +2021,8 @@ export default function ParticipantsPage() {
           {/* Main table area */}
           <div className="flex-1 flex flex-col overflow-hidden min-w-0">
             {/* Toolbar */}
-            <div className="shrink-0 min-h-12 px-3 py-2 border-b-[0.5px] border-border bg-background flex items-center gap-1">
+            <div className="shrink-0 relative">
+              <div className="min-h-12 px-3 py-2 border-b-[0.5px] border-border bg-background flex items-center gap-1">
 
               {/* Filter button and tags */}
               <div className="flex flex-grow items-center gap-1 flex-wrap">
@@ -1550,12 +2086,110 @@ export default function ParticipantsPage() {
                     getFilterLabel={getFilterLabel}
                   />
                 ))}
-              </div>
+
+                {/* Clear all filters */}
+                {activeFilters.length > 0 && (
+                  <button
+                    onClick={() => setActiveFilters([])}
+                    className="text-[12px] text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded hover:bg-foreground/10 transition-colors"
+                  >
+                    Clear all
+                  </button>
+                )}
+            </div>
 
               {/* Selected actions */}
               {selectedCount > 0 && (
                 <div className="flex items-center gap-1 no-wrap">
                   <span className="text-[12px] text-foreground/70 font-medium no-wrap whitespace-nowrap">{selectedCount} Selected</span>
+                  
+                  {/* Add to Group */}
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 cursor-pointer bg-foreground/10! hover:bg-foreground/15!"
+                      >
+                        <HugeiconsIcon icon={Add01Icon} size={14} className="mr-1" />
+                        Add to Group
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-auto min-w-[200px] max-w-[280px] p-0" align="start">
+                      <div className="p-1">
+                        <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                          Select a group
+                        </div>
+                        <div className="max-h-64 overflow-y-auto">
+                          {groups.map((group) => (
+                            <button
+                              key={group.id}
+                              onClick={() => handleBulkAddToGroup(group.id)}
+                              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left hover:bg-muted transition-colors"
+                            >
+                              <div
+                                className="size-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: group.color || "#3B82F6" }}
+                              />
+                              <span className="truncate">{group.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                        <div className="border-t border-border mt-1 pt-1">
+                          <button
+                            onClick={handleOpenCreateGroupWithParticipants}
+                            className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left hover:bg-muted transition-colors text-blue-600 dark:text-blue-400"
+                          >
+                            <HugeiconsIcon icon={Add01Icon} size={14} className="shrink-0" />
+                            <span>Create new group</span>
+                          </button>
+                        </div>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+
+                  {/* Remove from Group */}
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 cursor-pointer bg-foreground/10! hover:bg-foreground/15!"
+                      >
+                        <HugeiconsIcon icon={MinusSignIcon} size={14} className="mr-1" />
+                        Remove from Group
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-auto min-w-[200px] max-w-[280px] p-0" align="start">
+                      <div className="p-1">
+                        <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                          Select a group to remove from
+                        </div>
+                        <div className="max-h-64 overflow-y-auto">
+                          {groups.length === 0 ? (
+                            <div className="px-2 py-4 text-center text-[13px] text-muted-foreground">
+                              No groups available
+                            </div>
+                          ) : (
+                            groups.map((group) => (
+                              <button
+                                key={group.id}
+                                onClick={() => handleBulkRemoveFromGroup(group.id)}
+                                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left hover:bg-muted transition-colors"
+                              >
+                                <div
+                                  className="size-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: group.color || "#3B82F6" }}
+                      />
+                                <span className="truncate">{group.name}</span>
+                              </button>
+                            ))
+                          )}
+                    </div>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+
                   <Button
                     variant="ghost"
                     size="sm"
@@ -1620,6 +2254,21 @@ export default function ParticipantsPage() {
                   <TooltipContent>Export CSV</TooltipContent>
                 </Tooltip>
 
+                {/* Group management */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 cursor-pointer"
+                      onClick={() => setIsManageGroupsOpen(true)}
+                    >
+                      <HugeiconsIcon icon={UserGroupIcon} size={18} />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Manage Groups</TooltipContent>
+                </Tooltip>
+
                 {/* Column settings */}
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -1635,6 +2284,19 @@ export default function ParticipantsPage() {
                   <TooltipContent>Manage Columns</TooltipContent>
                 </Tooltip>
               </div>
+              </div>
+              
+              {/* Loading progress bar */}
+              {isLoading && (
+                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-500/20 overflow-hidden">
+                  <div 
+                    className="h-full bg-blue-500"
+                    style={{
+                      animation: "progressBar 3s ease-out forwards",
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Table container - scrollable */}
@@ -1679,10 +2341,56 @@ export default function ParticipantsPage() {
                             const isSorted = header.column.getIsSorted();
                             const isLastHeader = headerIndex === headerGroup.headers.length - 1;
                             const isFirstColumn = header.column.id === "rowNumber";
+                            const isDraggable = !isFirstColumn;
+                            const isDragTarget = draggedColumn === header.column.id;
 
                             return (
                               <th
                                 key={header.id}
+                                draggable={isDraggable}
+                                onDragStart={(e) => {
+                                  if (!isDraggable) return;
+                                  setDraggedColumn(header.column.id);
+                                  e.dataTransfer.effectAllowed = "move";
+                                  e.dataTransfer.setData("text/plain", header.column.id);
+                                }}
+                                onDragOver={(e) => {
+                                  if (!isDraggable || !draggedColumn || draggedColumn === header.column.id) return;
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = "move";
+                                }}
+                                onDragEnter={(e) => {
+                                  if (!isDraggable || !draggedColumn || draggedColumn === header.column.id) return;
+                                  e.preventDefault();
+                                }}
+                                onDrop={(e) => {
+                                  if (!isDraggable || !draggedColumn) return;
+                                  e.preventDefault();
+                                  
+                                  const fromColumnId = draggedColumn;
+                                  const toColumnId = header.column.id;
+                                  
+                                  if (fromColumnId === toColumnId) return;
+                                  
+                                  const currentOrder = columnOrder.length > 0 
+                                    ? columnOrder 
+                                    : table.getAllLeafColumns().map(c => c.id);
+                                  
+                                  const fromIndex = currentOrder.indexOf(fromColumnId);
+                                  const toIndex = currentOrder.indexOf(toColumnId);
+                                  
+                                  if (fromIndex === -1 || toIndex === -1) return;
+                                  
+                                  const newOrder = [...currentOrder];
+                                  newOrder.splice(fromIndex, 1);
+                                  newOrder.splice(toIndex, 0, fromColumnId);
+                                  
+                                  setColumnOrder(newOrder);
+                                  setDraggedColumn(null);
+                                }}
+                                onDragEnd={() => {
+                                  setDraggedColumn(null);
+                                }}
                                 className={cn(
                                   "relative text-left text-xs font-medium text-muted-foreground",
                                   "py-2 bg-muted",
@@ -1690,7 +2398,10 @@ export default function ParticipantsPage() {
                                   "border-b border-border",
                                   !isLastHeader && "border-r border-border/60",
                                   isFirstColumn && "sticky left-0 z-30 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]",
-                                  canSort && "cursor-pointer select-none hover:bg-muted/50"
+                                  canSort && "cursor-pointer select-none hover:bg-muted/50",
+                                  isDraggable && "cursor-grab active:cursor-grabbing",
+                                  isDragTarget && "opacity-50",
+                                  draggedColumn && draggedColumn !== header.column.id && isDraggable && "border-l-2 border-l-primary/50"
                                 )}
                                 style={{ width: header.getSize() }}
                                 onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
@@ -1783,7 +2494,10 @@ export default function ParticipantsPage() {
                     )}
                     {!hasMore && participants.length > 0 && (
                       <span className="text-xs text-muted-foreground">
-                        All {total} participants loaded
+                        {activeFilters.length > 0 
+                          ? `${participants.length} participant${participants.length !== 1 ? 's' : ''} matching filters`
+                          : `All ${participants.length} participants loaded`
+                        }
                       </span>
                     )}
                   </div>
@@ -1811,6 +2525,25 @@ export default function ParticipantsPage() {
             onColumnVisibilityChange={(columnId, isVisible) => {
               setColumnVisibility((prev) => ({ ...prev, [columnId]: isVisible }));
             }}
+          />
+
+          {/* Manage Groups Dialog */}
+          <ManageGroupsDialog
+            isOpen={isManageGroupsOpen}
+            onClose={() => setIsManageGroupsOpen(false)}
+            groups={groups}
+            onGroupsChange={handleGroupsChange}
+          />
+
+          {/* Create Group Dialog (for bulk add) */}
+          <CreateGroupDialog
+            isOpen={isCreateGroupOpen}
+            onClose={() => {
+              setIsCreateGroupOpen(false);
+              setPendingGroupParticipants([]);
+            }}
+            onGroupCreated={handleGroupCreatedWithParticipants}
+            participantCount={pendingGroupParticipants.length}
           />
         </div>
       </MainPanel>

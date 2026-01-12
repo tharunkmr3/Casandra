@@ -196,6 +196,7 @@ export interface Participant {
   created_at: string;
   updated_at: string;
   group?: TesterGroup | null;
+  groups?: TesterGroup[]; // Multiple groups from memberships
   total_earnings?: number;
 }
 
@@ -1065,6 +1066,32 @@ class ApiClient {
   async deleteTesterGroup(id: string): Promise<ApiResponse> {
     return this.request(`/api/participants/groups/${id}`, {
       method: "DELETE",
+    });
+  }
+
+  // Bulk group operations
+  async bulkAddToGroup(testerIds: string[], groupId: string): Promise<ApiResponse> {
+    return this.request("/api/participants/bulk/add-to-group", {
+      method: "POST",
+      body: JSON.stringify({ tester_ids: testerIds, group_id: groupId }),
+    });
+  }
+
+  async bulkRemoveFromGroup(testerIds: string[], groupId: string): Promise<ApiResponse> {
+    return this.request("/api/participants/bulk/remove-from-group", {
+      method: "POST",
+      body: JSON.stringify({ tester_ids: testerIds, group_id: groupId }),
+    });
+  }
+
+  async getParticipantGroups(testerId: string): Promise<ApiResponse<TesterGroup[]>> {
+    return this.request(`/api/participants/${testerId}/groups`);
+  }
+
+  async bulkGetParticipantGroups(testerIds: string[]): Promise<ApiResponse<Record<string, TesterGroup[]>>> {
+    return this.request("/api/participants/bulk/get-groups", {
+      method: "POST",
+      body: JSON.stringify({ tester_ids: testerIds }),
     });
   }
 

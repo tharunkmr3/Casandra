@@ -31,7 +31,7 @@ interface FormData {
   first_name: string;
   last_name: string;
   phone: string;
-  group_id: string;
+  group_ids: string[];
   status: string;
   custom_fields: Record<string, string>;
 }
@@ -48,7 +48,7 @@ export function AddParticipantPanel({
     first_name: "",
     last_name: "",
     phone: "",
-    group_id: "",
+    group_ids: [],
     status: "pending",
     custom_fields: {},
   });
@@ -89,12 +89,16 @@ export function AddParticipantPanel({
           }
         }
 
+        // Get group IDs from groups array or fall back to single group_id
+        const groupIds = participant.groups?.map((g) => g.id) || 
+          (participant.group_id ? [participant.group_id] : []);
+        
         setFormData({
           email: participant.email || "",
           first_name: participant.first_name || "",
           last_name: participant.last_name || "",
           phone: participant.phone || "",
-          group_id: participant.group_id || "",
+          group_ids: groupIds,
           status: participant.status || "pending",
           custom_fields: customFieldValues,
         });
@@ -104,7 +108,7 @@ export function AddParticipantPanel({
           first_name: "",
           last_name: "",
           phone: "",
-          group_id: "",
+          group_ids: [],
           status: "pending",
           custom_fields: {},
         });
@@ -161,15 +165,43 @@ export function AddParticipantPanel({
         first_name: formData.first_name || undefined,
         last_name: formData.last_name || undefined,
         phone: formData.phone || undefined,
-        group_id: formData.group_id || undefined,
         status: formData.status as Participant["status"],
         custom_fields: formData.custom_fields,
       };
 
+      let participantId: string;
+
       if (isEditing && participant) {
         await api.updateParticipant(participant.id, payload);
+        participantId = participant.id;
+
+        // Get current groups and update memberships
+        const currentGroups = participant.groups?.map((g) => g.id) || 
+          (participant.group_id ? [participant.group_id] : []);
+        
+        // Remove from groups that were unchecked
+        for (const groupId of currentGroups) {
+          if (!formData.group_ids.includes(groupId)) {
+            await api.bulkRemoveFromGroup([participantId], groupId);
+          }
+        }
+        
+        // Add to new groups
+        for (const groupId of formData.group_ids) {
+          if (!currentGroups.includes(groupId)) {
+            await api.bulkAddToGroup([participantId], groupId);
+          }
+        }
       } else {
-        await api.createParticipant(payload);
+        const result = await api.createParticipant(payload);
+        if (result.success && result.data) {
+          participantId = result.data.id;
+          
+          // Add to selected groups
+          for (const groupId of formData.group_ids) {
+            await api.bulkAddToGroup([participantId], groupId);
+          }
+        }
       }
 
       onSuccess();
@@ -406,31 +438,45 @@ export function AddParticipantPanel({
               </Select>
             </div>
 
-            {/* Group */}
+            {/* Groups */}
             <div className={fieldRowClassName}>
-              <Label className={labelClassName}>Group</Label>
-              <Select
-                value={formData.group_id || "none"}
-                onValueChange={(value) => updateField("group_id", value === "none" ? "" : value)}
-              >
-                <SelectTrigger className={selectTriggerClassName}>
-                  <SelectValue placeholder="Select group" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No Group</SelectItem>
-                  {groups.map((group) => (
-                    <SelectItem key={group.id} value={group.id}>
-                      <div className="flex items-center gap-2">
-                        <div
-                          className="size-2 rounded-full"
-                          style={{ backgroundColor: group.color || "#3B82F6" }}
-                        />
-                        {group.name}
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label className={labelClassName}>Groups</Label>
+              <div className="flex-1">
+                {groups.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-1">No groups available</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {groups.map((group) => {
+                      const isSelected = formData.group_ids.includes(group.id);
+                      return (
+                        <button
+                          key={group.id}
+                          type="button"
+                          onClick={() => {
+                            if (isSelected) {
+                              updateField("group_ids", formData.group_ids.filter((id) => id !== group.id));
+                            } else {
+                              updateField("group_ids", [...formData.group_ids, group.id]);
+                            }
+                          }}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors",
+                            isSelected
+                              ? "bg-foreground/15 text-foreground"
+                              : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          )}
+                        >
+                          <div
+                            className="size-2 rounded-full shrink-0"
+                            style={{ backgroundColor: group.color || "#3B82F6" }}
+                          />
+                          {group.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </section>
