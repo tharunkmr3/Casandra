@@ -74,6 +74,12 @@
   "build": {
     "appId": "com.casandra.app",
     "productName": "Casandra",
+    "protocols": [
+      {
+        "name": "Casandra OAuth",
+        "schemes": ["casandra"]
+      }
+    ],
     "directories": {
       "output": "dist"
     },
