@@ -119,7 +119,14 @@ else
     print_warning "Skipping dependency installation"
 fi
 
-# Step 3: Build Next.js app with standalone output
+# Step 3: Clean Next.js/Turbopack cache (prevent cache corruption issues)
+print_step "Cleaning Next.js and Turbopack cache..."
+rm -rf .next
+find . -type d -name ".turbo" -exec rm -rf {} + 2>/dev/null || true
+find . -type d -name "node_modules/.cache" -exec rm -rf {} + 2>/dev/null || true
+print_success "Cache cleaned"
+
+# Step 4: Build Next.js app with standalone output
 print_step "Building Next.js application..."
 if command -v bun &> /dev/null; then
     bun run build
@@ -135,7 +142,7 @@ if [ ! -d ".next/standalone" ]; then
 fi
 print_success "Next.js build complete (standalone output)"
 
-# Step 4: Verify required files exist
+# Step 5: Verify required files exist
 print_step "Verifying build artifacts..."
 
 if [ ! -f ".next/standalone/server.js" ]; then
@@ -155,7 +162,19 @@ fi
 
 print_success "All required build artifacts verified"
 
-# Step 5: Build Electron app
+# Step 6: Load environment variables for code signing (if .env.production exists)
+if [ -f ".env.production" ]; then
+    print_step "Loading production environment variables..."
+    set -a
+    source .env.production
+    set +a
+    print_success "Environment variables loaded"
+else
+    print_warning ".env.production not found - code signing may not work"
+    print_warning "See PRODUCTION_BUILD_SETUP.md for setup instructions"
+fi
+
+# Step 7: Build Electron app
 print_step "Building Electron application..."
 
 BUILDER_CMD=""
@@ -163,6 +182,19 @@ if command -v bun &> /dev/null; then
     BUILDER_CMD="bun x electron-builder"
 else
     BUILDER_CMD="npx electron-builder"
+fi
+
+# Check for macOS code signing requirements
+if [[ "$TARGET_PLATFORM" == "mac" ]] || [[ "$TARGET_PLATFORM" == "all" ]] || [[ "$TARGET_PLATFORM" == "" ]]; then
+    if [ -z "$APPLE_TEAM_ID" ]; then
+        print_warning "APPLE_TEAM_ID not set - code signing may fail"
+        print_warning "Set it in .env.production or export it before running this script"
+    fi
+    
+    if [ -z "$APPLE_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PASSWORD" ]; then
+        print_warning "Notarization credentials not set - app will be signed but not notarized"
+        print_warning "Set APPLE_ID and APPLE_APP_SPECIFIC_PASSWORD in .env.production for notarization"
+    fi
 fi
 
 case $TARGET_PLATFORM in
@@ -190,7 +222,7 @@ esac
 
 print_success "Electron build complete"
 
-# Step 6: Show output
+# Step 8: Show output
 echo ""
 echo "╔════════════════════════════════════════════╗"
 echo "║           Build Complete! 🎉               ║"

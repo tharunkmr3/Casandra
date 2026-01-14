@@ -27,14 +27,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { api, type TesterGroup } from "@/lib/api";
+import { api, type ParticipantGroup } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 interface ManageGroupsDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  groups: TesterGroup[];
+  groups: ParticipantGroup[];
   onGroupsChange: () => void;
 }
 
@@ -53,7 +53,7 @@ function GroupFormDialog({
   isOpen: boolean;
   onClose: () => void;
   onSave: () => void;
-  group?: TesterGroup | null;
+  group?: ParticipantGroup | null;
 }) {
   const [name, setName] = useState("");
   const [color, setColor] = useState(PRESET_COLORS[0]);
@@ -82,7 +82,7 @@ function GroupFormDialog({
     setIsSubmitting(true);
     try {
       if (isEditing && group) {
-        const result = await api.updateTesterGroup(group.id, {
+        const result = await api.updateParticipantGroup(group.id, {
           name: name.trim(),
           color,
         });
@@ -94,7 +94,7 @@ function GroupFormDialog({
           toast.error(result.message || "Failed to update group");
         }
       } else {
-        const result = await api.createTesterGroup({
+        const result = await api.createParticipantGroup({
           name: name.trim(),
           color,
         });
@@ -185,9 +185,9 @@ export function ManageGroupsDialog({
   groups,
   onGroupsChange,
 }: ManageGroupsDialogProps) {
-  const [localGroups, setLocalGroups] = useState<TesterGroup[]>([]);
+  const [localGroups, setLocalGroups] = useState<ParticipantGroup[]>([]);
   const [isFormOpen, setIsFormOpen] = useState(false);
-  const [editingGroup, setEditingGroup] = useState<TesterGroup | null>(null);
+  const [editingGroup, setEditingGroup] = useState<ParticipantGroup | null>(null);
   const [deleteGroupId, setDeleteGroupId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -204,7 +204,7 @@ export function ManageGroupsDialog({
     setIsFormOpen(true);
   };
 
-  const handleOpenEdit = (group: TesterGroup) => {
+  const handleOpenEdit = (group: ParticipantGroup) => {
     setEditingGroup(group);
     setIsFormOpen(true);
   };
@@ -223,7 +223,7 @@ export function ManageGroupsDialog({
 
     setIsDeleting(true);
     try {
-      await api.deleteTesterGroup(deleteGroupId);
+      await api.deleteParticipantGroup(deleteGroupId);
       toast.success("Group deleted successfully");
       setDeleteGroupId(null);
       onGroupsChange();
@@ -242,7 +242,7 @@ export function ManageGroupsDialog({
           <DialogHeader>
             <DialogTitle>Manage Groups</DialogTitle>
             <DialogDescription>
-              Create and manage participant groups. Groups help organize your testers.
+              Create and manage participant groups. Groups help organize your participants.
             </DialogDescription>
           </DialogHeader>
 
@@ -265,9 +265,9 @@ export function ManageGroupsDialog({
                     />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium truncate">{group.name}</p>
-                      {group.tester_count !== undefined && (
+                      {group.participant_count !== undefined && (
                         <p className="text-xs text-muted-foreground">
-                          {group.tester_count} participant{group.tester_count !== 1 ? "s" : ""}
+                          {group.participant_count} participant{group.participant_count !== 1 ? "s" : ""}
                         </p>
                       )}
                     </div>

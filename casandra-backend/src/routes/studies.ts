@@ -31,7 +31,7 @@ interface Study {
   reward_type: "cash" | "giftcard" | "none";
   reward_amount: number | null;
   reward_vendor_id: string | null;
-  tester_group_id: string | null;
+  participant_group_id: string | null;
   target_audience: TargetAudienceMember[] | null;
   ask_for_availability: boolean;
   created_by: string;
@@ -88,6 +88,16 @@ router.get(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<PaginatedResponse<StudyWithDetails>>>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const page = parseInt(req.query.page as string) || 1;
       const limit = parseInt(req.query.limit as string) || 10;
       const status = req.query.status as string;
@@ -99,6 +109,7 @@ router.get(
       let query = supabaseAdmin
         .from("studies")
         .select("*, products!inner(id, name, logo_url)", { count: "exact" })
+        .eq("created_by", userId) // Filter by owner
         .order("created_at", { ascending: false })
         .range(offset, offset + limit - 1);
 
@@ -173,12 +184,23 @@ router.get(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<StudyWithDetails>>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
 
       const { data: study, error } = await supabaseAdmin
         .from("studies")
         .select("*, products!inner(id, name, logo_url)")
         .eq("id", id)
+        .eq("created_by", userId) // Filter by owner
         .single();
 
       if (error) {
@@ -241,7 +263,7 @@ router.post(
         reward_type,
         reward_amount,
         reward_vendor_id,
-        tester_group_id,
+        participant_group_id,
       } = req.body;
       const userId = req.user!.id;
 
@@ -267,7 +289,7 @@ router.post(
           reward_type: reward_type || "none",
           reward_amount: reward_amount || null,
           reward_vendor_id: reward_vendor_id || null,
-          tester_group_id: tester_group_id || null,
+          participant_group_id: participant_group_id || null,
           created_by: userId,
           status: "draft",
         })
@@ -305,6 +327,16 @@ router.put(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<Study>>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
       const {
         name,
@@ -322,7 +354,7 @@ router.put(
         reward_type,
         reward_amount,
         reward_vendor_id,
-        tester_group_id,
+        participant_group_id,
         ask_for_availability,
         target_audience,
       } = req.body;
@@ -345,12 +377,13 @@ router.put(
           reward_type,
           reward_amount,
           reward_vendor_id,
-          tester_group_id,
+          participant_group_id,
           ask_for_availability,
           target_audience,
           updated_at: new Date().toISOString(),
         })
         .eq("id", id)
+        .eq("created_by", userId) // Filter by owner
         .select()
         .single();
 
@@ -385,12 +418,22 @@ router.delete(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
       const permanent = req.query.permanent === "true";
 
       if (permanent) {
         // Permanent delete
-        const { error } = await supabaseAdmin.from("studies").delete().eq("id", id);
+        const { error } = await supabaseAdmin.from("studies").delete().eq("id", id).eq("created_by", userId);
 
         if (error) {
           res.status(400).json({
@@ -410,7 +453,8 @@ router.delete(
         const { error } = await supabaseAdmin
           .from("studies")
           .update({ deleted_at: new Date().toISOString() })
-          .eq("id", id);
+          .eq("id", id)
+          .eq("created_by", userId);
 
         if (error) {
           res.status(400).json({
@@ -443,6 +487,16 @@ router.get(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<PaginatedResponse<StudyWithDetails>>>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const page = parseInt(req.query.page as string) || 1;
       const limit = parseInt(req.query.limit as string) || 50;
       const offset = (page - 1) * limit;
@@ -450,6 +504,7 @@ router.get(
       const { data: studies, error, count } = await supabaseAdmin
         .from("studies")
         .select("*, products!inner(id, name, logo_url)", { count: "exact" })
+        .eq("created_by", userId) // Filter by owner
         .not("deleted_at", "is", null)
         .order("deleted_at", { ascending: false })
         .range(offset, offset + limit - 1);
@@ -506,12 +561,23 @@ router.post(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<Study>>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
 
       const { data: study, error } = await supabaseAdmin
         .from("studies")
         .update({ deleted_at: null })
         .eq("id", id)
+        .eq("created_by", userId) // Filter by owner
         .select()
         .single();
 
@@ -546,9 +612,20 @@ router.delete(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { error } = await supabaseAdmin
         .from("studies")
         .delete()
+        .eq("created_by", userId) // Filter by owner
         .not("deleted_at", "is", null);
 
       if (error) {
@@ -581,7 +658,35 @@ router.post(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<StudyContent>>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
+
+      // Verify study belongs to user
+      const { data: study } = await supabaseAdmin
+        .from("studies")
+        .select("id")
+        .eq("id", id)
+        .eq("created_by", userId)
+        .single();
+
+      if (!study) {
+        res.status(404).json({
+          success: false,
+          message: "Study not found",
+          error: "NOT_FOUND",
+        });
+        return;
+      }
+
       const {
         content_type,
         title,
@@ -747,12 +852,23 @@ router.get(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
 
       const { data: study, error } = await supabaseAdmin
         .from("studies")
         .select("task_flow")
         .eq("id", id)
+        .eq("created_by", userId) // Filter by owner
         .single();
 
       if (error) {
@@ -786,6 +902,16 @@ router.put(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
       const { nodes, edges } = req.body;
 
@@ -796,6 +922,7 @@ router.put(
           updated_at: new Date().toISOString(),
         })
         .eq("id", id)
+        .eq("created_by", userId) // Filter by owner
         .select("task_flow")
         .single();
 
@@ -832,7 +959,35 @@ router.get(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
+
+      // Verify study belongs to user
+      const { data: study } = await supabaseAdmin
+        .from("studies")
+        .select("id")
+        .eq("id", id)
+        .eq("created_by", userId)
+        .single();
+
+      if (!study) {
+        res.status(404).json({
+          success: false,
+          message: "Study not found",
+          error: "NOT_FOUND",
+        });
+        return;
+      }
+
       const page = parseInt(req.query.page as string) || 1;
       const limit = parseInt(req.query.limit as string) || 50;
       const status = req.query.status as string;
@@ -841,7 +996,7 @@ router.get(
 
       let query = supabaseAdmin
         .from("study_responses")
-        .select("*, testers(id, email, full_name, first_name, last_name)", { count: "exact" })
+        .select("*, participants(id, email, full_name, first_name, last_name)", { count: "exact" })
         .eq("study_id", id)
         .order("created_at", { ascending: false })
         .range(offset, offset + limit - 1);
@@ -866,11 +1021,11 @@ router.get(
         return;
       }
 
-      // Transform response to include tester info
+      // Transform response to include participant info
       const transformedResponses = (responses || []).map((response) => ({
         ...response,
-        tester: response.testers,
-        testers: undefined,
+        participant: response.participants,
+        participants: undefined,
       }));
 
       res.json({
@@ -905,7 +1060,7 @@ router.get(
 
       const { data: response, error } = await supabaseAdmin
         .from("study_responses")
-        .select("*, testers(id, email, full_name, first_name, last_name)")
+        .select("*, participants(id, email, full_name, first_name, last_name)")
         .eq("id", responseId)
         .single();
 
@@ -923,8 +1078,8 @@ router.get(
         message: "Response retrieved successfully",
         data: {
           ...response,
-          tester: response.testers,
-          testers: undefined,
+          participant: response.participants,
+          participants: undefined,
         },
       });
     } catch (err) {
@@ -945,7 +1100,7 @@ router.post(
     try {
       const { id } = req.params;
       const {
-        tester_id,
+        participant_id,
         participant_name,
         participant_email,
         answers,
@@ -977,7 +1132,7 @@ router.post(
         .from("study_responses")
         .insert({
           study_id: id,
-          tester_id: tester_id || null,
+          participant_id: participant_id || null,
           participant_name: participant_name || null,
           participant_email: participant_email || null,
           answers: answers || {},
@@ -1110,13 +1265,24 @@ router.get(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
 
-      // Get study
+      // Get study (verify ownership)
       const { data: study, error: studyError } = await supabaseAdmin
         .from("studies")
         .select("*")
         .eq("id", id)
+        .eq("created_by", userId) // Filter by owner
         .single();
 
       if (studyError) {

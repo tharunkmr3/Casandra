@@ -188,12 +188,12 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
 
   // Get display name for response
   const getDisplayName = (response: StudyResponse) => {
-    if (response.tester?.full_name) return response.tester.full_name;
-    if (response.tester?.first_name || response.tester?.last_name) {
-      return `${response.tester.first_name || ""} ${response.tester.last_name || ""}`.trim();
+    if (response.participant?.full_name) return response.participant.full_name;
+    if (response.participant?.first_name || response.participant?.last_name) {
+      return `${response.participant.first_name || ""} ${response.participant.last_name || ""}`.trim();
     }
     if (response.participant_name) return response.participant_name;
-    if (response.tester?.email) return response.tester.email;
+    if (response.participant?.email) return response.participant.email;
     if (response.participant_email) return response.participant_email;
     return "Anonymous";
   };
@@ -589,7 +589,7 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
     const rows = responses.map((response) => {
       const row = [
         getDisplayName(response),
-        response.tester?.email || response.participant_email || "",
+        response.participant?.email || response.participant_email || "",
         response.status,
         formatDuration(response.time_spent),
         response.completed_at || response.created_at,

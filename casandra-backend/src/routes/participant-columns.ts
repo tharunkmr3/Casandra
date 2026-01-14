@@ -308,7 +308,7 @@ router.delete(
         return;
       }
 
-      // Optionally: Remove this field from all testers' custom_fields
+      // Optionally: Remove this field from all participants' custom_fields
       // This is done in the background to not block the response
       // In production, you might want a background job for this
 
@@ -365,7 +365,7 @@ router.post(
 
       // Get existing groups
       const { data: groups } = await supabaseAdmin
-        .from("tester_groups")
+        .from("participant_groups")
         .select("id, name");
 
       const groupNameToId = new Map(
@@ -381,7 +381,7 @@ router.post(
         phone: ["phone", "phone number", "phonenumber", "mobile", "telephone"],
         location: ["location", "address"],
         status: ["status"],
-        group: ["group", "group name", "tester_group", "tester group"],
+        group: ["group", "group name", "participant_group", "participant group"],
       };
 
       // Custom field column mappings
@@ -465,7 +465,7 @@ router.post(
 
           // Try to create or update the participant
           const { data: existing } = await supabaseAdmin
-            .from("testers")
+            .from("participants")
             .select("id")
             .eq("email", participant.email)
             .single();
@@ -473,7 +473,7 @@ router.post(
           if (existing) {
             // Update existing participant
             const { error: updateError } = await supabaseAdmin
-              .from("testers")
+              .from("participants")
               .update({
                 full_name: participant.full_name,
                 first_name: participant.first_name,
@@ -496,7 +496,7 @@ router.post(
           } else {
             // Insert new participant
             const { error: insertError } = await supabaseAdmin
-              .from("testers")
+              .from("participants")
               .insert({
                 email: participant.email,
                 full_name: participant.full_name || null,

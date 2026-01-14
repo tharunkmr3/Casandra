@@ -22,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { api, type Study, type TesterGroup, type Vendor, type Participant, type TargetAudienceMember } from "@/lib/api";
+import { api, type Study, type ParticipantGroup, type Vendor, type Participant, type TargetAudienceMember } from "@/lib/api";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +45,7 @@ interface ShareFormData {
   reward_vendor_id: string;
   selected_targets: TargetAudienceMember[];
   ask_for_availability: boolean;
+  allow_anonymous_participation: boolean;
 }
 
 export function OverviewTab({ study, onUpdate, autoStart, onStartComplete }: OverviewTabProps) {
@@ -55,7 +56,7 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete }: Ove
   const isInitialMount = useRef(true);
 
   // Share/Start study form state
-  const [groups, setGroups] = useState<TesterGroup[]>([]);
+  const [groups, setGroups] = useState<ParticipantGroup[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(true);
@@ -74,6 +75,7 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete }: Ove
     reward_vendor_id: study.reward_vendor_id || "",
     selected_targets: study.target_audience || [],
     ask_for_availability: study.ask_for_availability ?? true,
+    allow_anonymous_participation: study.allow_anonymous_participation ?? true,
   });
 
   const studyLink = typeof window !== "undefined" 
@@ -84,7 +86,7 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete }: Ove
     setIsLoadingData(true);
     try {
       const [groupsRes, vendorsRes, participantsRes] = await Promise.all([
-        api.getTesterGroups(),
+        api.getParticipantGroupsList(),
         api.getActiveVendors(),
         api.getParticipants({ limit: 100, status: "active" }),
       ]);
@@ -119,6 +121,7 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete }: Ove
       reward_vendor_id: study.reward_vendor_id || "",
       selected_targets: study.target_audience || [],
       ask_for_availability: study.ask_for_availability ?? true,
+      allow_anonymous_participation: study.allow_anonymous_participation ?? true,
     });
     // Reset initial mount flag when study changes to prevent auto-save on tab switch
     isInitialMount.current = true;
@@ -188,12 +191,13 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete }: Ove
         reward_amount: formData.reward_amount || undefined,
         reward_vendor_id: formData.reward_vendor_id || undefined,
         ask_for_availability: formData.ask_for_availability,
+        allow_anonymous_participation: formData.allow_anonymous_participation,
         target_audience: formData.selected_targets,
       });
     } catch {
       // Handle error silently for auto-save
     }
-  }, [study.id, formData.target_responses, formData.end_date, formData.reward_type, formData.reward_amount, formData.reward_vendor_id, formData.ask_for_availability, formData.selected_targets]);
+  }, [study.id, formData.target_responses, formData.end_date, formData.reward_type, formData.reward_amount, formData.reward_vendor_id, formData.ask_for_availability, formData.allow_anonymous_participation, formData.selected_targets]);
 
   // Debounced auto-save effect - skip initial mount
   useEffect(() => {
@@ -238,6 +242,7 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete }: Ove
         reward_amount: formData.reward_amount || undefined,
         reward_vendor_id: formData.reward_vendor_id || undefined,
         ask_for_availability: formData.ask_for_availability,
+        allow_anonymous_participation: formData.allow_anonymous_participation,
         target_audience: formData.selected_targets,
         status: "active",
       });
@@ -312,7 +317,7 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete }: Ove
         type: "group" as const,
         name: g.name,
         color: g.color || "#3B82F6",
-        count: g.tester_count,
+        count: g.participant_count,
       })),
     ...participants
       .filter(p => 
@@ -509,6 +514,21 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete }: Ove
                     <Checkbox
                       checked={formData.ask_for_availability}
                       onCheckedChange={(checked) => updateFormData("ask_for_availability", !!checked)}
+                      className="cursor-pointer"
+                    />
+                  </div>
+
+                  {/* Allow Anonymous Participation */}
+                  <div className="flex items-center justify-between">
+                    <div className="space-y-0.5">
+                      <span className={labelClassName}>Allow anonymous participation</span>
+                      <p className="text-[10px] text-muted-foreground">
+                        When enabled, anyone with the link can take this study
+                      </p>
+                    </div>
+                    <Checkbox
+                      checked={formData.allow_anonymous_participation}
+                      onCheckedChange={(checked) => updateFormData("allow_anonymous_participation", !!checked)}
                       className="cursor-pointer"
                     />
                   </div>

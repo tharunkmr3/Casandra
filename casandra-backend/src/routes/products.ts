@@ -43,6 +43,16 @@ router.get(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<PaginatedResponse<ProductWithStats>>>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const page = parseInt(req.query.page as string) || 1;
       const limit = parseInt(req.query.limit as string) || 10;
       const status = req.query.status as string;
@@ -52,6 +62,7 @@ router.get(
       let query = supabaseAdmin
         .from("products")
         .select("*", { count: "exact" })
+        .eq("owner_id", userId) // Filter by owner
         .order("created_at", { ascending: false })
         .range(offset, offset + limit - 1);
 
@@ -123,12 +134,23 @@ router.get(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<ProductWithStats>>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
 
       const { data: product, error } = await supabaseAdmin
         .from("products")
         .select("*")
         .eq("id", id)
+        .eq("owner_id", userId) // Filter by owner
         .single();
 
       if (error) {
@@ -233,6 +255,16 @@ router.put(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<Product>>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
       const { name, description, url, logo_url, status } = req.body;
 
@@ -247,6 +279,7 @@ router.put(
           updated_at: new Date().toISOString(),
         })
         .eq("id", id)
+        .eq("owner_id", userId) // Filter by owner
         .select()
         .single();
 
@@ -281,9 +314,19 @@ router.delete(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
 
-      const { error } = await supabaseAdmin.from("products").delete().eq("id", id);
+      const { error } = await supabaseAdmin.from("products").delete().eq("id", id).eq("owner_id", userId);
 
       if (error) {
         res.status(400).json({
@@ -327,7 +370,34 @@ router.get(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<ProductRole[]>>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
+
+      // Verify product belongs to user
+      const { data: product } = await supabaseAdmin
+        .from("products")
+        .select("id")
+        .eq("id", id)
+        .eq("owner_id", userId)
+        .single();
+
+      if (!product) {
+        res.status(404).json({
+          success: false,
+          message: "Product not found",
+          error: "NOT_FOUND",
+        });
+        return;
+      }
 
       const { data: roles, error } = await supabaseAdmin
         .from("product_roles")
@@ -697,7 +767,7 @@ router.delete(
 interface ProductParticipant {
   id: string;
   product_id: string;
-  tester_id: string;
+  participant_id: string;
   role_id: string | null;
   location_id: string | null;
   status: "pending" | "active" | "inactive" | "removed";
@@ -706,7 +776,7 @@ interface ProductParticipant {
   invite_token: string | null;
   created_at: string;
   updated_at: string;
-  tester?: {
+  participant?: {
     id: string;
     email: string;
     full_name: string | null;
@@ -739,7 +809,7 @@ router.get(
         .from("product_participants")
         .select(`
           *,
-          tester:testers(id, email, full_name, first_name, last_name, status, total_tests_completed, rating),
+          participant:participants(id, email, full_name, first_name, last_name, status, total_tests_completed, rating),
           role:product_roles(id, name, color, description),
           location:product_locations(id, name, country, city)
         `, { count: "exact" })
@@ -770,18 +840,18 @@ router.get(
         return;
       }
 
-      // If search is provided, filter by tester email or name
+      // If search is provided, filter by participant email or name
       let filteredParticipants = participants || [];
       if (search) {
         const searchLower = search.toLowerCase();
         filteredParticipants = filteredParticipants.filter((p: ProductParticipant) => {
-          const tester = p.tester;
-          if (!tester) return false;
+          const participant = p.participant;
+          if (!participant) return false;
           return (
-            tester.email?.toLowerCase().includes(searchLower) ||
-            tester.full_name?.toLowerCase().includes(searchLower) ||
-            tester.first_name?.toLowerCase().includes(searchLower) ||
-            tester.last_name?.toLowerCase().includes(searchLower)
+            participant.email?.toLowerCase().includes(searchLower) ||
+            participant.full_name?.toLowerCase().includes(searchLower) ||
+            participant.first_name?.toLowerCase().includes(searchLower) ||
+            participant.last_name?.toLowerCase().includes(searchLower)
           );
         });
       }
@@ -808,19 +878,19 @@ router.get(
   }
 );
 
-// Add participant to product (link existing tester)
+// Add participant to product (link existing participant)
 router.post(
   "/:id/participants",
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<ProductParticipant>>) => {
     try {
       const { id } = req.params;
-      const { tester_id, role_id, location_id } = req.body;
+      const { participant_id, role_id, location_id } = req.body;
 
-      if (!tester_id) {
+      if (!participant_id) {
         res.status(400).json({
           success: false,
-          message: "Tester ID is required",
+          message: "Participant ID is required",
           error: "MISSING_FIELDS",
         });
         return;
@@ -831,7 +901,7 @@ router.post(
         .from("product_participants")
         .select("id")
         .eq("product_id", id)
-        .eq("tester_id", tester_id)
+        .eq("participant_id", participant_id)
         .single();
 
       if (existing) {
@@ -847,7 +917,7 @@ router.post(
         .from("product_participants")
         .insert({
           product_id: id,
-          tester_id,
+          participant_id,
           role_id: role_id || null,
           location_id: location_id || null,
           status: "active",
@@ -855,7 +925,7 @@ router.post(
         })
         .select(`
           *,
-          tester:testers(id, email, full_name, first_name, last_name, status, total_tests_completed, rating),
+          participant:participants(id, email, full_name, first_name, last_name, status, total_tests_completed, rating),
           role:product_roles(id, name, color, description),
           location:product_locations(id, name, country, city)
         `)
@@ -892,6 +962,16 @@ router.post(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<{ invite_token: string; email: string }>>) => {
     try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
       const { id } = req.params;
       const { email, role_id, location_id } = req.body;
 
@@ -904,23 +984,24 @@ router.post(
         return;
       }
 
-      // Check if tester already exists
-      let testerId: string | null = null;
-      const { data: existingTester } = await supabaseAdmin
-        .from("testers")
+      // Check if participant already exists for this follower
+      let participantId: string | null = null;
+      const { data: existingParticipant } = await supabaseAdmin
+        .from("participants")
         .select("id")
         .eq("email", email.toLowerCase())
+        .eq("follower_id", userId)
         .single();
 
-      if (existingTester) {
-        testerId = existingTester.id;
+      if (existingParticipant) {
+        participantId = existingParticipant.id;
         
         // Check if already linked to product
         const { data: existingLink } = await supabaseAdmin
           .from("product_participants")
           .select("id")
           .eq("product_id", id)
-          .eq("tester_id", testerId)
+          .eq("participant_id", participantId)
           .single();
 
         if (existingLink) {
@@ -932,26 +1013,35 @@ router.post(
           return;
         }
       } else {
-        // Create new tester
-        const { data: newTester, error: testerError } = await supabaseAdmin
-          .from("testers")
+        // Check if this email belongs to an existing user (auto-link)
+        const { data: existingProfile } = await supabaseAdmin
+          .from("profiles")
+          .select("id")
+          .eq("email", email.toLowerCase())
+          .single();
+
+        // Create new participant
+        const { data: newParticipant, error: participantError } = await supabaseAdmin
+          .from("participants")
           .insert({
             email: email.toLowerCase(),
-            status: "pending",
+            status: existingProfile ? "active" : "pending",
+            follower_id: userId,
+            user_id: existingProfile?.id || null,
           })
           .select()
           .single();
 
-        if (testerError) {
+        if (participantError) {
           res.status(400).json({
             success: false,
-            message: testerError.message,
-            error: testerError.code,
+            message: participantError.message,
+            error: participantError.code,
           });
           return;
         }
 
-        testerId = newTester.id;
+        participantId = newParticipant.id;
       }
 
       // Generate invite token
@@ -962,7 +1052,7 @@ router.post(
         .from("product_participants")
         .insert({
           product_id: id,
-          tester_id: testerId,
+          participant_id: participantId,
           role_id: role_id || null,
           location_id: location_id || null,
           status: "pending",
@@ -1022,7 +1112,7 @@ router.put(
         .eq("product_id", id)
         .select(`
           *,
-          tester:testers(id, email, full_name, first_name, last_name, status, total_tests_completed, rating),
+          participant:participants(id, email, full_name, first_name, last_name, status, total_tests_completed, rating),
           role:product_roles(id, name, color, description),
           location:product_locations(id, name, country, city)
         `)
@@ -1098,12 +1188,12 @@ router.post(
   async (req: AuthenticatedRequest, res: Response<ApiResponse<{ added: number; skipped: number }>>) => {
     try {
       const { id } = req.params;
-      const { tester_ids, role_id, location_id } = req.body;
+      const { participant_ids, role_id, location_id } = req.body;
 
-      if (!tester_ids || !Array.isArray(tester_ids) || tester_ids.length === 0) {
+      if (!participant_ids || !Array.isArray(participant_ids) || participant_ids.length === 0) {
         res.status(400).json({
           success: false,
-          message: "Tester IDs array is required",
+          message: "Participant IDs array is required",
           error: "MISSING_FIELDS",
         });
         return;
@@ -1112,25 +1202,25 @@ router.post(
       // Get existing participants
       const { data: existing } = await supabaseAdmin
         .from("product_participants")
-        .select("tester_id")
+        .select("participant_id")
         .eq("product_id", id)
-        .in("tester_id", tester_ids);
+        .in("participant_id", participant_ids);
 
-      const existingIds = new Set((existing || []).map((e) => e.tester_id));
-      const newTesterIds = tester_ids.filter((tid: string) => !existingIds.has(tid));
+      const existingIds = new Set((existing || []).map((e) => e.participant_id));
+      const newParticipantIds = participant_ids.filter((pid: string) => !existingIds.has(pid));
 
-      if (newTesterIds.length === 0) {
+      if (newParticipantIds.length === 0) {
         res.json({
           success: true,
           message: "All participants already linked",
-          data: { added: 0, skipped: tester_ids.length },
+          data: { added: 0, skipped: participant_ids.length },
         });
         return;
       }
 
-      const insertData = newTesterIds.map((tester_id: string) => ({
+      const insertData = newParticipantIds.map((participant_id: string) => ({
         product_id: id,
-        tester_id,
+        participant_id,
         role_id: role_id || null,
         location_id: location_id || null,
         status: "active",
@@ -1152,10 +1242,10 @@ router.post(
 
       res.status(201).json({
         success: true,
-        message: `Added ${newTesterIds.length} participants`,
+        message: `Added ${newParticipantIds.length} participants`,
         data: {
-          added: newTesterIds.length,
-          skipped: tester_ids.length - newTesterIds.length,
+          added: newParticipantIds.length,
+          skipped: participant_ids.length - newParticipantIds.length,
         },
       });
     } catch (err) {

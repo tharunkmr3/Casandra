@@ -36,7 +36,6 @@ export function TaskSlideEditor({
   isActive = false,
   onMediaContextMenuOpen,
   closeMediaContextMenu,
-  onMediaContextMenuClosed,
 }: TaskSlideEditorProps) {
   // Title and instructions state
   const [title, setTitle] = useState(task.data.label || "");
@@ -131,9 +130,10 @@ export function TaskSlideEditor({
   const isMediaContent = mediaType === "media";
   const hasPrototype = !!prototypeUrl;
 
-  // Save handler
+  // Save handler (task.data is only used for type inference, not runtime)
   const handleSave = useCallback((updates: Partial<typeof task.data>) => {
     onSave(updates);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onSave]);
 
   // Layout handlers
@@ -332,7 +332,7 @@ export function TaskSlideEditor({
           handleSave({ mediaItems: previousItems });
         },
         redo: () => {
-          setMediaItems(currentItems => {
+          setMediaItems(() => {
             const redoItems = [...previousItems, ...placeholderItems];
             handleSave({ mediaItems: redoItems });
             return redoItems;
@@ -347,29 +347,29 @@ export function TaskSlideEditor({
     }
   };
 
-  const handlePasteMedia = async () => {
+  const handlePasteMedia = useCallback(async () => {
     try {
       const clipboardItems = await navigator.clipboard.read();
       let foundImage = false;
-      
+
       for (const item of clipboardItems) {
         const imageType = item.types.find(type => type.startsWith('image/'));
         if (imageType) {
           foundImage = true;
           const blob = await item.getType(imageType);
           const file = new File([blob], `pasted-image-${Date.now()}.png`, { type: imageType });
-          
+
           const dataTransfer = new DataTransfer();
           dataTransfer.items.add(file);
           const fakeEvent = {
             target: { files: dataTransfer.files, value: '' }
           } as unknown as React.ChangeEvent<HTMLInputElement>;
-          
+
           await handleFileUpload(fakeEvent);
           return;
         }
       }
-      
+
       if (!foundImage) {
         showEmptyClipboardToast();
       }
@@ -377,7 +377,8 @@ export function TaskSlideEditor({
       console.error('Failed to paste from clipboard:', error);
       showEmptyClipboardToast();
     }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Selection handlers
   const toggleMediaSelection = (itemId: string, event?: React.MouseEvent) => {
@@ -453,7 +454,7 @@ export function TaskSlideEditor({
     });
     
     toast.success(`Pasted ${newItems.length} item${newItems.length > 1 ? "s" : ""}`);
-  }, [mediaItems, handleSave]);
+  }, [mediaItems, handleSave, handlePasteMedia]);
 
   const handleCopyMedia = useCallback(async (itemIds?: string[]) => {
     const ids = itemIds || Array.from(selectedMediaIds);

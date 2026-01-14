@@ -55,7 +55,6 @@ export function matchesShortcut(event: KeyboardEvent, shortcut: KeyboardShortcut
   const ctrlRequired = shortcut.modifiers.includes("ctrl");
   const shiftRequired = shortcut.modifiers.includes("shift");
   const altRequired = shortcut.modifiers.includes("alt");
-  const metaRequired = shortcut.modifiers.includes("meta");
   
   // On Mac, treat Cmd as Ctrl for shortcuts
   const ctrlPressed = event.ctrlKey || event.metaKey;

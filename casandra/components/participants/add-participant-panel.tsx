@@ -15,14 +15,14 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Checkbox } from "@/components/ui/checkbox";
-import { api, type Participant, type TesterGroup, type ParticipantCustomColumn } from "@/lib/api";
+import { api, type Participant, type ParticipantGroup, type ParticipantCustomColumn } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 interface AddParticipantPanelProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  groups: TesterGroup[];
+  groups: ParticipantGroup[];
   participant?: Participant | null;
 }
 
@@ -32,7 +32,6 @@ interface FormData {
   last_name: string;
   phone: string;
   group_ids: string[];
-  status: string;
   custom_fields: Record<string, string>;
 }
 
@@ -49,7 +48,6 @@ export function AddParticipantPanel({
     last_name: "",
     phone: "",
     group_ids: [],
-    status: "pending",
     custom_fields: {},
   });
   const [customColumns, setCustomColumns] = useState<ParticipantCustomColumn[]>([]);
@@ -90,16 +88,15 @@ export function AddParticipantPanel({
         }
 
         // Get group IDs from groups array or fall back to single group_id
-        const groupIds = participant.groups?.map((g) => g.id) || 
+        const groupIds = participant.groups?.map((g) => g.id) ||
           (participant.group_id ? [participant.group_id] : []);
-        
+
         setFormData({
           email: participant.email || "",
           first_name: participant.first_name || "",
           last_name: participant.last_name || "",
           phone: participant.phone || "",
           group_ids: groupIds,
-          status: participant.status || "pending",
           custom_fields: customFieldValues,
         });
       } else {
@@ -109,7 +106,6 @@ export function AddParticipantPanel({
           last_name: "",
           phone: "",
           group_ids: [],
-          status: "pending",
           custom_fields: {},
         });
       }
@@ -158,14 +154,13 @@ export function AddParticipantPanel({
     setIsSubmitting(true);
     try {
       const fullName = [formData.first_name, formData.last_name].filter(Boolean).join(" ");
-      
+
       const payload = {
         email: formData.email,
         full_name: fullName || undefined,
         first_name: formData.first_name || undefined,
         last_name: formData.last_name || undefined,
         phone: formData.phone || undefined,
-        status: formData.status as Participant["status"],
         custom_fields: formData.custom_fields,
       };
 
@@ -218,13 +213,6 @@ export function AddParticipantPanel({
     "h-8 text-xs border-[0.5px] border-border bg-muted/40 dark:bg-white/5";
   const labelClassName = "text-xs text-muted-foreground whitespace-nowrap";
   const fieldRowClassName = "grid grid-cols-[100px_1fr] gap-3 items-center";
-
-  const statusOptions = [
-    { value: "pending", label: "Pending" },
-    { value: "active", label: "Active" },
-    { value: "inactive", label: "Inactive" },
-    { value: "blocked", label: "Blocked" },
-  ];
 
   // Render input based on column type
   const renderCustomFieldInput = (column: ParticipantCustomColumn) => {
@@ -418,26 +406,6 @@ export function AddParticipantPanel({
         <section>
           <h3 className="text-xs font-medium mb-4 text-muted-foreground uppercase tracking-wider">Organization</h3>
           <div className="space-y-3">
-            {/* Status */}
-            <div className={fieldRowClassName}>
-              <Label className={labelClassName}>Status</Label>
-              <Select
-                value={formData.status}
-                onValueChange={(value) => updateField("status", value)}
-              >
-                <SelectTrigger className={selectTriggerClassName}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {statusOptions.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
             {/* Groups */}
             <div className={fieldRowClassName}>
               <Label className={labelClassName}>Groups</Label>

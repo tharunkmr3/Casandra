@@ -11,6 +11,7 @@ import participantColumnsRoutes from "./routes/participant-columns";
 import vendorRoutes from "./routes/vendors";
 import uploadRoutes from "./routes/uploads";
 import searchRoutes from "./routes/search";
+import invitationRoutes from "./routes/invitation";
 
 dotenv.config();
 
@@ -82,6 +83,9 @@ app.use("/api/uploads", uploadRoutes);
 
 // Search routes
 app.use("/api/search", searchRoutes);
+
+// Invitation routes
+app.use("/api/invitation", invitationRoutes);
 
 // Start server
 app.listen(PORT, () => {

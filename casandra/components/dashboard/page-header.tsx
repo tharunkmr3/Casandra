@@ -168,6 +168,9 @@ function generateBreadcrumbs(pathname: string, customTitle?: string): Breadcrumb
     help: "Help",
     new: "New",
     edit: "Edit",
+    "my-studies": "My Studies",
+    rewards: "Rewards",
+    community: "Community",
   };
 
   let currentPath = "";

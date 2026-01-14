@@ -12,6 +12,24 @@ export interface User {
   id: string;
   email: string;
   name?: string;
+  first_name?: string;
+  last_name?: string;
+  phone?: string;
+  location?: string;
+  company?: string;
+  job_title?: string;
+  bio?: string;
+  avatar_url?: string;
+  participation_enabled?: boolean;
+  auto_share_info?: boolean;
+}
+
+export interface BankDetails {
+  account_holder_name: string;
+  bank_name: string;
+  account_number_masked: string;
+  routing_number_masked: string;
+  updated_at: string;
 }
 
 export interface Session {
@@ -94,9 +112,10 @@ export interface Study {
   reward_type: "cash" | "giftcard" | "none";
   reward_amount: number | null;
   reward_vendor_id: string | null;
-  tester_group_id: string | null;
+  participant_group_id: string | null;
   target_audience: TargetAudienceMember[] | null;
   ask_for_availability: boolean;
+  allow_anonymous_participation: boolean;
   created_by: string;
   total_responses: number;
   average_completion_time: number | null;
@@ -178,26 +197,41 @@ export interface TaskFlowData {
   updated_at?: string;
 }
 
-// Participant/Tester types
+// Participant types
 export interface Participant {
   id: string;
   user_id: string | null;
+  follower_id: string | null;
   email: string;
   full_name: string | null;
   first_name: string | null;
   last_name: string | null;
   phone: string | null;
   location: string | null;
-  status: "pending" | "active" | "inactive" | "blocked";
+  status: "pending_invitation" | "linked" | "unlinked" | "opted_out";
   total_tests_completed: number;
   rating: number | null;
   group_id: string | null;
   custom_fields: Record<string, unknown>;
+  invite_token?: string | null;
+  invite_sent_at?: string | null;
+  invite_accepted_at?: string | null;
   created_at: string;
   updated_at: string;
-  group?: TesterGroup | null;
-  groups?: TesterGroup[]; // Multiple groups from memberships
+  group?: ParticipantGroup | null;
+  groups?: ParticipantGroup[]; // Multiple groups from memberships
   total_earnings?: number;
+}
+
+// Linked researcher type
+export interface LinkedResearcher {
+  participant_id: string;
+  researcher_id: string;
+  email: string;
+  name?: string;
+  status: string;
+  linked_at: string;
+  study_count?: number;
 }
 
 // Custom column types
@@ -214,14 +248,15 @@ export interface ParticipantCustomColumn {
   updated_at: string;
 }
 
-export interface TesterGroup {
+export interface ParticipantGroup {
   id: string;
   name: string;
   description: string | null;
   color: string | null;
+  owner_id: string | null;
   created_at: string;
   updated_at: string;
-  tester_count?: number;
+  participant_count?: number;
 }
 
 // Vendor types
@@ -263,7 +298,7 @@ export interface ProductLocation {
 export interface ProductParticipant {
   id: string;
   product_id: string;
-  tester_id: string;
+  participant_id: string;
   role_id: string | null;
   location_id: string | null;
   status: "pending" | "active" | "inactive" | "removed";
@@ -272,7 +307,7 @@ export interface ProductParticipant {
   invite_token: string | null;
   created_at: string;
   updated_at: string;
-  tester?: {
+  participant?: {
     id: string;
     email: string;
     full_name: string | null;
@@ -308,7 +343,7 @@ export interface InterviewAvailability {
 export interface StudyResponse {
   id: string;
   study_id: string;
-  tester_id: string | null;
+  participant_id: string | null;
   participant_name: string | null;
   participant_email: string | null;
   status: "in_progress" | "completed" | "abandoned";
@@ -320,7 +355,7 @@ export interface StudyResponse {
   interview_interested: boolean | null;
   interview_availability: InterviewAvailability[] | null;
   created_at: string;
-  tester?: {
+  participant?: {
     id: string;
     email: string;
     full_name: string | null;
@@ -502,6 +537,80 @@ class ApiClient {
 
   async getCurrentUser(): Promise<AuthResponse> {
     return this.request<AuthResponse>("/api/auth/me");
+  }
+
+  async updateProfile(data: {
+    name?: string;
+    first_name?: string;
+    last_name?: string;
+    phone?: string;
+    location?: string;
+    company?: string;
+    job_title?: string;
+    bio?: string;
+    avatar_url?: string;
+    participation_enabled?: boolean;
+    auto_share_info?: boolean;
+  }): Promise<AuthResponse> {
+    return this.request<AuthResponse>("/api/auth/profile", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  }
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<AuthResponse> {
+    return this.request<AuthResponse>("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    });
+  }
+
+  async uploadAvatar(
+    file: File | Blob
+  ): Promise<ApiResponse<{ url: string; fileName: string; fileType: string; fileSize: number }>> {
+    const accessToken = this.getAccessToken();
+    const formData = new FormData();
+
+    // If it's a Blob (from canvas crop), give it a proper filename
+    if (file instanceof Blob && !(file instanceof File)) {
+      const extension = file.type.split("/")[1] || "png";
+      formData.append("file", file, `avatar.${extension}`);
+    } else {
+      formData.append("file", file);
+    }
+
+    const response = await fetch(`${this.baseUrl}/api/uploads/avatar`, {
+      method: "POST",
+      headers: {
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: formData,
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || "Upload failed");
+    }
+    return data;
+  }
+
+  async saveBankDetails(data: {
+    account_holder_name: string;
+    bank_name: string;
+    account_number: string;
+    routing_number: string;
+  }): Promise<AuthResponse> {
+    return this.request<AuthResponse>("/api/auth/bank-details", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getBankDetails(): Promise<ApiResponse<BankDetails | null>> {
+    return this.request<ApiResponse<BankDetails | null>>("/api/auth/bank-details");
   }
 
   // Session management
@@ -729,7 +838,7 @@ class ApiClient {
 
   async addProductParticipant(
     productId: string,
-    data: { tester_id: string; role_id?: string; location_id?: string }
+    data: { participant_id: string; role_id?: string; location_id?: string }
   ): Promise<ApiResponse<ProductParticipant>> {
     return this.request(`/api/products/${productId}/participants`, {
       method: "POST",
@@ -766,7 +875,7 @@ class ApiClient {
 
   async bulkAddProductParticipants(
     productId: string,
-    data: { tester_ids: string[]; role_id?: string; location_id?: string }
+    data: { participant_ids: string[]; role_id?: string; location_id?: string }
   ): Promise<ApiResponse<{ added: number; skipped: number }>> {
     return this.request(`/api/products/${productId}/participants/bulk`, {
       method: "POST",
@@ -809,7 +918,7 @@ class ApiClient {
     reward_type?: Study["reward_type"];
     reward_amount?: number;
     reward_vendor_id?: string;
-    tester_group_id?: string;
+    participant_group_id?: string;
   }): Promise<ApiResponse<Study>> {
     return this.request("/api/studies", {
       method: "POST",
@@ -936,7 +1045,7 @@ class ApiClient {
   async submitStudyResponse(
     studyId: string,
     data: {
-      tester_id?: string;
+      participant_id?: string;
       participant_name?: string;
       participant_email?: string;
       answers: Record<string, Record<string, { value: string | number | string[]; type: string }>>;
@@ -1037,62 +1146,169 @@ class ApiClient {
     return this.request(`/api/participants/${id}/history`);
   }
 
-  // Tester Groups
-  async getTesterGroups(): Promise<ApiResponse<TesterGroup[]>> {
+  // Participant Groups
+  async getParticipantGroupsList(): Promise<ApiResponse<ParticipantGroup[]>> {
     return this.request("/api/participants/groups/all");
   }
 
-  async createTesterGroup(data: {
+  async createParticipantGroup(data: {
     name: string;
     description?: string;
     color?: string;
-  }): Promise<ApiResponse<TesterGroup>> {
+  }): Promise<ApiResponse<ParticipantGroup>> {
     return this.request("/api/participants/groups", {
       method: "POST",
       body: JSON.stringify(data),
     });
   }
 
-  async updateTesterGroup(
+  async updateParticipantGroup(
     id: string,
-    data: Partial<TesterGroup>
-  ): Promise<ApiResponse<TesterGroup>> {
+    data: Partial<ParticipantGroup>
+  ): Promise<ApiResponse<ParticipantGroup>> {
     return this.request(`/api/participants/groups/${id}`, {
       method: "PUT",
       body: JSON.stringify(data),
     });
   }
 
-  async deleteTesterGroup(id: string): Promise<ApiResponse> {
+  async deleteParticipantGroup(id: string): Promise<ApiResponse> {
     return this.request(`/api/participants/groups/${id}`, {
       method: "DELETE",
     });
   }
 
   // Bulk group operations
-  async bulkAddToGroup(testerIds: string[], groupId: string): Promise<ApiResponse> {
+  async bulkAddToGroup(participantIds: string[], groupId: string): Promise<ApiResponse> {
     return this.request("/api/participants/bulk/add-to-group", {
       method: "POST",
-      body: JSON.stringify({ tester_ids: testerIds, group_id: groupId }),
+      body: JSON.stringify({ participant_ids: participantIds, group_id: groupId }),
     });
   }
 
-  async bulkRemoveFromGroup(testerIds: string[], groupId: string): Promise<ApiResponse> {
+  async bulkRemoveFromGroup(participantIds: string[], groupId: string): Promise<ApiResponse> {
     return this.request("/api/participants/bulk/remove-from-group", {
       method: "POST",
-      body: JSON.stringify({ tester_ids: testerIds, group_id: groupId }),
+      body: JSON.stringify({ participant_ids: participantIds, group_id: groupId }),
     });
   }
 
-  async getParticipantGroups(testerId: string): Promise<ApiResponse<TesterGroup[]>> {
-    return this.request(`/api/participants/${testerId}/groups`);
+  async getParticipantGroups(participantId: string): Promise<ApiResponse<ParticipantGroup[]>> {
+    return this.request(`/api/participants/${participantId}/groups`);
   }
 
-  async bulkGetParticipantGroups(testerIds: string[]): Promise<ApiResponse<Record<string, TesterGroup[]>>> {
+  async bulkGetParticipantGroups(participantIds: string[]): Promise<ApiResponse<Record<string, ParticipantGroup[]>>> {
     return this.request("/api/participants/bulk/get-groups", {
       method: "POST",
-      body: JSON.stringify({ tester_ids: testerIds }),
+      body: JSON.stringify({ participant_ids: participantIds }),
     });
+  }
+
+  // ============ INVITATIONS ============
+
+  // Resend invitation to a participant
+  async resendInvitation(participantId: string): Promise<ApiResponse> {
+    return this.request(`/api/participants/${participantId}/resend-invite`, {
+      method: "POST",
+    });
+  }
+
+  // Bulk invite participants
+  async bulkInviteParticipants(participants: Array<{
+    email: string;
+    full_name?: string;
+    first_name?: string;
+    last_name?: string;
+    phone?: string;
+    location?: string;
+    group_id?: string;
+    custom_fields?: Record<string, unknown>;
+  }>): Promise<ApiResponse<{
+    results: Array<{
+      email: string;
+      success: boolean;
+      error?: string;
+      id?: string;
+    }>;
+    summary: {
+      total: number;
+      success: number;
+      failed: number;
+    };
+  }>> {
+    return this.request("/api/participants/bulk/invite", {
+      method: "POST",
+      body: JSON.stringify({ participants }),
+    });
+  }
+
+  // Validate an invitation token (no auth required)
+  async validateInvitation(token: string): Promise<ApiResponse<{
+    id: string;
+    email: string;
+    full_name: string | null;
+    first_name: string | null;
+    last_name: string | null;
+    invite_sent_at: string | null;
+    status: string;
+  }>> {
+    return this.request(`/api/invitation/validate/${token}`);
+  }
+
+  // Signup with invitation token (no auth required)
+  async signUpWithInvite(data: {
+    email: string;
+    password: string;
+    name?: string;
+    invite_token: string;
+  }): Promise<AuthResponse> {
+    return this.request("/api/auth/signup-with-invite", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
+  // Get studies for authenticated participant
+  async getMyStudies(): Promise<ApiResponse<Array<Study & { participant_status: string }>>> {
+    return this.request("/api/invitation/my-studies");
+  }
+
+  // Accept invitation from researcher (participant action)
+  async acceptInvitation(participantId: string): Promise<ApiResponse> {
+    return this.request(`/api/invitation/accept-invite/${participantId}`, {
+      method: "POST",
+    });
+  }
+
+  // Decline invitation from researcher (participant action)
+  async declineInvitation(participantId: string): Promise<ApiResponse> {
+    return this.request(`/api/invitation/decline/${participantId}`, {
+      method: "POST",
+    });
+  }
+
+  // Unlink from researcher (participant action)
+  async unlinkFromResearcher(participantId: string): Promise<ApiResponse> {
+    return this.request(`/api/invitation/unlink/${participantId}`, {
+      method: "POST",
+    });
+  }
+
+  // Block researcher (participant action)
+  async blockResearcher(participantId: string): Promise<ApiResponse> {
+    return this.request(`/api/invitation/block/${participantId}`, {
+      method: "POST",
+    });
+  }
+
+  // Get pending invitations count for badge
+  async getPendingInvitationsCount(): Promise<ApiResponse<{ count: number }>> {
+    return this.request("/api/invitation/pending-count");
+  }
+
+  // Get linked researchers
+  async getLinkedResearchers(): Promise<ApiResponse<LinkedResearcher[]>> {
+    return this.request("/api/invitation/linked-researchers");
   }
 
   // ============ CUSTOM COLUMNS ============

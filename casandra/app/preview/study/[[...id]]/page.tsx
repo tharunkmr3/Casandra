@@ -1,18 +1,19 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import useEmblaCarousel from "embla-carousel-react";
 import gsap from "gsap";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Loading03Icon,
-  ArrowLeft01Icon,
   Tick02Icon,
   GiftIcon,
   CheckmarkCircle02Icon,
   Add01Icon,
   Delete02Icon,
+  LockPasswordIcon,
 } from "@hugeicons/core-free-icons";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { api, type Study, type TaskFlowData, type InterviewAvailability } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { ParticipantIntroSlide, ParticipantTaskSlide } from "./components";
 
 interface TaskQuestion {
@@ -72,12 +74,16 @@ type PreviewStep = "intro" | "task" | "availability" | "completed";
 
 export default function StudyPreviewPage() {
   const params = useParams();
+  useRouter(); // Keep for future navigation
+  const { user, isLoading: authLoading } = useAuth();
   const slugArray = params.id as string[] | undefined;
   const studyId = slugArray?.[0] || "";
 
   const [study, setStudy] = useState<Study | null>(null);
   const [, setTaskFlow] = useState<TaskFlowData | null>(null);
   const [tasks, setTasks] = useState<TaskFlowNode[]>([]);
+  const [accessDenied, setAccessDenied] = useState(false);
+  const [accessMessage, setAccessMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [currentStep, setCurrentStep] = useState<PreviewStep>("intro");
   const [currentTaskIndex, setCurrentTaskIndex] = useState(0);
@@ -110,6 +116,12 @@ export default function StudyPreviewPage() {
       setIsLoading(false);
       return;
     }
+
+    // Wait for auth to finish loading
+    if (authLoading) {
+      return;
+    }
+
     try {
       const [studyRes, taskFlowRes] = await Promise.all([
         api.getStudy(studyId),
@@ -117,7 +129,44 @@ export default function StudyPreviewPage() {
       ]);
 
       if (studyRes.success && studyRes.data) {
-        setStudy(studyRes.data);
+        const studyData = studyRes.data;
+        setStudy(studyData);
+
+        // Check access control if anonymous participation is not allowed
+        if (!studyData.allow_anonymous_participation) {
+          if (!user) {
+            // User is not logged in
+            setAccessDenied(true);
+            setAccessMessage("You need to log in to participate in this study.");
+            setIsLoading(false);
+            return;
+          }
+
+          // Check if user is an active participant with access to this study
+          try {
+            const myStudiesRes = await api.getMyStudies();
+            if (myStudiesRes.success && myStudiesRes.data) {
+              const hasAccess = myStudiesRes.data.some((s) => s.id === studyId);
+              if (!hasAccess) {
+                setAccessDenied(true);
+                setAccessMessage("You don't have access to this study. Please contact the researcher if you believe this is an error.");
+                setIsLoading(false);
+                return;
+              }
+            } else {
+              // Failed to verify access
+              setAccessDenied(true);
+              setAccessMessage("Unable to verify your access to this study. Please try again.");
+              setIsLoading(false);
+              return;
+            }
+          } catch {
+            setAccessDenied(true);
+            setAccessMessage("Unable to verify your access to this study. Please try again.");
+            setIsLoading(false);
+            return;
+          }
+        }
       }
 
       if (taskFlowRes.success && taskFlowRes.data) {
@@ -132,7 +181,7 @@ export default function StudyPreviewPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [studyId]);
+  }, [studyId, authLoading, user]);
 
   useEffect(() => {
     fetchData();
@@ -164,8 +213,8 @@ export default function StudyPreviewPage() {
   }, [emblaApi]);
 
   // Check if can scroll
-  const [canScrollPrev, setCanScrollPrev] = useState(false);
-  const [canScrollNext, setCanScrollNext] = useState(false);
+  const [, setCanScrollPrev] = useState(false);
+  const [, setCanScrollNext] = useState(false);
 
   useEffect(() => {
     if (!emblaApi) return;
@@ -373,12 +422,49 @@ export default function StudyPreviewPage() {
     );
   }
 
-  if (isLoading) {
+  if (isLoading || authLoading) {
     return (
       <div className="h-screen w-screen bg-background flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
           <HugeiconsIcon icon={Loading03Icon} className="size-10 animate-spin text-muted-foreground" />
           <p className="text-sm text-muted-foreground">Loading study...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (accessDenied) {
+    return (
+      <div className="h-screen w-screen bg-background flex items-center justify-center">
+        <div className="max-w-md text-center space-y-6 p-6">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-muted">
+            <HugeiconsIcon icon={LockPasswordIcon} className="size-8 text-muted-foreground" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-xl font-semibold">Access Restricted</h1>
+            <p className="text-sm text-muted-foreground">{accessMessage}</p>
+          </div>
+          <div className="flex flex-col gap-2">
+            {!user ? (
+              <>
+                <Link href="/login">
+                  <Button className="w-full cursor-pointer">Log In</Button>
+                </Link>
+                <p className="text-xs text-muted-foreground">
+                  Don&apos;t have an account?{" "}
+                  <Link href="/signup" className="text-foreground hover:underline">
+                    Sign up
+                  </Link>
+                </p>
+              </>
+            ) : (
+              <Link href="/my-studies">
+                <Button variant="outline" className="w-full cursor-pointer">
+                  View My Studies
+                </Button>
+              </Link>
+            )}
+          </div>
         </div>
       </div>
     );

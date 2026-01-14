@@ -20,7 +20,10 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>("system");
+  const [theme, setThemeState] = useState<Theme>(() => {
+    if (typeof window === "undefined") return "system";
+    return (localStorage.getItem("theme") as Theme) || "system";
+  });
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
   const [mounted, setMounted] = useState(false);
 
@@ -29,15 +32,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const systemTheme = window.matchMedia("(prefers-color-scheme: dark)").matches
       ? "dark"
       : "light";
-    
+
     const resolved = newTheme === "system" ? systemTheme : newTheme;
-    
+
     if (resolved === "dark") {
       root.classList.add("dark");
     } else {
       root.classList.remove("dark");
     }
-    
+
     setResolvedTheme(resolved);
   }, []);
 
@@ -48,11 +51,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [applyTheme]);
 
   useEffect(() => {
-    const savedTheme = localStorage.getItem("theme") as Theme | null;
-    const initialTheme = savedTheme || "system";
-    
-    setThemeState(initialTheme);
-    applyTheme(initialTheme);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    applyTheme(theme);
     setMounted(true);
 
     // Listen for system theme changes

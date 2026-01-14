@@ -66,7 +66,7 @@ router.get(
 
       // Search participants
       const { data: participants } = await supabaseAdmin
-        .from("testers")
+        .from("participants")
         .select("id, email, full_name, first_name, last_name, status")
         .or(`email.ilike.%${searchTerm}%,full_name.ilike.%${searchTerm}%,first_name.ilike.%${searchTerm}%,last_name.ilike.%${searchTerm}%`)
         .limit(limit);

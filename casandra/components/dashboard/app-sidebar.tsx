@@ -18,6 +18,9 @@ import {
   HelpCircleIcon,
   VolumeHighIcon,
   VolumeMute01Icon,
+  ClipboardIcon,
+  Award01Icon,
+  GlobeIcon,
 } from "@hugeicons/core-free-icons";
 import { ChevronUp, ChevronDown } from "lucide-react";
 import {
@@ -46,6 +49,8 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAuth } from "@/lib/auth-context";
 import { GlobalSearch } from "@/components/shared/global-search";
+import { SettingsModal } from "@/components/shared/settings-modal";
+import { api } from "@/lib/api";
 
 interface NavItem {
   title: string;
@@ -71,7 +76,30 @@ const mainNavItems: NavItem[] = [
   },
 ];
 
+// Participant view nav items (for when user is participating in others' studies)
+interface NavItemWithBadge extends NavItem {
+  badge?: number;
+}
+
+const participantNavItems: NavItemWithBadge[] = [
+  {
+    title: "My Studies",
+    href: "/my-studies",
+    icon: ClipboardIcon,
+  },
+  {
+    title: "Rewards",
+    href: "/rewards",
+    icon: Award01Icon,
+  },
+];
+
 const bottomNavItems: NavItem[] = [
+  {
+    title: "Community",
+    href: "/community",
+    icon: GlobeIcon,
+  },
   {
     title: "Vendors",
     href: "/vendors",
@@ -104,7 +132,27 @@ export function AppSidebar() {
   const navRef = useRef<HTMLDivElement>(null);
   const hasAnimated = useRef(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [invitationCount, setInvitationCount] = useState(0);
+
+  // Fetch invitation count for badge using dedicated endpoint
+  useEffect(() => {
+    async function fetchInvitationCount() {
+      try {
+        const response = await api.getPendingInvitationsCount();
+        if (response.success && response.data?.count !== undefined) {
+          setInvitationCount(response.data.count);
+        }
+      } catch {
+        // Silently fail - badge just won't show
+      }
+    }
+
+    if (user && user.participation_enabled !== false) {
+      fetchInvitationCount();
+    }
+  }, [user]);
 
   useEffect(() => {
     if (hasAnimated.current) return;
@@ -162,7 +210,7 @@ export function AppSidebar() {
               <button className="flex w-full items-center justify-between gap-2 rounded-lg p-1 pr-2 text-left transition-colors hover:bg-foreground/10 data-[state=open]:bg-foreground/10 cursor-pointer overflow-hidden outline-none focus:outline-none focus-visible:outline-none ring-0 focus:ring-0 focus-visible:ring-0 border-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:rounded-md">
                 <div className="flex items-center gap-3 min-w-0 flex-1 group-data-[collapsible=icon]:flex-none">
                   <Avatar size="lg" className="rounded-lg after:rounded-md border-none shrink-0 group-data-[collapsible=icon]:size-6 group-data-[collapsible=icon]:text-[10px] group-data-[collapsible=icon]:rounded-md group-data-[collapsible=icon]:after:rounded-md ">
-                    <AvatarImage src="" alt={user?.name || user?.email} className="rounded-md border-none" />
+                    <AvatarImage src={user?.avatar_url} alt={user?.name || user?.email} className="rounded-md border-none" />
                     <AvatarFallback className="text-xs rounded-md border-none bg-muted text-foreground/70">
                       {getInitials(user?.name, user?.email)}
                     </AvatarFallback>
@@ -189,20 +237,18 @@ export function AppSidebar() {
             >
               <div className="flex items-center gap-3 px-2 py-2">
                 <div className="flex flex-col overflow-hidden">
-                  <span className="truncate text-[13px] font-medium">
-                    {user?.name || "Workspace"}
-                  </span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    Free plan
+                  <span className="truncate text-[13px] text-muted-foreground">
+                    {user?.email || "Workspace"}
                   </span>
                 </div>
               </div>
               <DropdownMenuSeparator />
-              <DropdownMenuItem asChild className="cursor-pointer hover:bg-foreground/10!">
-                <Link href="/settings">
-                  <HugeiconsIcon icon={Settings01Icon} size={16} strokeWidth={2} />
-                  <span>Settings</span>
-                </Link>
+              <DropdownMenuItem
+                onClick={() => setShowSettings(true)}
+                className="cursor-pointer hover:bg-foreground/10!"
+              >
+                <HugeiconsIcon icon={Settings01Icon} size={16} strokeWidth={2} />
+                <span>Settings</span>
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={handleLogout}
@@ -258,6 +304,45 @@ export function AppSidebar() {
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+
+          {/* Participant Navigation (My Studies & Rewards) - only shown if participation is enabled */}
+          {(user?.participation_enabled !== false) && (
+            <>
+              <SidebarSeparator />
+              <SidebarGroup>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {participantNavItems.map((item) => (
+                      <SidebarMenuItem key={item.href} data-nav-item>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={isActive(item.href)}
+                          tooltip={item.title}
+                          className="cursor-pointer"
+                        >
+                          <Link href={item.href} className="flex items-center justify-between w-full">
+                            <span className="flex items-center gap-2">
+                              <HugeiconsIcon
+                                icon={item.icon}
+                                size={18}
+                                strokeWidth={2}
+                              />
+                              <span>{item.title}</span>
+                            </span>
+                            {item.href === "/my-studies" && invitationCount > 0 && (
+                              <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-500 px-1.5 text-[10px] font-medium text-white">
+                                {invitationCount}
+                              </span>
+                            )}
+                          </Link>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    ))}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            </>
+          )}
 
           <SidebarSeparator />
 
@@ -337,6 +422,9 @@ export function AppSidebar() {
 
       {/* Global Search Dialog */}
       <GlobalSearch open={showSearch} onOpenChange={setShowSearch} />
+
+      {/* Settings Modal */}
+      <SettingsModal open={showSettings} onOpenChange={setShowSettings} />
     </>
   );
 }

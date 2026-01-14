@@ -1,6 +1,8 @@
 {
   "name": "casandra",
   "version": "0.1.0",
+  "description": "Casandra - Research study management application",
+  "author": "Tharun kumar Mallavarapu",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -27,6 +29,7 @@
     "date-fns": "^4.1.0",
     "embla-carousel-react": "^8.6.0",
     "gsap": "^3.14.2",
+    "heic2any": "^0.0.4",
     "lightningcss": "^1.30.2",
     "lucide-react": "^0.562.0",
     "motion": "^12.24.10",
@@ -37,6 +40,7 @@
     "react-day-picker": "^9.13.0",
     "react-dom": "19.2.3",
     "react-image-crop": "^11.0.10",
+    "react-select": "^5.10.2",
     "recharts": "2.15.4",
     "shadcn": "^3.6.2",
     "sonner": "^2.0.7",
@@ -132,6 +136,11 @@
         "zip"
       ],
       "type": "distribution",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "entitlements.mac.plist",
+      "entitlementsInherit": "entitlements.mac.plist",
+      "identity": null,
       "extendInfo": {
         "LSBackgroundOnly": false,
         "NSSupportsAutomaticTermination": false,

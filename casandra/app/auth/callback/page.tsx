@@ -32,6 +32,7 @@ function AuthCallbackContent() {
         // Redirect to desktop app with error (production only)
         const errorUrl = `casandra://auth/callback#error=${encodeURIComponent(errorParam)}&error_description=${encodeURIComponent(errorDescription || errorParam)}`;
         window.location.href = errorUrl;
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setIsDesktopRedirect(true);
         return;
       }

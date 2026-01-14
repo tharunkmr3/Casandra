@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 function BillingContent() {
   const searchParams = useSearchParams();
   const { user } = useAuth();
-  const [isLoading, setIsLoading] = useState(false);
+  const [, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [paymentStatus, setPaymentStatus] = useState<"idle" | "success" | "canceled">("idle");
 

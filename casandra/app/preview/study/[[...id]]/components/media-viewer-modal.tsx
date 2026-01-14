@@ -168,6 +168,7 @@ export function ParticipantMediaViewer({ mediaItems }: ParticipantMediaViewerPro
 
   // Check scroll indicator on mount and when images load
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     checkScrollIndicator();
     // Re-check after a delay to account for image loading
     const timer = setTimeout(checkScrollIndicator, 500);

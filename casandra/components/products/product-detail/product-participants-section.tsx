@@ -74,9 +74,9 @@ export function ProductParticipantsSection({
   locations,
 }: ProductParticipantsSectionProps) {
   const [participants, setParticipants] = useState<ProductParticipant[]>([]);
-  const [availableTesters, setAvailableTesters] = useState<Participant[]>([]);
+  const [availableParticipants, setAvailableParticipants] = useState<Participant[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingTesters, setIsLoadingTesters] = useState(false);
+  const [isLoadingParticipants, setIsLoadingParticipants] = useState(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
@@ -90,9 +90,9 @@ export function ProductParticipantsSection({
   const [showInviteDialog, setShowInviteDialog] = useState(false);
   const [showRemoveDialog, setShowRemoveDialog] = useState(false);
   const [selectedParticipant, setSelectedParticipant] = useState<ProductParticipant | null>(null);
-  const [selectedTesters, setSelectedTesters] = useState<string[]>([]);
+  const [selectedParticipantIds, setSelectedParticipantIds] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [testerSearch, setTesterSearch] = useState("");
+  const [participantSearch, setParticipantSearch] = useState("");
 
   // Invite form state
   const [inviteEmail, setInviteEmail] = useState("");
@@ -127,23 +127,23 @@ export function ProductParticipantsSection({
     }
   }, [productId, page, roleFilter, locationFilter, search]);
 
-  const fetchAvailableTesters = useCallback(async () => {
-    setIsLoadingTesters(true);
+  const fetchAvailableParticipants = useCallback(async () => {
+    setIsLoadingParticipants(true);
     try {
       const res = await api.getParticipants({
         not_in_product: productId,
-        search: testerSearch || undefined,
+        search: participantSearch || undefined,
         limit: 50,
       });
       if (res.success && res.data) {
-        setAvailableTesters(res.data.items);
+        setAvailableParticipants(res.data.items);
       }
     } catch {
       // Error handling
     } finally {
-      setIsLoadingTesters(false);
+      setIsLoadingParticipants(false);
     }
-  }, [productId, testerSearch]);
+  }, [productId, participantSearch]);
 
   useEffect(() => {
     fetchParticipants();
@@ -151,9 +151,9 @@ export function ProductParticipantsSection({
 
   useEffect(() => {
     if (showAddDialog) {
-      fetchAvailableTesters();
+      fetchAvailableParticipants();
     }
-  }, [showAddDialog, fetchAvailableTesters]);
+  }, [showAddDialog, fetchAvailableParticipants]);
 
   const handleSearchChange = (value: string) => {
     setSearch(value);
@@ -165,28 +165,28 @@ export function ProductParticipantsSection({
     }, 300);
   };
 
-  const handleTesterSearchChange = (value: string) => {
-    setTesterSearch(value);
+  const handleParticipantSearchChange = (value: string) => {
+    setParticipantSearch(value);
     if (searchTimeoutRef.current) {
       clearTimeout(searchTimeoutRef.current);
     }
     searchTimeoutRef.current = setTimeout(() => {
-      fetchAvailableTesters();
+      fetchAvailableParticipants();
     }, 300);
   };
 
   const handleAddParticipants = async () => {
-    if (selectedTesters.length === 0) return;
+    if (selectedParticipantIds.length === 0) return;
     setIsSubmitting(true);
     try {
       const res = await api.bulkAddProductParticipants(productId, {
-        tester_ids: selectedTesters,
+        participant_ids: selectedParticipantIds,
         role_id: addRoleId || undefined,
         location_id: addLocationId || undefined,
       });
       if (res.success) {
         setShowAddDialog(false);
-        setSelectedTesters([]);
+        setSelectedParticipantIds([]);
         setAddRoleId("");
         setAddLocationId("");
         fetchParticipants();
@@ -250,11 +250,11 @@ export function ProductParticipantsSection({
     }
   };
 
-  const toggleTesterSelection = (testerId: string) => {
-    setSelectedTesters((prev) =>
-      prev.includes(testerId)
-        ? prev.filter((id) => id !== testerId)
-        : [...prev, testerId]
+  const toggleParticipantSelection = (participantId: string) => {
+    setSelectedParticipantIds((prev) =>
+      prev.includes(participantId)
+        ? prev.filter((id) => id !== participantId)
+        : [...prev, participantId]
     );
   };
 
@@ -411,12 +411,12 @@ export function ProductParticipantsSection({
                     <TableCell>
                       <div className="flex flex-col">
                         <span className="text-sm font-medium">
-                          {participant.tester?.full_name ||
-                            `${participant.tester?.first_name || ""} ${participant.tester?.last_name || ""}`.trim() ||
+                          {participant.participant?.full_name ||
+                            `${participant.participant?.first_name || ""} ${participant.participant?.last_name || ""}`.trim() ||
                             "Unknown"}
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          {participant.tester?.email}
+                          {participant.participant?.email}
                         </span>
                       </div>
                     </TableCell>
@@ -552,20 +552,20 @@ export function ProductParticipantsSection({
               />
               <Input
                 placeholder="Search participants..."
-                value={testerSearch}
-                onChange={(e) => handleTesterSearchChange(e.target.value)}
+                value={participantSearch}
+                onChange={(e) => handleParticipantSearchChange(e.target.value)}
                 className="pl-9"
               />
             </div>
 
             <div className="max-h-[300px] overflow-y-auto border-[0.5px] rounded-lg">
-              {isLoadingTesters ? (
+              {isLoadingParticipants ? (
                 <div className="p-4 space-y-2">
                   {[1, 2, 3].map((i) => (
                     <Skeleton key={i} className="h-10 w-full" />
                   ))}
                 </div>
-              ) : availableTesters.length === 0 ? (
+              ) : availableParticipants.length === 0 ? (
                 <div className="p-8 text-center">
                   <p className="text-sm text-muted-foreground">
                     No available participants found
@@ -573,28 +573,28 @@ export function ProductParticipantsSection({
                 </div>
               ) : (
                 <div className="divide-y divide-border">
-                  {availableTesters.map((tester) => (
+                  {availableParticipants.map((p) => (
                     <label
-                      key={tester.id}
+                      key={p.id}
                       className="flex items-center gap-3 p-3 cursor-pointer hover:bg-muted/50"
                     >
                       <input
                         type="checkbox"
-                        checked={selectedTesters.includes(tester.id)}
-                        onChange={() => toggleTesterSelection(tester.id)}
+                        checked={selectedParticipantIds.includes(p.id)}
+                        onChange={() => toggleParticipantSelection(p.id)}
                         className="rounded border-border"
                       />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium truncate">
-                          {tester.full_name ||
-                            `${tester.first_name || ""} ${tester.last_name || ""}`.trim() ||
-                            tester.email}
+                          {p.full_name ||
+                            `${p.first_name || ""} ${p.last_name || ""}`.trim() ||
+                            p.email}
                         </p>
                         <p className="text-xs text-muted-foreground truncate">
-                          {tester.email}
+                          {p.email}
                         </p>
                       </div>
-                      {selectedTesters.includes(tester.id) && (
+                      {selectedParticipantIds.includes(p.id) && (
                         <HugeiconsIcon
                           icon={CheckmarkCircle02Icon}
                           size={16}
@@ -607,7 +607,7 @@ export function ProductParticipantsSection({
               )}
             </div>
 
-            {selectedTesters.length > 0 && (
+            {selectedParticipantIds.length > 0 && (
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Assign Role (optional)</Label>
@@ -651,7 +651,7 @@ export function ProductParticipantsSection({
               variant="outline"
               onClick={() => {
                 setShowAddDialog(false);
-                setSelectedTesters([]);
+                setSelectedParticipantIds([]);
                 setAddRoleId("");
                 setAddLocationId("");
               }}
@@ -661,13 +661,13 @@ export function ProductParticipantsSection({
             </Button>
             <Button
               onClick={handleAddParticipants}
-              disabled={isSubmitting || selectedTesters.length === 0}
+              disabled={isSubmitting || selectedParticipantIds.length === 0}
               className="cursor-pointer"
             >
               {isSubmitting && (
                 <HugeiconsIcon icon={Loading03Icon} size={14} className="animate-spin" />
               )}
-              Add {selectedTesters.length} Participant{selectedTesters.length !== 1 ? "s" : ""}
+              Add {selectedParticipantIds.length} Participant{selectedParticipantIds.length !== 1 ? "s" : ""}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -764,7 +764,7 @@ export function ProductParticipantsSection({
             <AlertDialogTitle>Remove Participant</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to remove &quot;
-              {selectedParticipant?.tester?.email}&quot; from this product?
+              {selectedParticipant?.participant?.email}&quot; from this product?
               They will still exist in your global participants list.
             </AlertDialogDescription>
           </AlertDialogHeader>

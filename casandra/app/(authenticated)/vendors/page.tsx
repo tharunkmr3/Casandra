@@ -60,11 +60,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { EmptyState, StatsCard } from "@/components/shared";
 import { api, type Vendor } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -533,7 +528,7 @@ export default function VendorsPage() {
           <DialogHeader>
             <DialogTitle>Add Vendor</DialogTitle>
             <DialogDescription>
-              Add a new gift card vendor for tester rewards
+              Add a new gift card vendor for participant rewards
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">

@@ -34,7 +34,7 @@ const changelogEntries: ChangelogEntry[] = [
     id: "3",
     date: "December 28, 2025",
     title: "Participant Management",
-    description: "New participant groups feature lets you organize testers into custom groups. Added bulk actions for managing multiple participants at once, and improved filtering options.",
+    description: "New participant groups feature lets you organize participants into custom groups. Added bulk actions for managing multiple participants at once, and improved filtering options.",
     seed: "participant-groups",
   },
   {

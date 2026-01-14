@@ -35,6 +35,14 @@ export interface AuthResponse {
       id: string;
       email: string;
       name?: string;
+      first_name?: string;
+      last_name?: string;
+      phone?: string;
+      location?: string;
+      company?: string;
+      job_title?: string;
+      bio?: string;
+      avatar_url?: string;
     };
     session?: {
       access_token: string;

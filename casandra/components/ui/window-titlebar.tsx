@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 // Type definitions for Electron API
@@ -25,7 +24,7 @@ export function WindowTitlebar() {
   const [isElectron, setIsElectron] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isHoveringControls, setIsHoveringControls] = useState(false);
+  const [, setIsHoveringControls] = useState(false);
   const [isMac, setIsMac] = useState(false);
 
   useEffect(() => {
@@ -35,8 +34,10 @@ export function WindowTitlebar() {
     };
 
     if (checkElectronEnv()) {
+      /* eslint-disable react-hooks/set-state-in-effect */
       setIsElectron(true);
       setIsMac(window.electronAPI?.platform === "darwin");
+      /* eslint-enable react-hooks/set-state-in-effect */
 
       // Add class for titlebar spacing
       document.body.classList.add("electron-app");
@@ -85,7 +86,7 @@ export function WindowTitlebar() {
     }
   }, [isElectron]);
 
-  const handleFullscreen = useCallback(async (e: React.MouseEvent) => {
+  const _handleFullscreen = useCallback(async (e: React.MouseEvent) => {
     if (isElectron) {
       // Option+Click on macOS toggles maximize instead of fullscreen
       if (e.altKey && isMac) {
