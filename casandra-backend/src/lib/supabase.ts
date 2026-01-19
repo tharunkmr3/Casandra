@@ -14,6 +14,11 @@ export const supabaseAdmin = createClient(supabaseUrl, supabaseSecretKey, {
     autoRefreshToken: false,
     persistSession: false,
   },
+  realtime: {
+    params: {
+      eventsPerSecond: 10,
+    },
+  },
 });
 
 export function createSupabaseClientWithAuth(accessToken: string) {

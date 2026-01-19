@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import ReactSelect, { ActionMeta, SelectInstance } from "react-select";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, CheckmarkCircle02Icon, UserIcon, Mail01Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,6 +18,7 @@ import { Separator } from "@/components/ui/separator";
 import { Checkbox } from "@/components/ui/checkbox";
 import { api, type Participant, type ParticipantGroup, type ParticipantCustomColumn } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { statusConfig } from "./types";
 
 interface AddParticipantPanelProps {
   isOpen: boolean;
@@ -24,6 +26,7 @@ interface AddParticipantPanelProps {
   onSuccess: () => void;
   groups: ParticipantGroup[];
   participant?: Participant | null;
+  existingParticipants?: Participant[];
 }
 
 interface FormData {
@@ -35,12 +38,26 @@ interface FormData {
   custom_fields: Record<string, string>;
 }
 
+interface EmailCheckResult {
+  exists: boolean;
+  status?: "pending_invitation" | "linked" | "unlinked" | "opted_out";
+  in_casandra?: boolean;
+  participant_id?: string;
+}
+
+interface GroupOption {
+  value: string;
+  label: string;
+  color: string;
+}
+
 export function AddParticipantPanel({
   isOpen,
   onClose,
   onSuccess,
   groups,
   participant,
+  existingParticipants = [],
 }: AddParticipantPanelProps) {
   const [formData, setFormData] = useState<FormData>({
     email: "",
@@ -53,6 +70,11 @@ export function AddParticipantPanel({
   const [customColumns, setCustomColumns] = useState<ParticipantCustomColumn[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<keyof FormData, string>>>({});
+  const [emailCheckResult, setEmailCheckResult] = useState<EmailCheckResult | null>(null);
+  const [isCheckingEmail, setIsCheckingEmail] = useState(false);
+  const emailCheckTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const groupSelectRef = useRef<SelectInstance<GroupOption, true>>(null);
+  const [groupMenuIsOpen, setGroupMenuIsOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const isEditing = !!participant;
 
@@ -73,6 +95,161 @@ export function AddParticipantPanel({
       fetchCustomColumns();
     }
   }, [isOpen, fetchCustomColumns]);
+
+  // Click outside to close
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      // Don't close if clicking inside the panel
+      if (panelRef.current && panelRef.current.contains(event.target as Node)) {
+        return;
+      }
+      // Don't close if clicking on a select dropdown (they render in portals)
+      const target = event.target as HTMLElement;
+      if (target.closest('[role="listbox"]') || target.closest('[data-radix-popper-content-wrapper]')) {
+        return;
+      }
+      onClose();
+    };
+
+    // Add a small delay to prevent immediate close on the same click that opened the panel
+    const timeoutId = setTimeout(() => {
+      document.addEventListener("mousedown", handleClickOutside);
+    }, 100);
+
+    return () => {
+      clearTimeout(timeoutId);
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [isOpen, onClose]);
+
+  // Check email existence with debounce
+  const checkEmail = useCallback(async (email: string) => {
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setEmailCheckResult(null);
+      return;
+    }
+
+    setIsCheckingEmail(true);
+
+    // First check against local participants list
+    const normalizedEmail = email.toLowerCase().trim();
+    const existingParticipant = existingParticipants.find(
+      p => p.email?.toLowerCase().trim() === normalizedEmail
+    );
+
+    if (existingParticipant) {
+      setEmailCheckResult({
+        exists: true,
+        status: existingParticipant.status,
+        in_casandra: !!existingParticipant.user_id,
+        participant_id: existingParticipant.id,
+      });
+      setIsCheckingEmail(false);
+      return;
+    }
+
+    // If not found locally, try API call (for users in Casandra but not in your participants)
+    try {
+      const result = await api.checkParticipantEmail(email);
+      if (result.success && result.data) {
+        setEmailCheckResult(result.data);
+      } else {
+        // API returned unsuccessfully - show as new user
+        setEmailCheckResult({ exists: false, in_casandra: false });
+      }
+    } catch {
+      // API failed - show as new user
+      setEmailCheckResult({ exists: false, in_casandra: false });
+    } finally {
+      setIsCheckingEmail(false);
+    }
+  }, [existingParticipants]);
+
+  // Debounced email check
+  useEffect(() => {
+    if (isEditing) return;
+
+    if (emailCheckTimeoutRef.current) {
+      clearTimeout(emailCheckTimeoutRef.current);
+    }
+
+    emailCheckTimeoutRef.current = setTimeout(() => {
+      checkEmail(formData.email);
+    }, 500);
+
+    return () => {
+      if (emailCheckTimeoutRef.current) {
+        clearTimeout(emailCheckTimeoutRef.current);
+      }
+    };
+  }, [formData.email, checkEmail, isEditing]);
+
+  // Group options for react-select
+  const groupOptions: GroupOption[] = useMemo(() =>
+    groups.map(g => ({ value: g.id, label: g.name, color: g.color || "#3B82F6" })),
+    [groups]
+  );
+
+  // Selected group values
+  const selectedGroupValues: GroupOption[] = useMemo(() =>
+    formData.group_ids.map(id => {
+      const group = groups.find(g => g.id === id);
+      return group
+        ? { value: group.id, label: group.name, color: group.color || "#3B82F6" }
+        : { value: id, label: id, color: "#3B82F6" };
+    }).filter(Boolean),
+    [formData.group_ids, groups]
+  );
+
+  const handleGroupChange = useCallback((newValue: readonly GroupOption[], actionMeta: ActionMeta<GroupOption>) => {
+    if (actionMeta.action === "select-option" && actionMeta.option) {
+      updateField("group_ids", [...formData.group_ids, actionMeta.option.value]);
+    } else if ((actionMeta.action === "remove-value" || actionMeta.action === "pop-value") && actionMeta.removedValue) {
+      updateField("group_ids", formData.group_ids.filter(id => id !== actionMeta.removedValue?.value));
+    } else if (actionMeta.action === "clear") {
+      updateField("group_ids", []);
+    }
+  }, [formData.group_ids]);
+
+  // Email status display
+  const getEmailStatusDisplay = useCallback(() => {
+    if (isCheckingEmail) {
+      return { text: "Checking...", color: "text-muted-foreground", icon: null };
+    }
+
+    if (!emailCheckResult) return null;
+
+    if (emailCheckResult.exists && emailCheckResult.status) {
+      const statusInfo = statusConfig[emailCheckResult.status];
+      return {
+        text: statusInfo?.label || emailCheckResult.status,
+        color: "text-blue-500",
+        bgColor: statusInfo?.bg || "rgba(59, 130, 246, 0.15)",
+        icon: statusInfo?.icon || Mail01Icon,
+        description: "Already added to your participants"
+      };
+    }
+
+    if (emailCheckResult.in_casandra) {
+      return {
+        text: "In Casandra",
+        color: "text-green-500",
+        bgColor: "rgba(16, 185, 129, 0.15)",
+        icon: CheckmarkCircle02Icon,
+        description: "User exists in Casandra"
+      };
+    }
+
+    return {
+      text: "New to Casandra",
+      color: "text-muted-foreground",
+      bgColor: "rgba(107, 114, 128, 0.15)",
+      icon: UserIcon,
+      description: "Will receive an invitation"
+    };
+  }, [emailCheckResult, isCheckingEmail]);
 
   // Reset form when panel opens/closes or participant changes
   useEffect(() => {
@@ -110,6 +287,7 @@ export function AddParticipantPanel({
         });
       }
       setErrors({});
+      setEmailCheckResult(null);
     }
   }, [isOpen, participant]);
 
@@ -300,7 +478,7 @@ export function AddParticipantPanel({
       {/* Panel Header */}
       <div className="shrink-0 h-12 px-5 border-b-[0.5px] border-border bg-background flex items-center justify-between">
         <h2 className="text-sm font-semibold">
-          {isEditing ? "Edit Participant" : "Add Participant"}
+          {isEditing ? "Edit Participant" : "Invite Participant"}
         </h2>
         <Button
           variant="ghost"
@@ -323,7 +501,7 @@ export function AddParticipantPanel({
               <Label className={labelClassName}>
                 Email <span className="text-destructive">*</span>
               </Label>
-              <div>
+              <div className="space-y-1.5">
                 <Input
                   type="email"
                   value={formData.email}
@@ -333,8 +511,34 @@ export function AddParticipantPanel({
                   disabled={isEditing}
                 />
                 {errors.email && (
-                  <p className="text-xs text-destructive mt-1">{errors.email}</p>
+                  <p className="text-xs text-destructive">{errors.email}</p>
                 )}
+                {!isEditing && formData.email && !errors.email && (() => {
+                  const statusDisplay = getEmailStatusDisplay();
+                  if (!statusDisplay) return null;
+                  return (
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px]"
+                        style={{ backgroundColor: statusDisplay.bgColor }}
+                      >
+                        {statusDisplay.icon && (
+                          <HugeiconsIcon
+                            icon={statusDisplay.icon}
+                            size={12}
+                            className={statusDisplay.color}
+                          />
+                        )}
+                        <span className={statusDisplay.color}>{statusDisplay.text}</span>
+                      </div>
+                      {statusDisplay.description && (
+                        <span className="text-[11px] text-muted-foreground">
+                          {statusDisplay.description}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -402,50 +606,79 @@ export function AddParticipantPanel({
 
         <Separator />
 
-        {/* Organization */}
+        {/* Group */}
         <section>
-          <h3 className="text-xs font-medium mb-4 text-muted-foreground uppercase tracking-wider">Organization</h3>
-          <div className="space-y-3">
-            {/* Groups */}
-            <div className={fieldRowClassName}>
-              <Label className={labelClassName}>Groups</Label>
-              <div className="flex-1">
-                {groups.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-1">No groups available</p>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {groups.map((group) => {
-                      const isSelected = formData.group_ids.includes(group.id);
-                      return (
-                        <button
-                          key={group.id}
-                          type="button"
-                          onClick={() => {
-                            if (isSelected) {
-                              updateField("group_ids", formData.group_ids.filter((id) => id !== group.id));
-                            } else {
-                              updateField("group_ids", [...formData.group_ids, group.id]);
-                            }
-                          }}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors",
-                            isSelected
-                              ? "bg-foreground/15 text-foreground"
-                              : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground"
-                          )}
-                        >
-                          <div
-                            className="size-2 rounded-full shrink-0"
-                            style={{ backgroundColor: group.color || "#3B82F6" }}
-                          />
-                          {group.name}
-                        </button>
-                      );
-                    })}
+          <h3 className="text-xs font-medium mb-4 text-muted-foreground uppercase tracking-wider">Group</h3>
+          <div className="w-full">
+            <ReactSelect<GroupOption, true>
+              ref={groupSelectRef}
+              isMulti
+              value={selectedGroupValues}
+              options={groupOptions}
+              onChange={handleGroupChange}
+              placeholder="Search and add groups..."
+              backspaceRemovesValue={true}
+              isClearable={false}
+              blurInputOnSelect={false}
+              closeMenuOnSelect={false}
+              menuIsOpen={groupMenuIsOpen}
+              onMenuOpen={() => setGroupMenuIsOpen(true)}
+              onMenuClose={() => setGroupMenuIsOpen(false)}
+              noOptionsMessage={() => (
+                <div className="text-center py-2 text-[12px] text-muted-foreground">
+                  No groups found
+                </div>
+              )}
+              unstyled
+              classNames={{
+                control: () => cn(
+                  "min-h-[36px] px-2 py-1 rounded-md cursor-text",
+                  "border-[0.5px] border-border bg-muted/40 dark:bg-white/5",
+                  "focus-within:ring-1 focus-within:ring-ring"
+                ),
+                valueContainer: () => "gap-1 flex flex-wrap",
+                input: () => "text-xs text-foreground",
+                placeholder: () => "text-xs text-muted-foreground",
+                multiValue: () => "bg-foreground/10 rounded-[4px] flex items-center",
+                multiValueLabel: () => "text-[11px] px-1.5 py-0.5 text-foreground",
+                multiValueRemove: () => "px-1 text-muted-foreground hover:text-foreground cursor-pointer",
+                menu: () => "bg-popover border border-border rounded-lg shadow-lg mt-1 overflow-hidden z-[100]",
+                menuList: () => "p-1 bg-popover max-h-[200px] overflow-auto",
+                option: ({ isFocused }) => cn(
+                  "text-xs px-2 py-1.5 rounded-sm cursor-pointer text-foreground",
+                  isFocused && "bg-muted"
+                ),
+              }}
+              components={{
+                IndicatorSeparator: () => null,
+                DropdownIndicator: () => null,
+                ClearIndicator: () => null,
+                MultiValueLabel: ({ data, innerProps }) => (
+                  <div {...innerProps} className="flex items-center gap-1.5 text-[11px] px-1.5 py-0.5 text-foreground">
+                    <span
+                      className="size-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: data.color }}
+                    />
+                    <span className="truncate max-w-[100px]">{data.label}</span>
                   </div>
-                )}
-              </div>
-            </div>
+                ),
+                Option: ({ data, innerProps, isFocused }) => (
+                  <div
+                    {...innerProps}
+                    className={cn(
+                      "flex items-center gap-2 text-xs px-2 py-1.5 rounded-sm cursor-pointer text-foreground",
+                      isFocused && "bg-muted"
+                    )}
+                  >
+                    <span
+                      className="size-2 rounded-full shrink-0"
+                      style={{ backgroundColor: data.color }}
+                    />
+                    <span className="truncate">{data.label}</span>
+                  </div>
+                ),
+              }}
+            />
           </div>
         </section>
       </div>
@@ -456,7 +689,7 @@ export function AddParticipantPanel({
           Cancel
         </Button>
         <Button onClick={handleSubmit} disabled={isSubmitting} className="cursor-pointer">
-          {isSubmitting ? "Saving..." : isEditing ? "Save Changes" : "Add Participant"}
+          {isSubmitting ? "Saving..." : isEditing ? "Save Changes" : "Invite Participant"}
         </Button>
       </div>
     </div>

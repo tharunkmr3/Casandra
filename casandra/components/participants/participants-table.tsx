@@ -491,9 +491,9 @@ export function ParticipantsTable({
         <EmptyState
           icon={UserGroupIcon}
           title="No participants yet"
-          description="Add participants to your participant pool to invite them to studies"
+          description="Invite participants to your participant pool to include them in studies"
           action={{
-            label: "Add Participant",
+            label: "Invite Participant",
             onClick: onAddParticipant,
             icon: Add01Icon,
           }}

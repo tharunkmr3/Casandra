@@ -18,6 +18,7 @@ VARIABLES:
 - Use only the provided Supabase project ID: "SUP_PROJ_ID". Do not use any other project IDs.
 
 # Coding Standards
+- Use optimistic UI everwhere in the app
 - Everything will have an api from backend no direct calls to supabase.
 - Never use API keys directly in the code. They should only be in the .env file.
 - Always use "ICONS"; do not write SVGs manually.
@@ -39,9 +40,12 @@ VARIABLES:
 - Prevent duplicate API calls.
 - For icon-only buttons, always include a tooltip component.
 - Optimize code for server-side rendering (SSR).
+- Use clear errors message so user can understand, Do not forget to look at negative scenarios.
+- Add sonner when needed to notify information or to confirm the actions.
 
 # Styling & Theming
 - When designing the layouts image high quality sass apps like Stripe, Figma, Intercom, Linear, Framer, ChatGPT, Claude, Sana AI, Flora, Slack, Asana, Mailchimp, Cosmos, Pintrest which have the best in class UX, make sure the UI is pixel perfect.
+- Use a blue loading bar just below the header when loding updates of that page.
 - Use only Tailwind CSS classes unless custom CSS is absolutely justified.
 - Always include both dark mode and light mode classes.
 - For interactive elements (buttons, links, lists), always add the `cursor-pointer` class.

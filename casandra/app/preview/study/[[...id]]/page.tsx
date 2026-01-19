@@ -142,29 +142,34 @@ export default function StudyPreviewPage() {
             return;
           }
 
-          // Check if user is an active participant with access to this study
-          try {
-            const myStudiesRes = await api.getMyStudies();
-            if (myStudiesRes.success && myStudiesRes.data) {
-              const hasAccess = myStudiesRes.data.some((s) => s.id === studyId);
-              if (!hasAccess) {
+          // Study owner (researcher) always has access
+          if (studyData.created_by === user.id) {
+            // User is the study owner, allow access
+          } else {
+            // Check if user is an active participant with access to this study
+            try {
+              const myStudiesRes = await api.getMyStudies();
+              if (myStudiesRes.success && myStudiesRes.data) {
+                const hasAccess = myStudiesRes.data.some((s) => s.id === studyId);
+                if (!hasAccess) {
+                  setAccessDenied(true);
+                  setAccessMessage("You don't have access to this study. Please contact the researcher if you believe this is an error.");
+                  setIsLoading(false);
+                  return;
+                }
+              } else {
+                // Failed to verify access
                 setAccessDenied(true);
-                setAccessMessage("You don't have access to this study. Please contact the researcher if you believe this is an error.");
+                setAccessMessage("Unable to verify your access to this study. Please try again.");
                 setIsLoading(false);
                 return;
               }
-            } else {
-              // Failed to verify access
+            } catch {
               setAccessDenied(true);
               setAccessMessage("Unable to verify your access to this study. Please try again.");
               setIsLoading(false);
               return;
             }
-          } catch {
-            setAccessDenied(true);
-            setAccessMessage("Unable to verify your access to this study. Please try again.");
-            setIsLoading(false);
-            return;
           }
         }
       }

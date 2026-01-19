@@ -475,6 +475,98 @@ router.delete(
   }
 );
 
+// Check if email exists in participants or Casandra (must be before /:id to avoid route conflicts)
+router.get(
+  "/check-email",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response<ApiResponse<{
+    exists: boolean;
+    status?: string;
+    in_casandra?: boolean;
+    participant_id?: string;
+  }>>) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
+      const email = req.query.email as string;
+      if (!email) {
+        res.status(400).json({
+          success: false,
+          message: "Email is required",
+          error: "MISSING_FIELDS",
+        });
+        return;
+      }
+
+      // First check if participant already exists for this researcher
+      const { data: existingParticipant } = await supabaseAdmin
+        .from("participants")
+        .select("id, status, user_id")
+        .ilike("email", email)
+        .eq("follower_id", userId)
+        .single();
+
+      if (existingParticipant) {
+        res.json({
+          success: true,
+          message: "Participant found",
+          data: {
+            exists: true,
+            status: existingParticipant.status,
+            in_casandra: !!existingParticipant.user_id,
+            participant_id: existingParticipant.id,
+          },
+        });
+        return;
+      }
+
+      // Check if email belongs to an existing Casandra user (in profiles table)
+      const { data: existingProfile } = await supabaseAdmin
+        .from("profiles")
+        .select("id")
+        .ilike("email", email)
+        .single();
+
+      if (existingProfile) {
+        res.json({
+          success: true,
+          message: "User exists in Casandra",
+          data: {
+            exists: false,
+            in_casandra: true,
+          },
+        });
+        return;
+      }
+
+      // Email is completely new
+      res.json({
+        success: true,
+        message: "New user",
+        data: {
+          exists: false,
+          in_casandra: false,
+        },
+      });
+    } catch (err) {
+      console.error("Check email error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
 // Get single participant
 router.get(
   "/:id",
@@ -584,10 +676,11 @@ router.post(
       }
 
       // Check if this email belongs to an existing user (auto-link)
+      // Use ilike for case-insensitive email matching
       const { data: existingProfile } = await supabaseAdmin
         .from("profiles")
         .select("id")
-        .eq("email", email)
+        .ilike("email", email)
         .single();
 
       // Check if the target user has participation enabled
@@ -602,15 +695,11 @@ router.post(
         }
       }
 
-      // Determine the status based on whether user exists and their participation status
-      let participantStatus: "pending_invitation" | "linked" | "opted_out";
-      if (participationOptedOut) {
-        participantStatus = "opted_out";
-      } else if (existingProfile) {
-        participantStatus = "linked";
-      } else {
-        participantStatus = "pending_invitation";
-      }
+      // Always start with pending_invitation - participant must accept the invite
+      // Only exception is if they've opted out of participation entirely
+      const participantStatus: "pending_invitation" | "opted_out" = participationOptedOut
+        ? "opted_out"
+        : "pending_invitation";
 
       // Generate invite token
       const inviteToken = generateInviteToken();
@@ -644,7 +733,9 @@ router.post(
         return;
       }
 
-      // Send invitation email if requested, user doesn't already exist, and participation is enabled
+      // Send invitation email if requested and participation is enabled
+      // For new users: send signup invitation email
+      // For existing users: they'll see the invitation in their dashboard (no email needed for now)
       let emailSent = false;
       if (send_invite && !existingProfile && canSendInvitation) {
         const emailResult = await sendInvitationEmail(
@@ -660,13 +751,14 @@ router.post(
         message: participationOptedOut
           ? "Participant added but has opted out of participation"
           : existingProfile
-            ? "Participant linked successfully (existing user)"
+            ? "Invitation sent to existing Casandra user"
             : emailSent
               ? "Participant invited successfully"
               : "Participant created (invitation email not sent)",
         data: {
           ...participant,
           invite_email_sent: emailSent,
+          is_existing_user: !!existingProfile,
         },
       });
     } catch (err) {
@@ -893,7 +985,7 @@ router.post(
         return;
       }
 
-      // Send the email
+      // Send the email (don't block on failure - participant record is already updated)
       const emailResult = await sendInvitationEmail(
         participant.email,
         participant.full_name || participant.first_name,
@@ -901,10 +993,11 @@ router.post(
       );
 
       if (!emailResult.success) {
-        res.status(500).json({
-          success: false,
-          message: emailResult.error || "Failed to send invitation email",
-          error: "EMAIL_FAILED",
+        // Return success but with a warning that email failed
+        res.json({
+          success: true,
+          message: `Invitation updated but email failed to send: ${emailResult.error || "Unknown error"}`,
+          data: { email_sent: false },
         });
         return;
       }
@@ -912,6 +1005,7 @@ router.post(
       res.json({
         success: true,
         message: "Invitation resent successfully",
+        data: { email_sent: true },
       });
     } catch (err) {
       console.error("Resend invite error:", err);
@@ -996,10 +1090,11 @@ router.post(
         }
 
         // Check if this email belongs to an existing user (auto-link)
+        // Use ilike for case-insensitive email matching
         const { data: existingProfile } = await supabaseAdmin
           .from("profiles")
           .select("id")
-          .eq("email", email)
+          .ilike("email", email)
           .single();
 
         // Check if the target user has participation enabled
@@ -1014,15 +1109,11 @@ router.post(
           }
         }
 
-        // Determine the status
-        let participantStatus: "pending_invitation" | "linked" | "opted_out";
-        if (participationOptedOut) {
-          participantStatus = "opted_out";
-        } else if (existingProfile) {
-          participantStatus = "linked";
-        } else {
-          participantStatus = "pending_invitation";
-        }
+        // Always start with pending_invitation - participant must accept the invite
+        // Only exception is if they've opted out of participation entirely
+        const participantStatus: "pending_invitation" | "opted_out" = participationOptedOut
+          ? "opted_out"
+          : "pending_invitation";
 
         // Generate invite token
         const inviteToken = generateInviteToken();

@@ -48,9 +48,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAuth } from "@/lib/auth-context";
+import { useNotifications } from "@/lib/notification-context";
 import { GlobalSearch } from "@/components/shared/global-search";
 import { SettingsModal } from "@/components/shared/settings-modal";
-import { api } from "@/lib/api";
 
 interface NavItem {
   title: string;
@@ -129,30 +129,12 @@ export function AppSidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout } = useAuth();
+  const { pendingInvitationsCount } = useNotifications();
   const navRef = useRef<HTMLDivElement>(null);
   const hasAnimated = useRef(false);
   const [showSearch, setShowSearch] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [invitationCount, setInvitationCount] = useState(0);
-
-  // Fetch invitation count for badge using dedicated endpoint
-  useEffect(() => {
-    async function fetchInvitationCount() {
-      try {
-        const response = await api.getPendingInvitationsCount();
-        if (response.success && response.data?.count !== undefined) {
-          setInvitationCount(response.data.count);
-        }
-      } catch {
-        // Silently fail - badge just won't show
-      }
-    }
-
-    if (user && user.participation_enabled !== false) {
-      fetchInvitationCount();
-    }
-  }, [user]);
 
   useEffect(() => {
     if (hasAnimated.current) return;
@@ -329,9 +311,9 @@ export function AppSidebar() {
                               />
                               <span>{item.title}</span>
                             </span>
-                            {item.href === "/my-studies" && invitationCount > 0 && (
+                            {item.href === "/my-studies" && pendingInvitationsCount > 0 && (
                               <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-500 px-1.5 text-[10px] font-medium text-white">
-                                {invitationCount}
+                                {pendingInvitationsCount}
                               </span>
                             )}
                           </Link>

@@ -62,7 +62,12 @@
       "Bash(bun run build)",
       "Bash(cd /Users/mallavarapu/Desktop/Experiments/Casandra\\\\ App/Casandra/casandra && bunx tsc:*)",
       "Bash(timeout 30 bun run dev)",
-      "Bash(bun remove emblor)"
+      "Bash(bun remove emblor)",
+      "Bash(cat:*)",
+      "Bash(npm run build:*)",
+      "mcp__supabase__list_tables",
+      "mcp__supabase__apply_migration",
+      "mcp__supabase__search_docs"
     ]
   }
 }

@@ -1,5 +1,146 @@
 import { Router, Request, Response } from "express";
 import { supabaseAdmin } from "../lib/supabase";
+import type { RealtimeChannel } from "@supabase/supabase-js";
+
+// Store active SSE connections by user ID (for participant notifications)
+const sseConnections = new Map<string, Set<Response>>();
+// Store Supabase channels by user ID (for participant notifications)
+const realtimeChannels = new Map<string, RealtimeChannel>();
+
+// Store active SSE connections by researcher ID (for researcher notifications)
+const researcherSseConnections = new Map<string, Set<Response>>();
+// Store Supabase channels by researcher ID (for researcher notifications)
+const researcherRealtimeChannels = new Map<string, RealtimeChannel>();
+
+// Helper to send SSE event to all connections for a user
+function sendSSEToUser(userId: string, event: string, data: unknown) {
+  const connections = sseConnections.get(userId);
+  if (connections) {
+    const message = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    connections.forEach((res) => {
+      res.write(message);
+    });
+  }
+}
+
+// Helper to get pending count for a user
+async function getPendingCountForUser(userId: string): Promise<number> {
+  const { count } = await supabaseAdmin
+    .from("participants")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("status", "pending_invitation");
+  return count || 0;
+}
+
+// Set up Supabase Realtime subscription for a user
+function setupRealtimeForUser(userId: string) {
+  // Don't create duplicate subscriptions
+  if (realtimeChannels.has(userId)) return;
+
+  const channel = supabaseAdmin
+    .channel(`notifications-${userId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "participants",
+        filter: `user_id=eq.${userId}`,
+      },
+      async (payload) => {
+        console.log(`[Realtime] Participant change detected for user ${userId}:`, payload.eventType);
+        // When participant record changes, fetch new count and push to client
+        const count = await getPendingCountForUser(userId);
+        console.log(`[Realtime] Sending notification to user ${userId}, pendingCount: ${count}`);
+        sendSSEToUser(userId, "notification", { pendingCount: count });
+      }
+    )
+    .subscribe((status, err) => {
+      console.log(`[Realtime] User ${userId} subscription status:`, status);
+      if (err) {
+        console.error(`[Realtime] User ${userId} subscription error:`, err);
+      }
+    });
+
+  realtimeChannels.set(userId, channel);
+}
+
+// Clean up Realtime subscription when no more connections
+function cleanupRealtimeForUser(userId: string) {
+  const connections = sseConnections.get(userId);
+  if (!connections || connections.size === 0) {
+    const channel = realtimeChannels.get(userId);
+    if (channel) {
+      supabaseAdmin.removeChannel(channel);
+      realtimeChannels.delete(userId);
+    }
+    sseConnections.delete(userId);
+  }
+}
+
+// Helper to send SSE event to all connections for a researcher
+function sendSSEToResearcher(researcherId: string, event: string, data: unknown) {
+  const connections = researcherSseConnections.get(researcherId);
+  if (connections) {
+    const message = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    connections.forEach((res) => {
+      res.write(message);
+    });
+  }
+}
+
+// Set up Supabase Realtime subscription for a researcher
+function setupRealtimeForResearcher(researcherId: string) {
+  // Don't create duplicate subscriptions
+  if (researcherRealtimeChannels.has(researcherId)) return;
+
+  const channel = supabaseAdmin
+    .channel(`researcher-notifications-${researcherId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "participants",
+        filter: `follower_id=eq.${researcherId}`,
+      },
+      async (payload) => {
+        console.log(`[Realtime] Participant change detected for researcher ${researcherId}:`, payload.eventType);
+        // When participant record changes, notify researcher
+        const newRecord = payload.new as Record<string, unknown> | null;
+        const oldRecord = payload.old as Record<string, unknown> | null;
+        console.log(`[Realtime] Sending participant-update to researcher ${researcherId}`);
+        sendSSEToResearcher(researcherId, "participant-update", {
+          type: payload.eventType,
+          participantId: newRecord?.id || oldRecord?.id,
+          status: newRecord?.status,
+          oldStatus: oldRecord?.status,
+        });
+      }
+    )
+    .subscribe((status, err) => {
+      console.log(`[Realtime] Researcher ${researcherId} subscription status:`, status);
+      if (err) {
+        console.error(`[Realtime] Researcher ${researcherId} subscription error:`, err);
+      }
+    });
+
+  researcherRealtimeChannels.set(researcherId, channel);
+}
+
+// Clean up Realtime subscription for researcher when no more connections
+function cleanupRealtimeForResearcher(researcherId: string) {
+  const connections = researcherSseConnections.get(researcherId);
+  if (!connections || connections.size === 0) {
+    const channel = researcherRealtimeChannels.get(researcherId);
+    if (channel) {
+      supabaseAdmin.removeChannel(channel);
+      researcherRealtimeChannels.delete(researcherId);
+    }
+    researcherSseConnections.delete(researcherId);
+  }
+}
 
 const router = Router();
 
@@ -210,10 +351,11 @@ router.post(
       }
 
       // Find all participant records for this email that aren't linked yet
+      // Use ilike for case-insensitive email matching
       const { data: participants, error: findError } = await supabaseAdmin
         .from("participants")
         .select("id")
-        .eq("email", email.toLowerCase())
+        .ilike("email", email)
         .is("user_id", null);
 
       if (findError) {
@@ -235,16 +377,15 @@ router.post(
         return;
       }
 
-      // Update all matching participant records
+      // Update all matching participant records with user_id only
+      // Status remains pending_invitation - user must explicitly accept
       const { error: updateError, count } = await supabaseAdmin
         .from("participants")
         .update({
           user_id: user_id,
-          status: "linked",
-          invite_accepted_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         })
-        .eq("email", email.toLowerCase())
+        .ilike("email", email)
         .is("user_id", null);
 
       if (updateError) {
@@ -259,7 +400,7 @@ router.post(
 
       res.json({
         success: true,
-        message: `Successfully linked ${count || 0} participant records`,
+        message: `Associated ${count || 0} pending invitations with user account`,
         data: { linked_count: count || 0 },
       });
     } catch (err) {
@@ -899,6 +1040,254 @@ router.get(
       });
     } catch (err) {
       console.error("Get linked researchers error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+/**
+ * Get count of pending invitations for the current user
+ * GET /invitation/pending-count
+ *
+ * Returns the count of pending_invitation status participant records
+ * Used for notification badges in sidebar
+ */
+router.get(
+  "/pending-count",
+  async (req: Request, res: Response<ApiResponse<{ count: number }>>) => {
+    try {
+      // Get auth token from header
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        res.status(401).json({
+          success: false,
+          message: "Authorization required",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
+      const token = authHeader.split(" ")[1];
+      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(token);
+
+      if (authError || !authData.user) {
+        res.status(401).json({
+          success: false,
+          message: "Invalid or expired token",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
+      // Count pending invitations for this user
+      const { count, error } = await supabaseAdmin
+        .from("participants")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", authData.user.id)
+        .eq("status", "pending_invitation");
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: error.message,
+          error: error.code,
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: "Pending invitation count retrieved",
+        data: { count: count || 0 },
+      });
+    } catch (err) {
+      console.error("Get pending invitation count error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+/**
+ * Server-Sent Events endpoint for real-time notifications
+ * GET /invitation/notifications/stream
+ *
+ * Pushes real-time updates when participant invitations change
+ * Note: EventSource doesn't support custom headers, so we accept token via query param
+ */
+router.get(
+  "/notifications/stream",
+  async (req: Request, res: Response) => {
+    try {
+      // Get auth token from header or query param (EventSource doesn't support headers)
+      const authHeader = req.headers.authorization;
+      const queryToken = req.query.token as string | undefined;
+
+      let token: string | undefined;
+      if (authHeader && authHeader.startsWith("Bearer ")) {
+        token = authHeader.split(" ")[1];
+      } else if (queryToken) {
+        token = queryToken;
+      }
+
+      if (!token) {
+        res.status(401).json({
+          success: false,
+          message: "Authorization required",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
+      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(token);
+
+      if (authError || !authData.user) {
+        res.status(401).json({
+          success: false,
+          message: "Invalid or expired token",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
+      const userId = authData.user.id;
+      console.log(`[SSE] User ${userId} connecting to notification stream`);
+
+      // Set up SSE headers
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no"); // Disable nginx buffering
+      res.flushHeaders();
+
+      // Add this connection to the user's connection set
+      if (!sseConnections.has(userId)) {
+        sseConnections.set(userId, new Set());
+      }
+      sseConnections.get(userId)!.add(res);
+      console.log(`[SSE] User ${userId} connected, total connections: ${sseConnections.get(userId)!.size}`);
+
+      // Set up Supabase Realtime subscription for this user
+      setupRealtimeForUser(userId);
+
+      // Send initial count
+      const initialCount = await getPendingCountForUser(userId);
+      console.log(`[SSE] User ${userId} initial pending count: ${initialCount}`);
+      res.write(`event: notification\ndata: ${JSON.stringify({ pendingCount: initialCount })}\n\n`);
+
+      // Send keepalive every 30 seconds
+      const keepaliveInterval = setInterval(() => {
+        res.write(`: keepalive\n\n`);
+      }, 30000);
+
+      // Clean up on client disconnect
+      req.on("close", () => {
+        clearInterval(keepaliveInterval);
+        const connections = sseConnections.get(userId);
+        if (connections) {
+          connections.delete(res);
+          cleanupRealtimeForUser(userId);
+        }
+      });
+    } catch (err) {
+      console.error("SSE notification stream error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+/**
+ * Server-Sent Events endpoint for researcher notifications
+ * GET /invitation/researcher/notifications/stream
+ *
+ * Pushes real-time updates when participant status changes for the researcher's participants
+ */
+router.get(
+  "/researcher/notifications/stream",
+  async (req: Request, res: Response) => {
+    try {
+      // Get auth token from header or query param (EventSource doesn't support headers)
+      const authHeader = req.headers.authorization;
+      const queryToken = req.query.token as string | undefined;
+
+      let token: string | undefined;
+      if (authHeader && authHeader.startsWith("Bearer ")) {
+        token = authHeader.split(" ")[1];
+      } else if (queryToken) {
+        token = queryToken;
+      }
+
+      if (!token) {
+        res.status(401).json({
+          success: false,
+          message: "Authorization required",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
+      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(token);
+
+      if (authError || !authData.user) {
+        res.status(401).json({
+          success: false,
+          message: "Invalid or expired token",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
+      const researcherId = authData.user.id;
+      console.log(`[SSE] Researcher ${researcherId} connecting to notification stream`);
+
+      // Set up SSE headers
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no"); // Disable nginx buffering
+      res.flushHeaders();
+
+      // Add this connection to the researcher's connection set
+      if (!researcherSseConnections.has(researcherId)) {
+        researcherSseConnections.set(researcherId, new Set());
+      }
+      researcherSseConnections.get(researcherId)!.add(res);
+      console.log(`[SSE] Researcher ${researcherId} connected, total connections: ${researcherSseConnections.get(researcherId)!.size}`);
+
+      // Set up Supabase Realtime subscription for this researcher
+      setupRealtimeForResearcher(researcherId);
+
+      // Send initial connection confirmation
+      console.log(`[SSE] Researcher ${researcherId} sending connected event`);
+      res.write(`event: connected\ndata: ${JSON.stringify({ connected: true })}\n\n`);
+
+      // Send keepalive every 30 seconds
+      const keepaliveInterval = setInterval(() => {
+        res.write(`: keepalive\n\n`);
+      }, 30000);
+
+      // Clean up on client disconnect
+      req.on("close", () => {
+        clearInterval(keepaliveInterval);
+        const connections = researcherSseConnections.get(researcherId);
+        if (connections) {
+          connections.delete(res);
+          cleanupRealtimeForResearcher(researcherId);
+        }
+      });
+    } catch (err) {
+      console.error("Researcher SSE notification stream error:", err);
       res.status(500).json({
         success: false,
         message: "Internal server error",

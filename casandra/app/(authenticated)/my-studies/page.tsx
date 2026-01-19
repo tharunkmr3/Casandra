@@ -41,16 +41,17 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { api, type Study, type LinkedResearcher } from "@/lib/api";
+import { useNotifications } from "@/lib/notification-context";
 import { cn } from "@/lib/utils";
 import { GenerativeCardBg } from "@/components/ui/generative-card-bg";
 
-interface ParticipantStudy extends Study {
+interface ParticipantStudy extends Omit<Study, "product"> {
   participant_status: "invited" | "not_started" | "in_progress" | "completed" | "abandoned";
   participant_id?: string;
   product?: {
     id: string;
     name: string;
-    logo_url?: string;
+    logo_url?: string | null;
   };
   owner?: {
     id: string;
@@ -64,12 +65,13 @@ type FilterTab = "invited" | "participated" | "abandoned" | "linked";
 
 interface ActionDialogState {
   isOpen: boolean;
-  type: "unlink" | "block" | null;
+  type: "unlink" | "block" | "reject" | null;
   researcher: LinkedResearcher | null;
 }
 
 export default function MyStudiesPage() {
   const searchParams = useSearchParams();
+  const { refreshNotifications, subscribeToUpdates } = useNotifications();
   const [studies, setStudies] = useState<ParticipantStudy[]>([]);
   const [linkedResearchers, setLinkedResearchers] = useState<LinkedResearcher[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -118,6 +120,14 @@ export default function MyStudiesPage() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Subscribe to real-time notification updates to refresh data
+  useEffect(() => {
+    const unsubscribe = subscribeToUpdates(() => {
+      fetchData();
+    });
+    return unsubscribe;
+  }, [subscribeToUpdates, fetchData]);
 
   // Accept invitation handler
   const handleAcceptInvitation = async (participantId: string) => {
@@ -201,6 +211,51 @@ export default function MyStudiesPage() {
     }
   };
 
+  // Accept researcher invitation handler (from Linked tab)
+  const handleAcceptResearcherInvite = async (participantId: string) => {
+    setProcessingIds((prev) => new Set(prev).add(participantId));
+    try {
+      const response = await api.acceptInvitation(participantId);
+      if (response.success) {
+        await fetchData();
+        // Refresh notification count in sidebar
+        refreshNotifications();
+      }
+    } catch (err) {
+      console.error("Failed to accept researcher invitation:", err);
+    } finally {
+      setProcessingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(participantId);
+        return next;
+      });
+    }
+  };
+
+  // Reject researcher invitation handler (from Linked tab)
+  const handleRejectResearcherInvite = async () => {
+    if (!actionDialog.researcher) return;
+    const participantId = actionDialog.researcher.participant_id;
+    setProcessingIds((prev) => new Set(prev).add(participantId));
+    setActionDialog({ isOpen: false, type: null, researcher: null });
+    try {
+      const response = await api.declineInvitation(participantId);
+      if (response.success) {
+        await fetchData();
+        // Refresh notification count in sidebar
+        refreshNotifications();
+      }
+    } catch (err) {
+      console.error("Failed to reject researcher invitation:", err);
+    } finally {
+      setProcessingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(participantId);
+        return next;
+      });
+    }
+  };
+
   // Animate content on load
   useEffect(() => {
     if (!isLoading && contentRef.current) {
@@ -235,11 +290,16 @@ export default function MyStudiesPage() {
     return "?";
   };
 
+  // Count pending invitations from researchers
+  const pendingResearcherInvitations = linkedResearchers.filter(
+    (r) => r.status === "pending_invitation"
+  ).length;
+
   const filterTabs = [
-    { id: "invited" as FilterTab, label: "Invited", count: invitedStudies.length, icon: Mail01Icon },
-    { id: "participated" as FilterTab, label: "Participated", count: participatedStudies.length, icon: CheckmarkCircle02Icon },
-    { id: "abandoned" as FilterTab, label: "Abandoned", count: abandonedStudies.length, icon: Cancel01Icon },
-    { id: "linked" as FilterTab, label: "Linked to", count: linkedResearchers.length, icon: LinkSquare01Icon },
+    { id: "invited" as FilterTab, label: "Invited", count: invitedStudies.length, icon: Mail01Icon, pendingCount: 0 },
+    { id: "participated" as FilterTab, label: "Participated", count: participatedStudies.length, icon: CheckmarkCircle02Icon, pendingCount: 0 },
+    { id: "abandoned" as FilterTab, label: "Abandoned", count: abandonedStudies.length, icon: Cancel01Icon, pendingCount: 0 },
+    { id: "linked" as FilterTab, label: "Linked to", count: linkedResearchers.length, icon: LinkSquare01Icon, pendingCount: pendingResearcherInvitations },
   ];
 
   const getFilteredContent = () => {
@@ -307,7 +367,7 @@ export default function MyStudiesPage() {
                 key={tab.id}
                 onClick={() => setActiveFilter(tab.id)}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-sm transition-colors cursor-pointer",
+                  "relative flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-sm transition-colors cursor-pointer",
                   activeFilter === tab.id
                     ? "bg-foreground/10 text-foreground"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
@@ -323,6 +383,12 @@ export default function MyStudiesPage() {
                       : "bg-muted"
                   )}>
                     {tab.count}
+                  </span>
+                )}
+                {/* Pending invitation indicator (blue dot) */}
+                {tab.pendingCount > 0 && activeFilter !== tab.id && (
+                  <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-blue-500 px-1 text-[9px] font-medium text-white">
+                    {tab.pendingCount}
                   </span>
                 )}
               </button>
@@ -347,11 +413,12 @@ export default function MyStudiesPage() {
               ) : (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    These researchers have added you as a participant and have access to your data.
+                    Researchers who have invited you or you are linked to. Accept invitations to allow them access to your participation data.
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {linkedResearchers.map((researcher) => {
                       const isProcessing = processingIds.has(researcher.participant_id);
+                      const isPendingInvitation = researcher.status === "pending_invitation";
                       return (
                         <Card key={researcher.participant_id} className={cn("p-4", isProcessing && "opacity-60")}>
                           <div className="flex items-center gap-3">
@@ -369,44 +436,79 @@ export default function MyStudiesPage() {
                                 {researcher.email}
                               </p>
                             </div>
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
+                            {isPendingInvitation ? (
+                              // Pending invitation badge
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                                <HugeiconsIcon icon={Mail01Icon} size={12} />
+                                Invited
+                              </span>
+                            ) : (
+                              // Linked - show dropdown with Unlink/Block options
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-8 w-8 p-0 cursor-pointer"
+                                    disabled={isProcessing}
+                                  >
+                                    <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-48">
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      setActionDialog({ isOpen: true, type: "unlink", researcher })
+                                    }
+                                    className="cursor-pointer"
+                                  >
+                                    <HugeiconsIcon icon={Delete02Icon} size={14} className="mr-2" />
+                                    Unlink
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      setActionDialog({ isOpen: true, type: "block", researcher })
+                                    }
+                                    className="cursor-pointer text-destructive focus:text-destructive"
+                                  >
+                                    <HugeiconsIcon icon={BlockedIcon} size={14} className="mr-2" />
+                                    Block Researcher
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            )}
+                          </div>
+                          {/* Footer with actions or study count */}
+                          <div className="mt-3 pt-3 border-t border-border/50">
+                            {isPendingInvitation ? (
+                              // Accept/Reject buttons for pending invitations
+                              <div className="flex items-center gap-2">
                                 <Button
-                                  variant="ghost"
                                   size="sm"
-                                  className="h-8 w-8 p-0 cursor-pointer"
+                                  variant="outline"
+                                  className="h-7 flex-1 cursor-pointer text-xs"
+                                  onClick={() =>
+                                    setActionDialog({ isOpen: true, type: "reject", researcher })
+                                  }
                                   disabled={isProcessing}
                                 >
-                                  <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
+                                  Reject
                                 </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="w-48">
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    setActionDialog({ isOpen: true, type: "unlink", researcher })
-                                  }
-                                  className="cursor-pointer"
+                                <Button
+                                  size="sm"
+                                  className="h-7 flex-1 cursor-pointer text-xs"
+                                  onClick={() => handleAcceptResearcherInvite(researcher.participant_id)}
+                                  disabled={isProcessing}
                                 >
-                                  <HugeiconsIcon icon={Delete02Icon} size={14} className="mr-2" />
-                                  Unlink
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    setActionDialog({ isOpen: true, type: "block", researcher })
-                                  }
-                                  className="cursor-pointer text-destructive focus:text-destructive"
-                                >
-                                  <HugeiconsIcon icon={BlockedIcon} size={14} className="mr-2" />
-                                  Block Researcher
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </div>
-                          <div className="mt-3 pt-3 border-t border-border/50">
-                            <p className="text-xs text-muted-foreground">
-                              {researcher.study_count || 0} {(researcher.study_count || 0) === 1 ? "study" : "studies"} available
-                            </p>
+                                  {isProcessing ? "..." : "Accept"}
+                                </Button>
+                              </div>
+                            ) : (
+                              <p className="text-xs text-muted-foreground">
+                                {researcher.study_count || 0} {(researcher.study_count || 0) === 1 ? "study" : "studies"} available
+                              </p>
+                            )}
                           </div>
                         </Card>
                       );
@@ -456,7 +558,7 @@ export default function MyStudiesPage() {
           )}
         </div>
 
-        {/* Unlink/Block Confirmation Dialog */}
+        {/* Unlink/Block/Reject Confirmation Dialog */}
         <AlertDialog
           open={actionDialog.isOpen}
           onOpenChange={(open) =>
@@ -466,10 +568,12 @@ export default function MyStudiesPage() {
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>
-                {actionDialog.type === "unlink" ? "Unlink from researcher?" : "Block researcher?"}
+                {actionDialog.type === "unlink" && "Unlink from researcher?"}
+                {actionDialog.type === "block" && "Block researcher?"}
+                {actionDialog.type === "reject" && "Reject invitation?"}
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {actionDialog.type === "unlink" ? (
+                {actionDialog.type === "unlink" && (
                   <>
                     You will no longer receive study invitations from{" "}
                     <span className="font-medium">
@@ -477,7 +581,8 @@ export default function MyStudiesPage() {
                     </span>
                     . They can send you a new invitation in the future.
                   </>
-                ) : (
+                )}
+                {actionDialog.type === "block" && (
                   <>
                     <span className="font-medium">
                       {actionDialog.researcher?.name || actionDialog.researcher?.email}
@@ -486,18 +591,35 @@ export default function MyStudiesPage() {
                     blocked researchers in your settings.
                   </>
                 )}
+                {actionDialog.type === "reject" && (
+                  <>
+                    You are rejecting the invitation from{" "}
+                    <span className="font-medium">
+                      {actionDialog.researcher?.name || actionDialog.researcher?.email}
+                    </span>
+                    . They can send you a new invitation in the future.
+                  </>
+                )}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
               <AlertDialogAction
-                onClick={actionDialog.type === "unlink" ? handleUnlink : handleBlock}
+                onClick={
+                  actionDialog.type === "unlink"
+                    ? handleUnlink
+                    : actionDialog.type === "reject"
+                    ? handleRejectResearcherInvite
+                    : handleBlock
+                }
                 className={cn(
                   "cursor-pointer",
                   actionDialog.type === "block" && "bg-destructive text-destructive-foreground hover:bg-destructive/90"
                 )}
               >
-                {actionDialog.type === "unlink" ? "Unlink" : "Block"}
+                {actionDialog.type === "unlink" && "Unlink"}
+                {actionDialog.type === "block" && "Block"}
+                {actionDialog.type === "reject" && "Reject"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

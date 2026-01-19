@@ -3,6 +3,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
+import { useResearcherNotificationsSafe } from "@/lib/researcher-notification-context";
 import type { ExtendedParticipant, FilterTag, ParticipantGroup, ParticipantCustomColumn } from "../types";
 
 const PAGE_SIZE = 50;
@@ -22,6 +23,9 @@ export function useParticipants({ activeFilters, searchQuery }: UseParticipantsO
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
+
+  // Subscribe to researcher notifications for real-time updates
+  const researcherNotifications = useResearcherNotificationsSafe();
 
   const fetchGroups = useCallback(async () => {
     try {
@@ -284,6 +288,17 @@ export function useParticipants({ activeFilters, searchQuery }: UseParticipantsO
     fetchParticipants(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeFilters, searchQuery]);
+
+  // Subscribe to real-time researcher notifications to refresh data
+  useEffect(() => {
+    if (!researcherNotifications) return;
+
+    const unsubscribe = researcherNotifications.subscribeToUpdates(() => {
+      // Refresh participants when a notification arrives
+      refreshParticipants();
+    });
+    return unsubscribe;
+  }, [researcherNotifications, refreshParticipants]);
 
   return {
     participants,

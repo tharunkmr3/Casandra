@@ -7,6 +7,8 @@ import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/dashboard";
 import { useAuth } from "@/lib/auth-context";
 import { FocusModeProvider, useFocusModeSafe } from "@/lib/focus-mode-context";
+import { NotificationProvider } from "@/lib/notification-context";
+import { ResearcherNotificationProvider } from "@/lib/researcher-notification-context";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function DashboardLayout({
@@ -78,11 +80,15 @@ export default function DashboardLayout({
 
   return (
     <FocusModeProvider>
-      <TooltipProvider delayDuration={0}>
-        <SidebarProvider>
-          <DashboardContent>{children}</DashboardContent>
-        </SidebarProvider>
-      </TooltipProvider>
+      <NotificationProvider>
+        <ResearcherNotificationProvider>
+          <TooltipProvider delayDuration={0}>
+            <SidebarProvider>
+              <DashboardContent>{children}</DashboardContent>
+            </SidebarProvider>
+          </TooltipProvider>
+        </ResearcherNotificationProvider>
+      </NotificationProvider>
     </FocusModeProvider>
   );
 }

@@ -37,6 +37,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const response = await api.getCurrentUser();
       if (response.success && response.data?.user) {
         setUser(response.data.user);
+        // Link any pending invitations to this user (in case they were invited while logged out)
+        try {
+          await api.linkByEmail(response.data.user.id, response.data.user.email);
+        } catch {
+          // Silently fail - linking is not critical
+        }
       } else {
         setUser(null);
         api.clearSession();
@@ -57,6 +63,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const response = await api.login(email, password);
     if (response.success && response.data?.user) {
       setUser(response.data.user);
+      // Link any pending invitations to this user
+      try {
+        await api.linkByEmail(response.data.user.id, response.data.user.email);
+      } catch {
+        // Silently fail - linking is not critical for login
+      }
     } else {
       throw new Error(response.message || "Login failed");
     }

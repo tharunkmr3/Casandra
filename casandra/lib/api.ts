@@ -86,7 +86,7 @@ export interface Product {
 // Target audience types
 export interface TargetAudienceMember {
   id: string;
-  type: "group" | "participant";
+  type: "group" | "participant" | "email";
   name: string;
   email?: string;
   color?: string;
@@ -1142,6 +1142,15 @@ class ApiClient {
     });
   }
 
+  async checkParticipantEmail(email: string): Promise<ApiResponse<{
+    exists: boolean;
+    status?: "pending_invitation" | "linked" | "unlinked" | "opted_out";
+    in_casandra?: boolean;
+    participant_id?: string;
+  }>> {
+    return this.request(`/api/participants/check-email?email=${encodeURIComponent(email)}`);
+  }
+
   async getParticipantHistory(id: string): Promise<ApiResponse<unknown[]>> {
     return this.request(`/api/participants/${id}/history`);
   }
@@ -1239,6 +1248,14 @@ class ApiClient {
     return this.request("/api/participants/bulk/invite", {
       method: "POST",
       body: JSON.stringify({ participants }),
+    });
+  }
+
+  // Link user to pending invitations by email (called after login/signup)
+  async linkByEmail(userId: string, email: string): Promise<ApiResponse<{ linked_count: number }>> {
+    return this.request("/api/invitation/link-by-email", {
+      method: "POST",
+      body: JSON.stringify({ user_id: userId, email }),
     });
   }
 

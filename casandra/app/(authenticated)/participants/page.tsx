@@ -268,7 +268,7 @@ export default function ParticipantsPage() {
             className="cursor-pointer bg-blue-600 text-white hover:bg-blue-700 rounded-sm"
           >
             <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} />
-            Add Participant
+            Invite Participant
           </Button>
         </PageHeader>
         <MainPanel noPadding>
@@ -308,7 +308,7 @@ export default function ParticipantsPage() {
             onClick={handleAddParticipant}
           >
             <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} />
-            Add Participant
+            Invite Participant
           </Button>
         </div>
       </PageHeader>
@@ -381,6 +381,7 @@ export default function ParticipantsPage() {
             onSuccess={handleParticipantSaved}
             groups={groups}
             participant={editingParticipant}
+            existingParticipants={participants}
           />
 
           {/* Manage Columns Panel */}

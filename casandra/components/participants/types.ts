@@ -107,7 +107,7 @@ export const statusConfig: Record<string, { label: string; bg: string; text: str
 
 // Status options for filters
 export const statusOptions = [
-  { value: "pending_invitation", label: "Pending Invitation" },
+  { value: "pending_invitation", label: "Invited" },
   { value: "linked", label: "Linked" },
   { value: "unlinked", label: "Unlinked" },
   { value: "opted_out", label: "Opted Out" },
