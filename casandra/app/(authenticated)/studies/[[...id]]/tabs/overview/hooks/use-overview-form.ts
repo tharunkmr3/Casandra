@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { toast } from "sonner";
 import { api, type Study, type ParticipantGroup, type Participant, type TargetAudienceMember, type UserSettings } from "@/lib/api";
 
-type EndCondition = "end_date" | "min_responses" | "either" | "both";
+type EndCondition = "none" | "end_date" | "min_responses" | "either";
 type EmailLogoType = "global" | "product" | "custom";
 type RecordingType = "none" | "session_replay" | "screen_recording";
 
