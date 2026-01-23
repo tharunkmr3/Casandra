@@ -123,37 +123,6 @@ export default function ParticipantsPage() {
     refreshParticipants();
   };
 
-  const handleResendInvites = async () => {
-    const selectedParticipants = Object.keys(rowSelection)
-      .map((id) => participants.find((p) => p.id === id))
-      .filter((p): p is ExtendedParticipant => p !== undefined)
-      .filter((p) => p.status === "pending_invitation" || p.status === "unlinked");
-
-    if (selectedParticipants.length === 0) {
-      toast.error("No pending invitations to resend");
-      return;
-    }
-
-    let successCount = 0;
-    let failCount = 0;
-
-    for (const participant of selectedParticipants) {
-      try {
-        const result = await api.resendInvitation(participant.id);
-        if (result.success) successCount++;
-        else failCount++;
-      } catch {
-        failCount++;
-      }
-    }
-
-    if (successCount > 0) toast.success(`Resent ${successCount} invitation(s)`);
-    if (failCount > 0) toast.error(`Failed to resend ${failCount} invitation(s)`);
-
-    setRowSelection({});
-    refreshParticipants();
-  };
-
   const handleBulkAddToGroup = async (groupId: string) => {
     const selectedIds = Object.keys(rowSelection).filter(Boolean);
     if (selectedIds.length === 0) return;
@@ -218,7 +187,7 @@ export default function ParticipantsPage() {
   };
 
   const handleExport = useCallback(() => {
-    const standardHeaders = ["Name", "Email", "Phone", "Status", "Group"];
+    const standardHeaders = ["Name", "Email", "Phone", "Group"];
     const customHeaders = customColumns.filter((c) => c.is_visible).map((c) => c.name);
     const fixedHeaders = ["Products", "Tests Completed", "Earnings"];
     const headers = [...standardHeaders, ...customHeaders, ...fixedHeaders];
@@ -228,7 +197,6 @@ export default function ParticipantsPage() {
         p.full_name || `${p.first_name || ""} ${p.last_name || ""}`.trim() || "",
         p.email,
         p.phone || "",
-        p.status,
         p.group?.name || "",
       ];
 
@@ -268,7 +236,7 @@ export default function ParticipantsPage() {
             className="cursor-pointer bg-blue-600 text-white hover:bg-blue-700 rounded-sm"
           >
             <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} />
-            Invite Participant
+            Add Participant
           </Button>
         </PageHeader>
         <MainPanel noPadding>
@@ -308,7 +276,7 @@ export default function ParticipantsPage() {
             onClick={handleAddParticipant}
           >
             <HugeiconsIcon icon={Add01Icon} size={16} strokeWidth={2} />
-            Invite Participant
+            Add Participant
           </Button>
         </div>
       </PageHeader>
@@ -336,7 +304,6 @@ export default function ParticipantsPage() {
               onBulkAddToGroup={handleBulkAddToGroup}
               onBulkRemoveFromGroup={handleBulkRemoveFromGroup}
               onOpenCreateGroup={handleOpenCreateGroupWithParticipants}
-              onResendInvites={handleResendInvites}
               onBulkDelete={handleBulkDelete}
               participantsCount={participants.length}
               total={total}

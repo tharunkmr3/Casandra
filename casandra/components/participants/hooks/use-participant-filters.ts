@@ -2,7 +2,6 @@
 
 import { useState, useMemo, useCallback } from "react";
 import type { FilterTag, FilterOption, ParticipantGroup, ParticipantCustomColumn, ExtendedParticipant } from "../types";
-import { statusOptions } from "../types";
 
 interface UseParticipantFiltersOptions {
   groups: ParticipantGroup[];
@@ -73,14 +72,6 @@ export function useParticipantFilters({
         options: getUniqueValues("phone"),
         multiSelect: true,
         type: "text",
-      },
-      {
-        key: "status",
-        label: "Status",
-        icon: filterIcons["status"] || "CheckmarkCircle02Icon",
-        options: statusOptions,
-        multiSelect: true,
-        type: "select",
       },
       {
         key: "group_id",

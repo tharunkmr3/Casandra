@@ -1,7 +1,6 @@
 "use client";
 
-import { HugeiconsIcon } from "@hugeicons/react";
-import { StarIcon } from "@hugeicons/core-free-icons";
+import { Slider } from "@/components/ui/slider";
 import type { TaskQuestion } from "./types";
 
 interface QuestionPreviewProps {
@@ -35,15 +34,22 @@ export function QuestionPreview({ question, index }: QuestionPreviewProps) {
         )}
 
         {question.type === "rating" && (
-          <div className="flex gap-2">
-            {[1, 2, 3, 4, 5].map((rating) => (
-              <div
-                key={rating}
-                className="size-10 rounded-lg border-[0.5px] border-border flex items-center justify-center bg-muted/30"
-              >
-                <HugeiconsIcon icon={StarIcon} size={16} className="text-muted-foreground" />
-              </div>
-            ))}
+          <div className="space-y-3">
+            <div className="flex items-center gap-4">
+              <span className="text-xs text-muted-foreground w-4 text-center">1</span>
+              <Slider
+                defaultValue={[Math.ceil((question.maxRating || 5) / 2)]}
+                max={question.maxRating || 5}
+                min={1}
+                step={1}
+                disabled
+                className="flex-1 opacity-60"
+              />
+              <span className="text-xs text-muted-foreground w-4 text-center">{question.maxRating || 5}</span>
+            </div>
+            <p className="text-xs text-muted-foreground text-center">
+              Rating scale (1-{question.maxRating || 5})
+            </p>
           </div>
         )}
 

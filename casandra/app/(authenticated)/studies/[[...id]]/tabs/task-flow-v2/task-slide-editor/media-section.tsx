@@ -26,6 +26,7 @@ import {
 import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { SHORTCUTS, getShortcutText } from "@/lib/keyboard-shortcuts";
 import type { MediaSectionProps } from "./types";
 
 export function MediaSection({
@@ -250,52 +251,58 @@ export function MediaSection({
                     )}
                   </div>
                 </ContextMenuTrigger>
-                <ContextMenuContent className="w-48">
+                <ContextMenuContent className="w-56">
                   {/* Move up */}
-                  <ContextMenuItem 
+                  <ContextMenuItem
                     onClick={() => onMoveMedia(item.id, "up")}
-                    className="gap-2 cursor-pointer"
+                    className="cursor-pointer"
                     disabled={index === 0}
                   >
-                    <HugeiconsIcon icon={ArrowUp01Icon} size={16} className="text-muted-foreground" />
-                    Move up
+                    <HugeiconsIcon icon={ArrowUp01Icon} size={14} className="text-muted-foreground" />
+                    <span className="flex-1">Move up</span>
+                    <span className="text-xs text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.MOVE_UP)}</span>
                   </ContextMenuItem>
                   {/* Move down */}
-                  <ContextMenuItem 
+                  <ContextMenuItem
                     onClick={() => onMoveMedia(item.id, "down")}
-                    className="gap-2 cursor-pointer"
+                    className="cursor-pointer"
                     disabled={index === mediaItems.length - 1}
                   >
-                    <HugeiconsIcon icon={ArrowDown01Icon} size={16} className="text-muted-foreground" />
-                    Move down
+                    <HugeiconsIcon icon={ArrowDown01Icon} size={14} className="text-muted-foreground" />
+                    <span className="flex-1">Move down</span>
+                    <span className="text-xs text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.MOVE_DOWN)}</span>
                   </ContextMenuItem>
-                  <ContextMenuItem 
+                  <ContextMenuItem
                     onClick={() => onCopyMedia([item.id])}
-                    className="gap-2 cursor-pointer"
+                    className="cursor-pointer"
                   >
-                    <HugeiconsIcon icon={Copy01Icon} size={16} className="text-muted-foreground" />
-                    Copy
+                    <HugeiconsIcon icon={Copy01Icon} size={14} className="text-muted-foreground" />
+                    <span className="flex-1">Copy</span>
+                    <span className="text-xs text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.COPY)}</span>
                   </ContextMenuItem>
-                  <ContextMenuItem 
+                  <ContextMenuItem
                     onClick={() => onPasteToReplace(item.id)}
-                    className="gap-2 cursor-pointer"
+                    className="cursor-pointer"
                   >
-                    <HugeiconsIcon icon={ClipboardIcon} size={16} className="text-muted-foreground" />
-                    Paste to replace
+                    <HugeiconsIcon icon={ClipboardIcon} size={14} className="text-muted-foreground" />
+                    <span className="flex-1">Paste to replace</span>
+                    <span className="text-xs text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.PASTE)}</span>
                   </ContextMenuItem>
-                  <ContextMenuItem 
+                  <ContextMenuItem
                     onClick={() => onReplaceMedia(item.id)}
-                    className="gap-2 cursor-pointer"
+                    className="cursor-pointer"
                   >
-                    <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={16} className="text-muted-foreground" />
-                    Replace
+                    <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={14} className="text-muted-foreground" />
+                    <span className="flex-1">Replace</span>
+                    <span className="text-xs text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.UPLOAD)}</span>
                   </ContextMenuItem>
-                  <ContextMenuItem 
+                  <ContextMenuItem
                     onClick={() => onDeleteMedia([item.id])}
-                    className="gap-2 cursor-pointer"
+                    className="cursor-pointer"
                   >
-                    <HugeiconsIcon icon={Delete02Icon} size={16} className="text-muted-foreground" />
-                    Delete
+                    <HugeiconsIcon icon={Delete02Icon} size={14} className="text-muted-foreground" />
+                    <span className="flex-1">Delete</span>
+                    <span className="text-xs text-muted-foreground">{getShortcutText(SHORTCUTS.MEDIA.DELETE)}</span>
                   </ContextMenuItem>
                 </ContextMenuContent>
               </ContextMenu>

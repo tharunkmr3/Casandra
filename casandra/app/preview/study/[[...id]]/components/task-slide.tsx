@@ -1,16 +1,47 @@
 "use client";
 
+import { useState, useRef, useEffect } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { 
+import {
   InformationCircleIcon,
-  StarIcon,
   CurvyRightDirectionIcon,
 } from "@hugeicons/core-free-icons";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
 import { ParticipantMediaViewer } from "./media-viewer-modal";
+import gsap from "gsap";
+
+// Time helper functions
+function generateTimeOptions(): string[] {
+  const times: string[] = [];
+  for (let hour = 0; hour < 24; hour++) {
+    for (let minute = 0; minute < 60; minute += 30) {
+      const h = hour.toString().padStart(2, "0");
+      const m = minute.toString().padStart(2, "0");
+      times.push(`${h}:${m}`);
+    }
+  }
+  return times;
+}
+
+function formatTimeDisplay(time: string): string {
+  if (!time) return "";
+  const [hours, minutes] = time.split(":");
+  const hour = parseInt(hours);
+  const ampm = hour >= 12 ? "PM" : "AM";
+  const displayHour = hour % 12 || 12;
+  return `${displayHour}:${minutes} ${ampm}`;
+}
 
 interface TaskQuestion {
   id: string;
@@ -18,6 +49,7 @@ interface TaskQuestion {
   type: "text" | "rating" | "choice" | "datetime";
   options?: string[];
   isOptional?: boolean;
+  maxRating?: 5 | 10;
 }
 
 interface MediaItem {
@@ -34,7 +66,7 @@ interface TaskFlowNode {
   data: {
     label: string;
     type: "questionnaire" | "media" | "prototype";
-    layout?: "split" | "single";
+    layout?: "form" | "split" | "media";
     mediaType?: "media" | "figma";
     description?: string;
     instructions?: string;
@@ -64,14 +96,16 @@ export function ParticipantTaskSlide({
   getResponseValue,
 }: ParticipantTaskSlideProps) {
   // Use new layout/mediaType fields, fallback to legacy type for backward compatibility
-  const isSplitLayout = task.data.layout === "split" || 
+  const isMediaLayout = task.data.layout === "media";
+  const isSplitLayout = task.data.layout === "split" ||
     (task.data.layout === undefined && (task.data.type === "media" || task.data.type === "prototype"));
-  const isMediaContent = task.data.mediaType === "media" || 
+  const isMediaContent = task.data.mediaType === "media" ||
     (task.data.mediaType === undefined && task.data.type === "media");
-  
+
   const hasMedia = (task.data.mediaItems?.length || 0) > 0;
   const hasPrototype = !!task.data.prototypeUrl;
-  const questions = task.data.questions || [];
+  // For fullwidth slides, we don't show questions even if they exist
+  const questions = isMediaLayout ? [] : (task.data.questions || []);
 
   // Get embed URL from prototype URL or iframe code
   const getEmbedUrl = (input: string): string => {
@@ -86,6 +120,54 @@ export function ParticipantTaskSlide({
     }
     return input.trim();
   };
+
+  // Fullwidth layout - Media only (no questions)
+  if (isMediaLayout) {
+    const embedUrl = task.data.prototypeUrl ? getEmbedUrl(task.data.prototypeUrl) : "";
+    const isValidEmbed = embedUrl.includes("embed.figma.com");
+
+    return (
+      <div className="h-full flex flex-col bg-background overflow-hidden">
+        <div className="flex-1 min-h-0 bg-neutral-50 dark:bg-neutral-800 overflow-hidden flex flex-col">
+          {isMediaContent && hasMedia && (
+            <ParticipantMediaViewer mediaItems={task.data.mediaItems || []} />
+          )}
+          {!isMediaContent && hasPrototype && isValidEmbed && (
+            <div className="w-full h-full p-4">
+              <iframe
+                src={embedUrl}
+                className="w-full h-full rounded-lg border-0"
+                allowFullScreen
+              />
+            </div>
+          )}
+          {!isMediaContent && hasPrototype && !isValidEmbed && (
+            <div className="flex-1 flex items-center justify-center p-6">
+              <div className="w-full aspect-video rounded-lg bg-muted/50 flex items-center justify-center">
+                <div className="text-center p-6">
+                  <HugeiconsIcon icon={CurvyRightDirectionIcon} size={32} className="text-muted-foreground mx-auto mb-3" />
+                  <p className="text-sm font-medium text-foreground mb-1">Invalid Figma Embed</p>
+                  <p className="text-xs text-muted-foreground max-w-[280px]">
+                    The prototype embed code appears to be invalid.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+          {isMediaContent && !hasMedia && (
+            <div className="flex-1 flex items-center justify-center">
+              <p className="text-sm text-muted-foreground italic">No media added</p>
+            </div>
+          )}
+          {!isMediaContent && !hasPrototype && (
+            <div className="flex-1 flex items-center justify-center">
+              <p className="text-sm text-muted-foreground italic">No prototype added</p>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   // Split layout - Media/Figma + Questions
   if (isSplitLayout) {
@@ -293,27 +375,12 @@ function QuestionInput({ question, index, value, error, onChange }: QuestionInpu
         )}
 
         {question.type === "rating" && (
-          <div className="flex gap-2">
-            {[1, 2, 3, 4, 5].map((rating) => (
-              <button
-                key={rating}
-                onClick={() => onChange(rating)}
-                type="button"
-                className={cn(
-                  "size-10 rounded-lg border-[0.5px] flex items-center justify-center transition-all cursor-pointer text-sm",
-                  value === rating
-                    ? "bg-yellow-500/10 border-yellow-500 text-yellow-500"
-                    : "border-border hover:border-yellow-500/50 hover:bg-yellow-500/5"
-                )}
-              >
-                <HugeiconsIcon
-                  icon={StarIcon}
-                  size={18}
-                  className={value !== undefined && rating <= (value as number) ? "fill-current" : ""}
-                />
-              </button>
-            ))}
-          </div>
+          <RatingSlider
+            value={value as number | undefined}
+            onChange={onChange}
+            maxRating={question.maxRating || 5}
+            error={error}
+          />
         )}
 
         {question.type === "choice" && question.options && (
@@ -348,13 +415,221 @@ function QuestionInput({ question, index, value, error, onChange }: QuestionInpu
         )}
 
         {question.type === "datetime" && (
-          <Input
-            type="datetime-local"
+          <DateTimeSelector
             value={(value as string) || ""}
-            onChange={(e) => onChange(e.target.value)}
-            className={cn("text-sm", error && "border-destructive")}
+            onChange={onChange}
+            error={error}
           />
         )}
+      </div>
+    </div>
+  );
+}
+
+// DateTime Selector Component - matches availability page style
+interface DateTimeSelectorProps {
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+}
+
+function DateTimeSelector({ value, onChange, error }: DateTimeSelectorProps) {
+  const timeOptions = generateTimeOptions();
+
+  // Parse datetime value into date and time parts
+  const parseValue = (val: string): { date: string; time: string } => {
+    if (!val) return { date: "", time: "" };
+    // Handle both "2025-01-22T14:30" and "2025-01-22" formats
+    if (val.includes("T")) {
+      const [datePart, timePart] = val.split("T");
+      return { date: datePart, time: timePart?.slice(0, 5) || "" };
+    }
+    return { date: val, time: "" };
+  };
+
+  const { date, time } = parseValue(value);
+
+  const handleDateChange = (newDate: Date | undefined) => {
+    if (!newDate) {
+      onChange("");
+      return;
+    }
+    const dateStr = newDate.toISOString().split("T")[0];
+    if (time) {
+      onChange(`${dateStr}T${time}`);
+    } else {
+      onChange(dateStr);
+    }
+  };
+
+  const handleTimeChange = (newTime: string) => {
+    if (date) {
+      onChange(`${date}T${newTime}`);
+    } else {
+      // If no date selected yet, use today
+      const today = new Date().toISOString().split("T")[0];
+      onChange(`${today}T${newTime}`);
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      <DatePicker
+        value={date ? new Date(date) : undefined}
+        onChange={handleDateChange}
+        placeholder="Select date"
+        minDate={new Date()}
+        className={cn("flex-1", error && "border-destructive")}
+      />
+      <Select value={time} onValueChange={handleTimeChange}>
+        <SelectTrigger className={cn("w-[130px]", error && "border-destructive")}>
+          <SelectValue placeholder="Select time">
+            {time ? formatTimeDisplay(time) : "Select time"}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent className="max-h-[200px]">
+          {timeOptions.map((t) => (
+            <SelectItem key={t} value={t}>
+              {formatTimeDisplay(t)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+// Rating Slider Component with marks and micro-interactions
+interface RatingSliderProps {
+  value: number | undefined;
+  onChange: (value: number) => void;
+  maxRating: 5 | 10;
+  error?: string;
+}
+
+function RatingSlider({ value, onChange, maxRating, error }: RatingSliderProps) {
+  const [localValue, setLocalValue] = useState<number>(value || 1);
+  const markRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  // Sync local value with prop
+  useEffect(() => {
+    if (value !== undefined) {
+      setLocalValue(value);
+    }
+  }, [value]);
+
+  const handleCommit = (newValue: number[]) => {
+    const finalValue = newValue[0];
+    onChange(finalValue);
+
+    // Animate the selected mark
+    const markEl = markRefs.current[finalValue - 1];
+    if (markEl) {
+      gsap.fromTo(
+        markEl,
+        { scale: 1.3 },
+        { scale: 1, duration: 0.3, ease: "back.out(2)" }
+      );
+    }
+  };
+
+  const handleValueChange = (newValue: number[]) => {
+    setLocalValue(newValue[0]);
+  };
+
+  const handleMarkClick = (num: number) => {
+    setLocalValue(num);
+    onChange(num);
+
+    // Animate the clicked mark
+    const markEl = markRefs.current[num - 1];
+    if (markEl) {
+      gsap.fromTo(
+        markEl,
+        { scale: 0.8 },
+        { scale: 1, duration: 0.4, ease: "elastic.out(1, 0.4)" }
+      );
+    }
+  };
+
+  // Calculate thumb position percentage
+  const thumbPosition = ((localValue - 1) / (maxRating - 1)) * 100;
+
+  return (
+    <div className="space-y-1 py-2">
+      {/* Custom slider track with marks */}
+      <div className="relative h-10 flex items-center">
+        {/* Track background */}
+        <div
+          className={cn(
+            "absolute inset-x-0 h-2 rounded-full bg-neutral-200 dark:bg-neutral-600",
+            error && "bg-destructive/20"
+          )}
+        />
+
+        {/* Track fill - blue */}
+        <div
+          className="absolute left-0 h-2 rounded-full bg-blue-500 transition-all duration-150 ease-out"
+          style={{ width: `${thumbPosition}%` }}
+        />
+
+        {/* Marks on track */}
+        <div className="absolute inset-x-0 flex justify-between px-[2px]">
+          {Array.from({ length: maxRating }, (_, i) => i + 1).map((num) => (
+            <div
+              key={num}
+              className={cn(
+                "size-2 rounded-full transition-all duration-150",
+                num <= localValue
+                  ? "bg-white"
+                  : "bg-neutral-400 dark:bg-neutral-500"
+              )}
+            />
+          ))}
+        </div>
+
+        {/* Interactive slider overlay */}
+        <Slider
+          value={[localValue]}
+          onValueChange={handleValueChange}
+          onValueCommit={handleCommit}
+          max={maxRating}
+          min={1}
+          step={1}
+          className={cn(
+            "absolute inset-0 cursor-pointer",
+            "[&_[data-slot=slider-track]]:bg-transparent [&_[data-slot=slider-track]]:h-10",
+            "[&_[data-slot=slider-range]]:bg-transparent",
+            "[&_[data-slot=slider-thumb]]:size-5 [&_[data-slot=slider-thumb]]:rounded-full",
+            "[&_[data-slot=slider-thumb]]:border-2 [&_[data-slot=slider-thumb]]:border-blue-500",
+            "[&_[data-slot=slider-thumb]]:bg-white [&_[data-slot=slider-thumb]]:shadow-md",
+            "[&_[data-slot=slider-thumb]]:transition-transform [&_[data-slot=slider-thumb]]:duration-150",
+            "[&_[data-slot=slider-thumb]:hover]:scale-110",
+            "[&_[data-slot=slider-thumb]:active]:scale-95",
+            error && "[&_[data-slot=slider-thumb]]:border-destructive"
+          )}
+        />
+      </div>
+
+      {/* Scale labels */}
+      <div className="flex justify-between">
+        {Array.from({ length: maxRating }, (_, i) => i + 1).map((num) => (
+          <button
+            key={num}
+            ref={(el) => { markRefs.current[num - 1] = el; }}
+            type="button"
+            onClick={() => handleMarkClick(num)}
+            className={cn(
+              "text-sm font-medium transition-all duration-150 cursor-pointer rounded-md px-2 py-1 -mx-1",
+              "hover:bg-blue-50 dark:hover:bg-blue-900/20 active:scale-95",
+              localValue === num
+                ? "text-blue-500"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {num}
+          </button>
+        ))}
       </div>
     </div>
   );

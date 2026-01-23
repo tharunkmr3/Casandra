@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import gsap from "gsap";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -61,6 +61,8 @@ function GoogleIcon({ className }: { className?: string }) {
 
 export function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectUrl = searchParams.get("redirect") || "/home";
   const { login, refreshUser } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -89,7 +91,7 @@ export function LoginForm() {
 
       // Refresh user context and navigate
       await refreshUser();
-      router.push("/home");
+      router.push(redirectUrl);
     } else {
       setError("Authentication failed - no tokens received");
       setIsGoogleLoading(false);
@@ -132,7 +134,7 @@ export function LoginForm() {
 
     try {
       await login(email, password);
-      router.push("/home");
+      router.push(redirectUrl);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
     } finally {
@@ -173,7 +175,7 @@ export function LoginForm() {
                       localStorage.setItem("expires_at", data.data.expires_at);
                     }
                     await refreshUser();
-                    router.push("/home");
+                    router.push(redirectUrl);
                     return;
                   }
                 }
@@ -375,7 +377,7 @@ export function LoginForm() {
       <div className="form-field text-center text-sm text-muted-foreground">
         Don&apos;t have an account?{" "}
         <Link
-          href="/signup"
+          href={redirectUrl !== "/home" ? `/signup?redirect=${encodeURIComponent(redirectUrl)}` : "/signup"}
           className="font-medium text-foreground underline-offset-4 transition-colors hover:underline"
         >
           Sign up

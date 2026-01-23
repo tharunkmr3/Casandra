@@ -10,7 +10,6 @@ import {
   Settings01Icon,
   Delete02Icon,
   Cancel01Icon,
-  Mail01Icon,
   MinusSignIcon,
 } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
@@ -54,7 +53,6 @@ interface ParticipantsToolbarProps {
   onBulkAddToGroup: (groupId: string) => void;
   onBulkRemoveFromGroup: (groupId: string) => void;
   onOpenCreateGroup: () => void;
-  onResendInvites: () => void;
   onBulkDelete: () => void;
 
   // Stats props
@@ -90,7 +88,6 @@ export function ParticipantsToolbar({
   onBulkAddToGroup,
   onBulkRemoveFromGroup,
   onOpenCreateGroup,
-  onResendInvites,
   onBulkDelete,
   participantsCount,
   total,
@@ -271,17 +268,6 @@ export function ParticipantsToolbar({
                 </div>
               </PopoverContent>
             </Popover>
-
-            {/* Resend Invites */}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 cursor-pointer bg-foreground/10! hover:bg-foreground/15!"
-              onClick={onResendInvites}
-            >
-              <HugeiconsIcon icon={Mail01Icon} size={14} className="mr-1" />
-              Resend Invites
-            </Button>
 
             <Button
               variant="ghost"

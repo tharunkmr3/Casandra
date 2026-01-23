@@ -46,7 +46,7 @@ const faqItems: FAQItem[] = [
   {
     id: "rewards",
     question: "How do rewards work?",
-    answer: "When setting up a study, you can configure rewards in the Overview tab. Choose between cash rewards, gift cards from vendor partners, or no reward. Rewards are tracked per study and can be managed through the Payments page.",
+    answer: "When setting up a study, you can configure rewards in the Overview tab. Choose between cash rewards, gift cards, or no reward. Rewards are tracked per study and can be managed through the Rewards page.",
   },
   {
     id: "sharing",

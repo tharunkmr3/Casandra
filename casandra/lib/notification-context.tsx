@@ -19,6 +19,7 @@ type NotificationCallback = () => void;
 interface NotificationContextType {
   pendingInvitationsCount: number;
   refreshNotifications: () => Promise<void>;
+  clearNotifications: () => Promise<void>;
   subscribeToUpdates: (callback: NotificationCallback) => () => void;
 }
 
@@ -65,6 +66,20 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       // Silently fail
     }
   }, [isAuthenticated, user?.participation_enabled]);
+
+  // Clear all notifications by marking invitations as viewed
+  const clearNotifications = useCallback(async () => {
+    if (!isAuthenticated || pendingInvitationsCount === 0) return;
+
+    try {
+      const response = await api.markAllInvitationsViewed();
+      if (response.success) {
+        setPendingInvitationsCount(0);
+      }
+    } catch {
+      // Silently fail
+    }
+  }, [isAuthenticated, pendingInvitationsCount]);
 
   // Connect to SSE stream from backend
   useEffect(() => {
@@ -158,6 +173,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       value={{
         pendingInvitationsCount,
         refreshNotifications: fetchPendingCount,
+        clearNotifications,
         subscribeToUpdates,
       }}
     >

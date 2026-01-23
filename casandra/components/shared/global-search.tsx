@@ -129,7 +129,7 @@ export function GlobalSearch({ open, onOpenChange }: GlobalSearchProps) {
         return "text-emerald-500";
       case "draft":
         return "text-muted-foreground";
-      case "paused":
+      case "ended":
         return "text-amber-500";
       case "completed":
         return "text-blue-500";

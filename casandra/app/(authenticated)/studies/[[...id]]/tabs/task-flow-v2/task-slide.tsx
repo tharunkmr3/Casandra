@@ -27,10 +27,11 @@ interface TaskSlideProps {
   onMediaContextMenuOpen?: () => void;
   closeMediaContextMenu?: number;
   onMediaContextMenuClosed?: () => void;
+  onEditingChange?: (isEditing: boolean) => void;
 }
 
-export function TaskSlide({ 
-  task, 
+export function TaskSlide({
+  task,
   studyId,
   onDelete,
   onDuplicate,
@@ -44,6 +45,7 @@ export function TaskSlide({
   onMediaContextMenuOpen,
   closeMediaContextMenu,
   onMediaContextMenuClosed,
+  onEditingChange,
 }: TaskSlideProps) {
   // Use new layout/mediaType fields, fallback to legacy type for backward compatibility
   const isSplitLayout = task.data.layout === "split" || 
@@ -60,7 +62,7 @@ export function TaskSlide({
     return (
       <div className="h-full flex flex-col group/slide overflow-hidden rounded-lg border-[0.5px] border-neutral-700">
         {/* Editor Content with Delete Button */}
-        <TaskSlideEditor 
+        <TaskSlideEditor
           task={task}
           studyId={studyId}
           onSave={(updates) => onUpdateTask?.(updates)}
@@ -74,6 +76,7 @@ export function TaskSlide({
           onMediaContextMenuOpen={onMediaContextMenuOpen}
           closeMediaContextMenu={closeMediaContextMenu}
           onMediaContextMenuClosed={onMediaContextMenuClosed}
+          onEditingChange={onEditingChange}
         />
       </div>
     );

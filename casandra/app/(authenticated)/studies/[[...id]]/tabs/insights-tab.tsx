@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useEffect } from "react";
+import { useMemo, useRef, useEffect, useState, useCallback } from "react";
 import gsap from "gsap";
 import {
   Area,
@@ -10,35 +10,35 @@ import {
   Tooltip as RechartsTooltip,
 } from "recharts";
 import { Separator } from "@/components/ui/separator";
-import type { Study } from "@/lib/api";
+import { Skeleton } from "@/components/ui/skeleton";
+import { api, type Study, type StudyAnalytics } from "@/lib/api";
 
-// Generate response data for the chart based on study data
-function generateResponseData(study: Study) {
+// Generate response data for the chart based on analytics data
+function generateResponseData(study: Study, totalResponses: number) {
   const createdDate = new Date(study.created_at);
   const today = new Date();
   const daysDiff = Math.max(1, Math.ceil((today.getTime() - createdDate.getTime()) / (1000 * 60 * 60 * 24)));
-  const totalResponses = study.total_responses || 0;
-  
+
   const data = [];
   let cumulative = 0;
-  
+
   for (let i = 0; i <= Math.min(daysDiff, 30); i++) {
     const date = new Date(createdDate);
     date.setDate(date.getDate() + i);
-    
+
     if (i < daysDiff && totalResponses > 0) {
       const progress = i / daysDiff;
       cumulative = Math.round(totalResponses * Math.pow(progress, 0.7));
     } else if (i === daysDiff) {
       cumulative = totalResponses;
     }
-    
+
     data.push({
       date: date.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
       responses: cumulative,
     });
   }
-  
+
   return data;
 }
 
@@ -49,10 +49,35 @@ interface InsightsTabProps {
 export function InsightsTab({ study }: InsightsTabProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const hasAnimated = useRef(false);
-  const chartData = useMemo(() => generateResponseData(study), [study]);
+  const [analytics, setAnalytics] = useState<StudyAnalytics | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Fetch actual analytics data
+  const fetchAnalytics = useCallback(async () => {
+    try {
+      const response = await api.getStudyAnalytics(study.id);
+      if (response.success && response.data) {
+        setAnalytics(response.data);
+      }
+    } catch {
+      // Use study data as fallback
+    } finally {
+      setIsLoading(false);
+    }
+  }, [study.id]);
 
   useEffect(() => {
-    if (!hasAnimated.current && contentRef.current) {
+    fetchAnalytics();
+  }, [fetchAnalytics]);
+
+  // Use analytics data if available, otherwise fall back to study data
+  const totalResponses = analytics?.total_responses ?? study.total_responses ?? 0;
+  const avgCompletionTime = analytics?.average_completion_time ?? study.average_completion_time;
+
+  const chartData = useMemo(() => generateResponseData(study, totalResponses), [study, totalResponses]);
+
+  useEffect(() => {
+    if (!hasAnimated.current && contentRef.current && !isLoading) {
       hasAnimated.current = true;
       const items = contentRef.current.querySelectorAll(".animate-item");
       gsap.fromTo(
@@ -67,7 +92,34 @@ export function InsightsTab({ study }: InsightsTabProps) {
         }
       );
     }
-  }, []);
+  }, [isLoading]);
+
+  if (isLoading) {
+    return (
+      <div className="h-full overflow-y-auto">
+        <div className="p-6 max-w-3xl mx-auto space-y-8 text-[13px]">
+          <section>
+            <Skeleton className="h-6 w-24 mb-4" />
+            <Separator className="mb-5" />
+            <div className="grid grid-cols-3 gap-4 mb-5">
+              {[1, 2, 3].map((i) => (
+                <div key={i}>
+                  <Skeleton className="h-4 w-20 mb-2" />
+                  <Skeleton className="h-7 w-16" />
+                </div>
+              ))}
+            </div>
+            <Skeleton className="h-32 w-full" />
+          </section>
+        </div>
+      </div>
+    );
+  }
+
+  // Calculate completion percentage using real response count
+  const completionPercent = study.target_responses
+    ? Math.min(100, Math.round((totalResponses / study.target_responses) * 100))
+    : null;
 
   return (
     <div ref={contentRef} className="h-full overflow-y-auto">
@@ -78,25 +130,23 @@ export function InsightsTab({ study }: InsightsTabProps) {
             <h2 className="text-base font-semibold">Progress</h2>
           </div>
           <Separator className="mb-5" />
-          
+
           {/* Stats Row */}
           <div className="grid grid-cols-3 gap-4 mb-5">
             <div>
               <p className="text-muted-foreground mb-1">Responses</p>
-              <p className="text-xl font-semibold">{study.total_responses || 0}</p>
+              <p className="text-xl font-semibold">{totalResponses}</p>
             </div>
-            
+
             <div>
               <p className="text-muted-foreground mb-1">Target</p>
               <p className="text-xl font-semibold">{study.target_responses || "—"}</p>
             </div>
-            
+
             <div>
               <p className="text-muted-foreground mb-1">Done</p>
               <p className="text-xl font-semibold">
-                {study.target_responses 
-                  ? `${Math.min(100, Math.round((study.total_responses / study.target_responses) * 100))}%`
-                  : "—"}
+                {completionPercent !== null ? `${completionPercent}%` : "—"}
               </p>
             </div>
           </div>
@@ -151,23 +201,21 @@ export function InsightsTab({ study }: InsightsTabProps) {
             <h2 className="text-base font-semibold">Performance</h2>
           </div>
           <Separator className="mb-5" />
-          
+
           <div className="space-y-3">
             <div className="flex items-center py-1.5">
               <span className="text-muted-foreground w-36 shrink-0">Avg. Time</span>
               <span className="font-medium">
-                {study.average_completion_time
-                  ? `${Math.round(study.average_completion_time / 60)} min`
+                {avgCompletionTime
+                  ? `${Math.round(avgCompletionTime / 60)} min`
                   : "—"}
               </span>
             </div>
-            
+
             <div className="flex items-center py-1.5">
               <span className="text-muted-foreground w-36 shrink-0">Completion</span>
               <span className="font-medium">
-                {study.target_responses 
-                  ? `${Math.min(100, Math.round((study.total_responses / study.target_responses) * 100))}%`
-                  : "—"}
+                {completionPercent !== null ? `${completionPercent}%` : "—"}
               </span>
             </div>
             

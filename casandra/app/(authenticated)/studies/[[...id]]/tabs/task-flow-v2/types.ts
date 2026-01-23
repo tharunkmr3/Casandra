@@ -5,6 +5,7 @@ export interface TaskQuestion {
   options?: string[];
   isOptional?: boolean;
   hint?: string;
+  maxRating?: 5 | 10; // Scale for rating type (default: 5)
 }
 
 export interface MediaItem {
@@ -14,13 +15,13 @@ export interface MediaItem {
   thumbnail?: string;
 }
 
-export type SlideLayout = "split" | "single";
+export type SlideLayout = "form" | "split" | "media";
 export type MediaType = "media" | "figma";
 
 export interface FlowNodeData {
   label: string;
   type: "questionnaire" | "media" | "prototype"; // Legacy - kept for backward compatibility
-  layout: SlideLayout; // "split" = media/figma + questions, "single" = questions only
+  layout: SlideLayout; // "form" = questions only, "split" = media/figma + questions, "media" = media only
   mediaType: MediaType; // "media" = images/videos, "figma" = prototype
   description?: string;
   instructions?: string;

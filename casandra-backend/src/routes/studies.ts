@@ -1,6 +1,7 @@
 import { Router, Response } from "express";
 import { supabaseAdmin } from "../lib/supabase";
 import { requireAuth, AuthenticatedRequest } from "../middleware/auth";
+import { generateInviteToken, sendStudyInvitationEmail, EmailTemplateOptions } from "../lib/email";
 
 const router = Router();
 
@@ -24,16 +25,21 @@ interface Study {
   cover_type: "generative" | "media" | null;
   cover_image_url: string | null;
   intro_layout: "split" | "single" | null;
-  status: "draft" | "active" | "paused" | "completed" | "archived";
+  status: "draft" | "active" | "ended" | "completed" | "archived";
   study_type: "survey" | "prototype" | "ab_test" | "media" | "combined";
   target_responses: number | null;
   end_date: string | null;
-  reward_type: "cash" | "giftcard" | "none";
+  reward_type: "cash" | "none";
   reward_amount: number | null;
-  reward_vendor_id: string | null;
+  reward_currency: string;
+  auto_approve_rewards: boolean;
   participant_group_id: string | null;
   target_audience: TargetAudienceMember[] | null;
   ask_for_availability: boolean;
+  email_subject: string | null;
+  email_body: string | null;
+  email_logo_type: "global" | "product" | "custom" | null;
+  email_logo_url: string | null;
   created_by: string;
   total_responses: number;
   average_completion_time: number | null;
@@ -262,7 +268,8 @@ router.post(
         end_date,
         reward_type,
         reward_amount,
-        reward_vendor_id,
+        reward_currency,
+        auto_approve_rewards,
         participant_group_id,
       } = req.body;
       const userId = req.user!.id;
@@ -286,9 +293,10 @@ router.post(
           study_type: study_type || "survey",
           target_responses: target_responses || null,
           end_date: end_date || null,
-          reward_type: reward_type || "none",
+          reward_type: reward_amount && reward_amount > 0 ? "cash" : "none",
           reward_amount: reward_amount || null,
-          reward_vendor_id: reward_vendor_id || null,
+          reward_currency: reward_currency || "USD",
+          auto_approve_rewards: auto_approve_rewards || false,
           participant_group_id: participant_group_id || null,
           created_by: userId,
           status: "draft",
@@ -353,11 +361,23 @@ router.put(
         end_date,
         reward_type,
         reward_amount,
-        reward_vendor_id,
+        reward_currency,
+        auto_approve_rewards,
         participant_group_id,
         ask_for_availability,
         target_audience,
+        allow_anonymous_participation,
+        email_subject,
+        email_body,
+        email_logo_type,
+        email_logo_url,
+        recording_type,
       } = req.body;
+
+      // Determine reward_type based on amount
+      const computedRewardType = reward_amount !== undefined
+        ? (reward_amount > 0 ? "cash" : "none")
+        : reward_type;
 
       const { data: study, error } = await supabaseAdmin
         .from("studies")
@@ -374,12 +394,19 @@ router.put(
           study_type,
           target_responses,
           end_date,
-          reward_type,
+          reward_type: computedRewardType,
           reward_amount,
-          reward_vendor_id,
+          reward_currency,
+          auto_approve_rewards,
           participant_group_id,
           ask_for_availability,
           target_audience,
+          allow_anonymous_participation,
+          email_subject,
+          email_body,
+          email_logo_type,
+          email_logo_url,
+          recording_type,
           updated_at: new Date().toISOString(),
         })
         .eq("id", id)
@@ -432,7 +459,39 @@ router.delete(
       const permanent = req.query.permanent === "true";
 
       if (permanent) {
-        // Permanent delete
+        // First, fetch all responses with recording URLs for this study
+        const { data: responses } = await supabaseAdmin
+          .from("study_responses")
+          .select("session_recording_url, screen_recording_url")
+          .eq("study_id", id);
+
+        // Collect all file paths to delete from storage
+        const filesToDelete: string[] = [];
+        if (responses) {
+          for (const response of responses) {
+            if (response.session_recording_url) {
+              const match = response.session_recording_url.match(/\/storage\/v1\/object\/public\/uploads\/(.+)$/);
+              if (match) filesToDelete.push(match[1]);
+            }
+            if (response.screen_recording_url) {
+              const match = response.screen_recording_url.match(/\/storage\/v1\/object\/public\/uploads\/(.+)$/);
+              if (match) filesToDelete.push(match[1]);
+            }
+          }
+        }
+
+        // Delete files from storage (don't fail if storage delete fails)
+        if (filesToDelete.length > 0) {
+          const { error: storageError } = await supabaseAdmin.storage
+            .from("uploads")
+            .remove(filesToDelete);
+
+          if (storageError) {
+            console.error("Failed to delete recording files from storage:", storageError);
+          }
+        }
+
+        // Permanent delete the study (responses will cascade delete)
         const { error } = await supabaseAdmin.from("studies").delete().eq("id", id).eq("created_by", userId);
 
         if (error) {
@@ -447,6 +506,9 @@ router.delete(
         res.json({
           success: true,
           message: "Study permanently deleted",
+          data: {
+            files_deleted: filesToDelete.length,
+          },
         });
       } else {
         // Soft delete - move to trash
@@ -622,10 +684,55 @@ router.delete(
         return;
       }
 
+      // First, get all trashed studies for this user
+      const { data: trashedStudies } = await supabaseAdmin
+        .from("studies")
+        .select("id")
+        .eq("created_by", userId)
+        .not("deleted_at", "is", null);
+
+      // Collect all file paths to delete from storage
+      const filesToDelete: string[] = [];
+
+      if (trashedStudies && trashedStudies.length > 0) {
+        const studyIds = trashedStudies.map((s) => s.id);
+
+        // Get all responses with recording URLs for trashed studies
+        const { data: responses } = await supabaseAdmin
+          .from("study_responses")
+          .select("session_recording_url, screen_recording_url")
+          .in("study_id", studyIds);
+
+        if (responses) {
+          for (const response of responses) {
+            if (response.session_recording_url) {
+              const match = response.session_recording_url.match(/\/storage\/v1\/object\/public\/uploads\/(.+)$/);
+              if (match) filesToDelete.push(match[1]);
+            }
+            if (response.screen_recording_url) {
+              const match = response.screen_recording_url.match(/\/storage\/v1\/object\/public\/uploads\/(.+)$/);
+              if (match) filesToDelete.push(match[1]);
+            }
+          }
+        }
+
+        // Delete files from storage (don't fail if storage delete fails)
+        if (filesToDelete.length > 0) {
+          const { error: storageError } = await supabaseAdmin.storage
+            .from("uploads")
+            .remove(filesToDelete);
+
+          if (storageError) {
+            console.error("Failed to delete recording files from storage:", storageError);
+          }
+        }
+      }
+
+      // Delete all trashed studies
       const { error } = await supabaseAdmin
         .from("studies")
         .delete()
-        .eq("created_by", userId) // Filter by owner
+        .eq("created_by", userId)
         .not("deleted_at", "is", null);
 
       if (error) {
@@ -640,6 +747,9 @@ router.delete(
       res.json({
         success: true,
         message: "Trash emptied successfully",
+        data: {
+          files_deleted: filesToDelete.length,
+        },
       });
     } catch (err) {
       console.error("Empty trash error:", err);
@@ -1109,12 +1219,15 @@ router.post(
         status = "completed",
         interview_interested,
         interview_availability,
+        session_recording_url,
+        screen_recording_url,
+        screen_recording_rejected,
       } = req.body;
 
-      // Verify study exists
+      // Get study with reward info
       const { data: study, error: studyError } = await supabaseAdmin
         .from("studies")
-        .select("id")
+        .select("id, reward_amount, reward_currency, auto_approve_rewards")
         .eq("id", id)
         .single();
 
@@ -1127,7 +1240,13 @@ router.post(
         return;
       }
 
-      // Create the response
+      // Determine reward status for the response
+      const hasReward = study.reward_amount && study.reward_amount > 0;
+      const rewardStatus = hasReward
+        ? (study.auto_approve_rewards ? "unlocked" : "locked")
+        : "none";
+
+      // Create the response with reward tracking
       const { data: response, error } = await supabaseAdmin
         .from("study_responses")
         .insert({
@@ -1141,8 +1260,16 @@ router.post(
           device_info: device_info || null,
           interview_interested: interview_interested ?? null,
           interview_availability: interview_availability || [],
+          session_recording_url: session_recording_url || null,
+          screen_recording_url: screen_recording_url || null,
+          screen_recording_rejected: screen_recording_rejected || false,
           started_at: new Date().toISOString(),
           completed_at: status === "completed" ? new Date().toISOString() : null,
+          // Reward tracking
+          reward_status: rewardStatus,
+          reward_amount: hasReward ? study.reward_amount : null,
+          reward_currency: hasReward ? study.reward_currency : "USD",
+          approved_at: hasReward && study.auto_approve_rewards ? new Date().toISOString() : null,
         })
         .select()
         .single();
@@ -1219,6 +1346,14 @@ router.patch(
   }
 );
 
+// Helper to extract storage path from URL
+const extractStoragePath = (url: string): string | null => {
+  if (!url) return null;
+  // URLs are like: https://xxx.supabase.co/storage/v1/object/public/uploads/recordings/...
+  const match = url.match(/\/storage\/v1\/object\/public\/uploads\/(.+)$/);
+  return match ? match[1] : null;
+};
+
 // Delete response
 router.delete(
   "/:id/responses/:responseId",
@@ -1227,6 +1362,39 @@ router.delete(
     try {
       const { id, responseId } = req.params;
 
+      // First, fetch the response to get recording URLs
+      const { data: response } = await supabaseAdmin
+        .from("study_responses")
+        .select("session_recording_url, screen_recording_url")
+        .eq("id", responseId)
+        .maybeSingle();
+
+      // Collect file paths to delete from storage
+      const filesToDelete: string[] = [];
+
+      if (response?.session_recording_url) {
+        const path = extractStoragePath(response.session_recording_url);
+        if (path) filesToDelete.push(path);
+      }
+
+      if (response?.screen_recording_url) {
+        const path = extractStoragePath(response.screen_recording_url);
+        if (path) filesToDelete.push(path);
+      }
+
+      // Delete files from storage (don't fail if storage delete fails)
+      if (filesToDelete.length > 0) {
+        const { error: storageError } = await supabaseAdmin.storage
+          .from("uploads")
+          .remove(filesToDelete);
+
+        if (storageError) {
+          console.error("Failed to delete recording files from storage:", storageError);
+          // Continue with response deletion even if storage delete fails
+        }
+      }
+
+      // Delete the response from database
       const { error } = await supabaseAdmin
         .from("study_responses")
         .delete()
@@ -1247,6 +1415,9 @@ router.delete(
       res.json({
         success: true,
         message: "Response deleted successfully",
+        data: {
+          files_deleted: filesToDelete.length,
+        },
       });
     } catch (err) {
       console.error("Delete response error:", err);
@@ -1346,6 +1517,392 @@ router.get(
       });
     } catch (err) {
       console.error("Get analytics error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+// Bulk approve rewards for responses
+router.post(
+  "/:id/responses/approve",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
+      const { id } = req.params;
+      const { response_ids } = req.body;
+
+      if (!response_ids || !Array.isArray(response_ids) || response_ids.length === 0) {
+        res.status(400).json({
+          success: false,
+          message: "response_ids array is required",
+          error: "MISSING_FIELDS",
+        });
+        return;
+      }
+
+      // Verify study belongs to user
+      const { data: study } = await supabaseAdmin
+        .from("studies")
+        .select("id")
+        .eq("id", id)
+        .eq("created_by", userId)
+        .single();
+
+      if (!study) {
+        res.status(404).json({
+          success: false,
+          message: "Study not found",
+          error: "NOT_FOUND",
+        });
+        return;
+      }
+
+      // Approve rewards for the selected responses
+      const { data: updatedResponses, error } = await supabaseAdmin
+        .from("study_responses")
+        .update({
+          reward_status: "unlocked",
+          approved_at: new Date().toISOString(),
+          approved_by: userId,
+        })
+        .eq("study_id", id)
+        .in("id", response_ids)
+        .eq("reward_status", "locked")
+        .select();
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: error.message,
+          error: error.code,
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: `Approved ${updatedResponses?.length || 0} rewards`,
+        data: {
+          approved_count: updatedResponses?.length || 0,
+          responses: updatedResponses,
+        },
+      });
+    } catch (err) {
+      console.error("Bulk approve rewards error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+// ============ STUDY INVITATIONS ============
+
+// Invite participants to a study
+router.post(
+  "/:id/invite",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
+      const { id } = req.params;
+      const { participant_ids, group_ids, emails, send_email = true } = req.body;
+
+      // Verify study belongs to user and get email template settings
+      const { data: study, error: studyError } = await supabaseAdmin
+        .from("studies")
+        .select("id, name, goal, product_id, email_subject, email_body, email_logo_type, email_logo_url, products(name, logo_url)")
+        .eq("id", id)
+        .eq("created_by", userId)
+        .single();
+
+      if (studyError || !study) {
+        res.status(404).json({
+          success: false,
+          message: "Study not found",
+          error: "NOT_FOUND",
+        });
+        return;
+      }
+
+      // Get user's global email template settings
+      const { data: userSettings } = await supabaseAdmin
+        .from("user_settings")
+        .select("email_logo_url, email_subject_template, email_body_template")
+        .eq("user_id", userId)
+        .single();
+
+      // Get user profile for sender name
+      const { data: profile } = await supabaseAdmin
+        .from("profiles")
+        .select("full_name, email")
+        .eq("id", userId)
+        .single();
+
+      // Build email template options (study-specific overrides global)
+      const product = study.products as unknown as { name: string; logo_url: string | null } | null;
+
+      let logoUrl: string | undefined;
+      const logoType = study.email_logo_type || "global";
+
+      if (logoType === "custom" && study.email_logo_url) {
+        logoUrl = study.email_logo_url;
+      } else if (logoType === "product" && product?.logo_url) {
+        logoUrl = product.logo_url;
+      } else if (logoType === "global" && userSettings?.email_logo_url) {
+        logoUrl = userSettings.email_logo_url;
+      }
+
+      const templateOptions: EmailTemplateOptions = {
+        subject: study.email_subject || userSettings?.email_subject_template || undefined,
+        body: study.email_body || userSettings?.email_body_template || undefined,
+        logoType: logoType as "global" | "product" | "custom",
+        logoUrl,
+        senderName: profile?.full_name || profile?.email || "The Research Team",
+      };
+
+      // Collect all participant emails to invite
+      const emailsToInvite: Array<{ email: string; participant_id?: string; name?: string }> = [];
+
+      // Get emails from participant_ids
+      if (participant_ids && participant_ids.length > 0) {
+        const { data: participants } = await supabaseAdmin
+          .from("participants")
+          .select("id, email, full_name, first_name")
+          .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
+          .in("id", participant_ids);
+
+        for (const p of participants || []) {
+          emailsToInvite.push({
+            email: p.email,
+            participant_id: p.id,
+            name: p.full_name || p.first_name || undefined,
+          });
+        }
+      }
+
+      // Get emails from group_ids
+      if (group_ids && group_ids.length > 0) {
+        const { data: memberships } = await supabaseAdmin
+          .from("participant_group_memberships")
+          .select("participant:participants(id, email, full_name, first_name)")
+          .in("group_id", group_ids);
+
+        for (const m of memberships || []) {
+          const p = Array.isArray(m.participant) ? m.participant[0] : m.participant;
+          if (p && !emailsToInvite.find((e) => e.email === p.email)) {
+            emailsToInvite.push({
+              email: p.email,
+              participant_id: p.id,
+              name: p.full_name || p.first_name || undefined,
+            });
+          }
+        }
+      }
+
+      // Add direct email addresses
+      if (emails && Array.isArray(emails) && emails.length > 0) {
+        for (const email of emails) {
+          if (email && !emailsToInvite.find((e) => e.email.toLowerCase() === email.toLowerCase())) {
+            emailsToInvite.push({
+              email,
+              name: email.split("@")[0],
+            });
+          }
+        }
+      }
+
+      if (emailsToInvite.length === 0) {
+        res.status(400).json({
+          success: false,
+          message: "No participants selected",
+          error: "NO_PARTICIPANTS",
+        });
+        return;
+      }
+
+      const results: Array<{ email: string; success: boolean; error?: string }> = [];
+
+      // Create invitations for each participant
+      for (const { email, participant_id, name } of emailsToInvite) {
+        // Check if already invited
+        const { data: existing } = await supabaseAdmin
+          .from("study_invitations")
+          .select("id")
+          .eq("study_id", id)
+          .ilike("email", email)
+          .single();
+
+        if (existing) {
+          results.push({ email, success: false, error: "Already invited" });
+          continue;
+        }
+
+        // Generate invite token
+        const inviteToken = generateInviteToken();
+
+        // Create invitation
+        const { error: insertError } = await supabaseAdmin.from("study_invitations").insert({
+          study_id: id,
+          participant_id: participant_id || null,
+          email,
+          status: "invited",
+          invite_token: inviteToken,
+          invited_at: new Date().toISOString(),
+        });
+
+        if (insertError) {
+          results.push({ email, success: false, error: insertError.message });
+          continue;
+        }
+
+        // Send email if requested
+        if (send_email) {
+          const emailResult = await sendStudyInvitationEmail(
+            email,
+            name || undefined,
+            study.name,
+            product?.name || "Unknown Product",
+            inviteToken,
+            templateOptions,
+            study.goal || undefined
+          );
+
+          if (!emailResult.success) {
+            results.push({ email, success: true, error: "Invitation created but email failed" });
+            continue;
+          }
+        }
+
+        results.push({ email, success: true });
+      }
+
+      const successCount = results.filter((r) => r.success).length;
+      const failCount = results.filter((r) => !r.success).length;
+
+      res.json({
+        success: true,
+        message: `Invited ${successCount} participants${failCount > 0 ? `, ${failCount} failed` : ""}`,
+        data: {
+          results,
+          summary: {
+            total: emailsToInvite.length,
+            success: successCount,
+            failed: failCount,
+          },
+        },
+      });
+    } catch (err) {
+      console.error("Invite participants error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+// Get study invitations
+router.get(
+  "/:id/invitations",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
+      const { id } = req.params;
+
+      // Verify study belongs to user
+      const { data: study } = await supabaseAdmin
+        .from("studies")
+        .select("id")
+        .eq("id", id)
+        .eq("created_by", userId)
+        .single();
+
+      if (!study) {
+        res.status(404).json({
+          success: false,
+          message: "Study not found",
+          error: "NOT_FOUND",
+        });
+        return;
+      }
+
+      const page = parseInt(req.query.page as string) || 1;
+      const limit = parseInt(req.query.limit as string) || 50;
+      const status = req.query.status as string;
+      const offset = (page - 1) * limit;
+
+      let query = supabaseAdmin
+        .from("study_invitations")
+        .select("*, participant:participants(id, full_name, first_name, last_name)", { count: "exact" })
+        .eq("study_id", id)
+        .order("invited_at", { ascending: false })
+        .range(offset, offset + limit - 1);
+
+      if (status) {
+        query = query.eq("status", status);
+      }
+
+      const { data: invitations, error, count } = await query;
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: error.message,
+          error: error.code,
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: "Invitations retrieved successfully",
+        data: {
+          items: invitations || [],
+          total: count || 0,
+          page,
+          limit,
+          totalPages: Math.ceil((count || 0) / limit),
+        },
+      });
+    } catch (err) {
+      console.error("Get invitations error:", err);
       res.status(500).json({
         success: false,
         message: "Internal server error",

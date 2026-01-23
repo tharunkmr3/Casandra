@@ -10,7 +10,7 @@ import {
   Delete02Icon,
   UserGroupIcon,
   PlayIcon,
-  PauseIcon,
+  StopIcon,
   CheckmarkCircle02Icon,
   Clock01Icon,
   Target01Icon,
@@ -89,9 +89,9 @@ export function StudyCard({
       color: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
       icon: PlayIcon,
     },
-    paused: {
+    ended: {
       color: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
-      icon: PauseIcon,
+      icon: StopIcon,
     },
     completed: {
       color: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
@@ -200,24 +200,12 @@ export function StudyCard({
                     <DropdownMenuItem
                       onClick={(e) => {
                         e.stopPropagation();
-                        onStatusChange(study, "paused");
+                        onStatusChange(study, "ended");
                       }}
                       className="cursor-pointer"
                     >
-                      <HugeiconsIcon icon={PauseIcon} size={16} strokeWidth={2} />
-                      <span>Pause Study</span>
-                    </DropdownMenuItem>
-                  )}
-                  {study.status === "paused" && (
-                    <DropdownMenuItem
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onStatusChange(study, "active");
-                      }}
-                      className="cursor-pointer"
-                    >
-                      <HugeiconsIcon icon={PlayIcon} size={16} strokeWidth={2} />
-                      <span>Resume Study</span>
+                      <HugeiconsIcon icon={StopIcon} size={16} strokeWidth={2} />
+                      <span>End Study</span>
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem

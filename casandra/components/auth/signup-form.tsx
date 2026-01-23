@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import gsap from "gsap";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -63,6 +63,8 @@ function GoogleIcon({ className }: { className?: string }) {
 
 export function SignupForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectUrl = searchParams.get("redirect") || "/home";
   const { signUp, refreshUser } = useAuth();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -96,7 +98,7 @@ export function SignupForm() {
 
       // Refresh user context and navigate
       await refreshUser();
-      router.push("/home");
+      router.push(redirectUrl);
     } else {
       setError("Authentication failed - no tokens received");
       setIsGoogleLoading(false);
@@ -201,7 +203,7 @@ export function SignupForm() {
                       localStorage.setItem("expires_at", data.data.expires_at);
                     }
                     await refreshUser();
-                    router.push("/home");
+                    router.push(redirectUrl);
                     return;
                   }
                 }
@@ -281,7 +283,7 @@ export function SignupForm() {
         <Button
           variant="outline"
           className="cursor-pointer"
-          onClick={() => router.push("/login")}
+          onClick={() => router.push(redirectUrl !== "/home" ? `/login?redirect=${encodeURIComponent(redirectUrl)}` : "/login")}
         >
           Back to login
         </Button>
@@ -485,7 +487,7 @@ export function SignupForm() {
       <div className="form-field text-center text-sm text-muted-foreground">
         Already have an account?{" "}
         <Link
-          href="/login"
+          href={redirectUrl !== "/home" ? `/login?redirect=${encodeURIComponent(redirectUrl)}` : "/login"}
           className="font-medium text-foreground underline-offset-4 transition-colors hover:underline"
         >
           Sign in

@@ -1,28 +1,24 @@
 import { Router, Response } from "express";
 import { supabaseAdmin } from "../lib/supabase";
 import { requireAuth, AuthenticatedRequest } from "../middleware/auth";
-import { generateInviteToken, sendInvitationEmail, sendBulkInvitationEmails } from "../lib/email";
 
 const router = Router();
 
+// Simplified participant interface - no invitation status tracking
 interface Participant {
   id: string;
   user_id: string | null;
-  follower_id: string | null;
+  owner_id: string | null;
   email: string;
   full_name: string | null;
   first_name: string | null;
   last_name: string | null;
   phone: string | null;
   location: string | null;
-  status: "pending_invitation" | "linked" | "unlinked" | "opted_out";
   total_tests_completed: number;
   rating: number | null;
   group_id: string | null;
   custom_fields: Record<string, unknown>;
-  invite_token: string | null;
-  invite_sent_at: string | null;
-  invite_accepted_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -62,6 +58,125 @@ interface PaginatedResponse<T> {
   totalPages: number;
 }
 
+// Get current user's participant record (for logged-in participants)
+// Auto-creates a participant record if one doesn't exist
+router.get(
+  "/me",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response<ApiResponse<Participant | null>>) => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          message: "User not authenticated",
+          error: "UNAUTHORIZED",
+        });
+        return;
+      }
+
+      // Get participant record for current user
+      const { data: existingParticipant, error } = await supabaseAdmin
+        .from("participants")
+        .select("*")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: error.message,
+          error: error.code,
+        });
+        return;
+      }
+
+      // If participant exists, return it
+      if (existingParticipant) {
+        res.json({
+          success: true,
+          message: "Participant found",
+          data: existingParticipant,
+        });
+        return;
+      }
+
+      // No participant record exists - create one
+      // First get user's profile info
+      const { data: profile } = await supabaseAdmin
+        .from("profiles")
+        .select("email, name")
+        .eq("id", userId)
+        .single();
+
+      if (!profile?.email) {
+        res.json({
+          success: true,
+          message: "No participant record and unable to create one",
+          data: null,
+        });
+        return;
+      }
+
+      // Create participant record for this user
+      // Note: owner_id is null because this is a self-created record for participation purposes
+      // It should NOT appear in any researcher's managed participants list
+      const { data: newParticipant, error: createError } = await supabaseAdmin
+        .from("participants")
+        .insert({
+          email: profile.email,
+          full_name: profile.name || null,
+          user_id: userId,
+          owner_id: null, // No owner - this is for the user's own participation, not managed by a researcher
+          status: "active",
+          custom_fields: {},
+        })
+        .select()
+        .single();
+
+      if (createError) {
+        // If duplicate error, try to fetch by email (race condition)
+        if (createError.code === "23505") {
+          const { data: existingByEmail } = await supabaseAdmin
+            .from("participants")
+            .select("*")
+            .eq("user_id", userId)
+            .maybeSingle();
+
+          if (existingByEmail) {
+            res.json({
+              success: true,
+              message: "Participant found",
+              data: existingByEmail,
+            });
+            return;
+          }
+        }
+
+        res.status(400).json({
+          success: false,
+          message: createError.message,
+          error: createError.code,
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: "Participant created",
+        data: newParticipant,
+      });
+    } catch (err) {
+      console.error("Get my participant error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
 // Get all participants with pagination
 router.get(
   "/",
@@ -80,7 +195,6 @@ router.get(
 
       const page = parseInt(req.query.page as string) || 1;
       const limit = parseInt(req.query.limit as string) || 10;
-      const status = req.query.status as string;
       const groupId = req.query.group_id as string;
       const productId = req.query.product_id as string;
       const notInProduct = req.query.not_in_product as string;
@@ -108,16 +222,13 @@ router.get(
         excludeIds = (existingParticipants || []).map((p) => p.participant_id);
       }
 
+      // Query participants by owner_id (the researcher who added them)
       let query = supabaseAdmin
         .from("participants")
         .select("*, participant_groups(id, name, color)", { count: "exact" })
-        .eq("follower_id", userId)
+        .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
         .order("created_at", { ascending: false })
         .range(offset, offset + limit - 1);
-
-      if (status) {
-        query = query.eq("status", status);
-      }
 
       // Filter by group using participant_group_memberships (many-to-many)
       if (groupId) {
@@ -446,8 +557,8 @@ router.delete(
 
       const { id } = req.params;
 
-      // First, remove group_id from all participants in this group (only for this follower's participants)
-      await supabaseAdmin.from("participants").update({ group_id: null }).eq("group_id", id).eq("follower_id", userId);
+      // First, remove group_id from all participants in this group (only for this researcher's participants)
+      await supabaseAdmin.from("participants").update({ group_id: null }).eq("group_id", id).or(`owner_id.eq.${userId},follower_id.eq.${userId}`);
 
       const { error } = await supabaseAdmin.from("participant_groups").delete().eq("id", id).eq("owner_id", userId);
 
@@ -475,14 +586,12 @@ router.delete(
   }
 );
 
-// Check if email exists in participants or Casandra (must be before /:id to avoid route conflicts)
+// Check if email already exists in researcher's participants (must be before /:id to avoid route conflicts)
 router.get(
   "/check-email",
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse<{
     exists: boolean;
-    status?: string;
-    in_casandra?: boolean;
     participant_id?: string;
   }>>) => {
     try {
@@ -506,54 +615,32 @@ router.get(
         return;
       }
 
-      // First check if participant already exists for this researcher
+      // Check if participant already exists for this researcher
       const { data: existingParticipant } = await supabaseAdmin
         .from("participants")
-        .select("id, status, user_id")
+        .select("id")
         .ilike("email", email)
-        .eq("follower_id", userId)
+        .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
         .single();
 
       if (existingParticipant) {
         res.json({
           success: true,
-          message: "Participant found",
+          message: "Participant already exists",
           data: {
             exists: true,
-            status: existingParticipant.status,
-            in_casandra: !!existingParticipant.user_id,
             participant_id: existingParticipant.id,
           },
         });
         return;
       }
 
-      // Check if email belongs to an existing Casandra user (in profiles table)
-      const { data: existingProfile } = await supabaseAdmin
-        .from("profiles")
-        .select("id")
-        .ilike("email", email)
-        .single();
-
-      if (existingProfile) {
-        res.json({
-          success: true,
-          message: "User exists in Casandra",
-          data: {
-            exists: false,
-            in_casandra: true,
-          },
-        });
-        return;
-      }
-
-      // Email is completely new
+      // Email is available
       res.json({
         success: true,
-        message: "New user",
+        message: "Email is available",
         data: {
           exists: false,
-          in_casandra: false,
         },
       });
     } catch (err) {
@@ -589,7 +676,7 @@ router.get(
         .from("participants")
         .select("*, participant_groups(id, name, color)")
         .eq("id", id)
-        .eq("follower_id", userId)
+        .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
         .single();
 
       if (error) {
@@ -631,11 +718,11 @@ router.get(
   }
 );
 
-// Create participant and send invitation
+// Create participant (simple contact - no invitation logic)
 router.post(
   "/",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response<ApiResponse<Participant & { invite_email_sent?: boolean }>>) => {
+  async (req: AuthenticatedRequest, res: Response<ApiResponse<Participant>>) => {
     try {
       const userId = req.user?.id;
       if (!userId) {
@@ -647,7 +734,7 @@ router.post(
         return;
       }
 
-      const { email, full_name, first_name, last_name, phone, location, group_id, custom_fields, send_invite = true } = req.body;
+      const { email, full_name, first_name, last_name, phone, location, group_id, custom_fields } = req.body;
 
       if (!email) {
         res.status(400).json({
@@ -658,12 +745,12 @@ router.post(
         return;
       }
 
-      // Check if participant already exists for this follower
+      // Check if participant already exists for this researcher
       const { data: existing } = await supabaseAdmin
         .from("participants")
         .select("id")
-        .eq("email", email)
-        .eq("follower_id", userId)
+        .ilike("email", email)
+        .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
         .single();
 
       if (existing) {
@@ -675,35 +762,14 @@ router.post(
         return;
       }
 
-      // Check if this email belongs to an existing user (auto-link)
-      // Use ilike for case-insensitive email matching
+      // Check if this email belongs to an existing Casandra user
       const { data: existingProfile } = await supabaseAdmin
         .from("profiles")
         .select("id")
         .ilike("email", email)
         .single();
 
-      // Check if the target user has participation enabled
-      let canSendInvitation = true;
-      let participationOptedOut = false;
-      if (existingProfile?.id) {
-        const { data: userData } = await supabaseAdmin.auth.admin.getUserById(existingProfile.id);
-        const participationEnabled = userData?.user?.user_metadata?.participation_enabled;
-        if (participationEnabled === false) {
-          canSendInvitation = false;
-          participationOptedOut = true;
-        }
-      }
-
-      // Always start with pending_invitation - participant must accept the invite
-      // Only exception is if they've opted out of participation entirely
-      const participantStatus: "pending_invitation" | "opted_out" = participationOptedOut
-        ? "opted_out"
-        : "pending_invitation";
-
-      // Generate invite token
-      const inviteToken = generateInviteToken();
-
+      // Create the participant as a simple contact
       const { data: participant, error } = await supabaseAdmin
         .from("participants")
         .insert({
@@ -715,10 +781,8 @@ router.post(
           location: location || null,
           group_id: group_id || null,
           custom_fields: custom_fields || {},
-          status: participantStatus,
-          invite_token: inviteToken,
-          invite_sent_at: send_invite && canSendInvitation ? new Date().toISOString() : null,
-          follower_id: userId,
+          status: "active",
+          owner_id: userId,
           user_id: existingProfile?.id || null,
         })
         .select()
@@ -733,33 +797,10 @@ router.post(
         return;
       }
 
-      // Send invitation email if requested and participation is enabled
-      // For new users: send signup invitation email
-      // For existing users: they'll see the invitation in their dashboard (no email needed for now)
-      let emailSent = false;
-      if (send_invite && !existingProfile && canSendInvitation) {
-        const emailResult = await sendInvitationEmail(
-          email,
-          full_name || first_name,
-          inviteToken
-        );
-        emailSent = emailResult.success;
-      }
-
       res.status(201).json({
         success: true,
-        message: participationOptedOut
-          ? "Participant added but has opted out of participation"
-          : existingProfile
-            ? "Invitation sent to existing Casandra user"
-            : emailSent
-              ? "Participant invited successfully"
-              : "Participant created (invitation email not sent)",
-        data: {
-          ...participant,
-          invite_email_sent: emailSent,
-          is_existing_user: !!existingProfile,
-        },
+        message: "Participant added successfully",
+        data: participant,
       });
     } catch (err) {
       console.error("Create participant error:", err);
@@ -789,7 +830,24 @@ router.put(
       }
 
       const { id } = req.params;
-      const { email, full_name, first_name, last_name, phone, location, status, group_id, custom_fields } = req.body;
+      const { email, full_name, first_name, last_name, phone, location, group_id, custom_fields } = req.body;
+
+      // First verify the participant belongs to this researcher
+      const { data: existing } = await supabaseAdmin
+        .from("participants")
+        .select("id")
+        .eq("id", id)
+        .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
+        .single();
+
+      if (!existing) {
+        res.status(404).json({
+          success: false,
+          message: "Participant not found",
+          error: "NOT_FOUND",
+        });
+        return;
+      }
 
       const { data: participant, error } = await supabaseAdmin
         .from("participants")
@@ -800,13 +858,11 @@ router.put(
           last_name,
           phone,
           location,
-          status,
           group_id,
           custom_fields,
           updated_at: new Date().toISOString(),
         })
         .eq("id", id)
-        .eq("follower_id", userId)
         .select()
         .single();
 
@@ -853,7 +909,24 @@ router.delete(
 
       const { id } = req.params;
 
-      const { error } = await supabaseAdmin.from("participants").delete().eq("id", id).eq("follower_id", userId);
+      // First verify the participant belongs to this researcher
+      const { data: existing } = await supabaseAdmin
+        .from("participants")
+        .select("id")
+        .eq("id", id)
+        .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
+        .single();
+
+      if (!existing) {
+        res.status(404).json({
+          success: false,
+          message: "Participant not found",
+          error: "NOT_FOUND",
+        });
+        return;
+      }
+
+      const { error } = await supabaseAdmin.from("participants").delete().eq("id", id);
 
       if (error) {
         res.status(400).json({
@@ -879,148 +952,11 @@ router.delete(
   }
 );
 
-// ============ INVITATIONS ============
+// ============ BULK OPERATIONS ============
 
-// Resend invitation email
+// Bulk add participants (simple contact creation - no invitations)
 router.post(
-  "/:id/resend-invite",
-  requireAuth,
-  async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
-    try {
-      const userId = req.user?.id;
-      if (!userId) {
-        res.status(401).json({
-          success: false,
-          message: "User not authenticated",
-          error: "UNAUTHORIZED",
-        });
-        return;
-      }
-
-      const { id } = req.params;
-
-      // Get the participant (only if owned by current user)
-      const { data: participant, error: fetchError } = await supabaseAdmin
-        .from("participants")
-        .select("*")
-        .eq("id", id)
-        .eq("follower_id", userId)
-        .single();
-
-      if (fetchError || !participant) {
-        res.status(404).json({
-          success: false,
-          message: "Participant not found",
-          error: "NOT_FOUND",
-        });
-        return;
-      }
-
-      // Check if opted out - cannot resend
-      if (participant.status === "opted_out") {
-        res.status(400).json({
-          success: false,
-          message: "This participant has opted out of receiving invitations",
-          error: "OPTED_OUT",
-        });
-        return;
-      }
-
-      // Check if already linked
-      if (participant.status === "linked") {
-        res.status(400).json({
-          success: false,
-          message: "This participant is already linked",
-          error: "ALREADY_LINKED",
-        });
-        return;
-      }
-
-      // Only allow resend for pending_invitation or unlinked statuses
-      if (participant.status !== "pending_invitation" && participant.status !== "unlinked") {
-        res.status(400).json({
-          success: false,
-          message: "Can only resend invitations to pending or unlinked participants",
-          error: "INVALID_STATUS",
-        });
-        return;
-      }
-
-      // Check if target user has participation enabled (if user_id exists)
-      if (participant.user_id) {
-        const { data: userData } = await supabaseAdmin.auth.admin.getUserById(participant.user_id);
-        if (userData?.user?.user_metadata?.participation_enabled === false) {
-          res.status(400).json({
-            success: false,
-            message: "This participant has disabled participation",
-            error: "PARTICIPATION_DISABLED",
-          });
-          return;
-        }
-      }
-
-      // Generate a new invite token if not exists
-      let inviteToken = participant.invite_token;
-      if (!inviteToken) {
-        inviteToken = generateInviteToken();
-      }
-
-      // Update the invite_sent_at timestamp and token
-      const { error: updateError } = await supabaseAdmin
-        .from("participants")
-        .update({
-          invite_token: inviteToken,
-          invite_sent_at: new Date().toISOString(),
-          status: "pending_invitation",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", id);
-
-      if (updateError) {
-        res.status(500).json({
-          success: false,
-          message: "Failed to update participant",
-          error: "UPDATE_FAILED",
-        });
-        return;
-      }
-
-      // Send the email (don't block on failure - participant record is already updated)
-      const emailResult = await sendInvitationEmail(
-        participant.email,
-        participant.full_name || participant.first_name,
-        inviteToken
-      );
-
-      if (!emailResult.success) {
-        // Return success but with a warning that email failed
-        res.json({
-          success: true,
-          message: `Invitation updated but email failed to send: ${emailResult.error || "Unknown error"}`,
-          data: { email_sent: false },
-        });
-        return;
-      }
-
-      res.json({
-        success: true,
-        message: "Invitation resent successfully",
-        data: { email_sent: true },
-      });
-    } catch (err) {
-      console.error("Resend invite error:", err);
-      res.status(500).json({
-        success: false,
-        message: "Internal server error",
-        error: "INTERNAL_ERROR",
-      });
-    }
-  }
-);
-
-// Bulk invite participants
-router.post(
-  "/bulk/invite",
+  "/bulk/add",
   requireAuth,
   async (req: AuthenticatedRequest, res: Response<ApiResponse>) => {
     try {
@@ -1052,13 +988,6 @@ router.post(
         id?: string;
       }> = [];
 
-      // Process each participant
-      const invitations: Array<{
-        email: string;
-        name: string | null;
-        inviteToken: string;
-      }> = [];
-
       for (const participantData of participants) {
         const { email, full_name, first_name, last_name, phone, location, group_id, custom_fields } = participantData;
 
@@ -1071,12 +1000,12 @@ router.post(
           continue;
         }
 
-        // Check if email already exists for this follower
+        // Check if email already exists for this researcher
         const { data: existing } = await supabaseAdmin
           .from("participants")
           .select("id")
-          .eq("email", email)
-          .eq("follower_id", userId)
+          .ilike("email", email)
+          .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
           .single();
 
         if (existing) {
@@ -1089,36 +1018,14 @@ router.post(
           continue;
         }
 
-        // Check if this email belongs to an existing user (auto-link)
-        // Use ilike for case-insensitive email matching
+        // Check if this email belongs to an existing Casandra user
         const { data: existingProfile } = await supabaseAdmin
           .from("profiles")
           .select("id")
           .ilike("email", email)
           .single();
 
-        // Check if the target user has participation enabled
-        let canSendInvitation = true;
-        let participationOptedOut = false;
-        if (existingProfile?.id) {
-          const { data: userData } = await supabaseAdmin.auth.admin.getUserById(existingProfile.id);
-          const participationEnabled = userData?.user?.user_metadata?.participation_enabled;
-          if (participationEnabled === false) {
-            canSendInvitation = false;
-            participationOptedOut = true;
-          }
-        }
-
-        // Always start with pending_invitation - participant must accept the invite
-        // Only exception is if they've opted out of participation entirely
-        const participantStatus: "pending_invitation" | "opted_out" = participationOptedOut
-          ? "opted_out"
-          : "pending_invitation";
-
-        // Generate invite token
-        const inviteToken = generateInviteToken();
-
-        // Create the participant
+        // Create the participant as a simple contact
         const { data: participant, error } = await supabaseAdmin
           .from("participants")
           .insert({
@@ -1130,10 +1037,8 @@ router.post(
             location: location || null,
             group_id: group_id || null,
             custom_fields: custom_fields || {},
-            status: participantStatus,
-            invite_token: inviteToken,
-            invite_sent_at: canSendInvitation ? new Date().toISOString() : null,
-            follower_id: userId,
+            status: "active",
+            owner_id: userId,
             user_id: existingProfile?.id || null,
           })
           .select()
@@ -1153,31 +1058,6 @@ router.post(
           success: true,
           id: participant.id,
         });
-
-        // Add to invitations list for bulk email (only if user doesn't exist and not opted out)
-        if (!existingProfile && canSendInvitation) {
-          invitations.push({
-            email,
-            name: full_name || first_name || null,
-            inviteToken,
-          });
-        }
-      }
-
-      // Send bulk invitation emails
-      if (invitations.length > 0) {
-        const emailResults = await sendBulkInvitationEmails(invitations);
-
-        // Update results with email status
-        for (const emailResult of emailResults) {
-          const resultIndex = results.findIndex(r => r.email === emailResult.email && r.success);
-          if (resultIndex !== -1 && !emailResult.result.success) {
-            results[resultIndex] = {
-              ...results[resultIndex],
-              error: "Created but email failed: " + emailResult.result.error,
-            };
-          }
-        }
       }
 
       const successCount = results.filter(r => r.success).length;
@@ -1185,7 +1065,7 @@ router.post(
 
       res.json({
         success: true,
-        message: `Invited ${successCount} participants. ${failCount > 0 ? `${failCount} failed.` : ""}`,
+        message: `Added ${successCount} participants. ${failCount > 0 ? `${failCount} failed.` : ""}`,
         data: {
           results,
           summary: {
@@ -1196,7 +1076,7 @@ router.post(
         },
       });
     } catch (err) {
-      console.error("Bulk invite error:", err);
+      console.error("Bulk add error:", err);
       res.status(500).json({
         success: false,
         message: "Internal server error",
@@ -1225,12 +1105,12 @@ router.get(
 
       const { id } = req.params;
 
-      // Verify the participant belongs to this user
+      // Verify the participant belongs to this researcher
       const { data: participant, error: participantError } = await supabaseAdmin
         .from("participants")
         .select("id")
         .eq("id", id)
-        .eq("follower_id", userId)
+        .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
         .single();
 
       if (participantError || !participant) {
@@ -1300,12 +1180,12 @@ router.get(
 
       const { id } = req.params;
 
-      // Verify the participant belongs to this user
+      // Verify the participant belongs to this researcher
       const { data: participant, error: participantError } = await supabaseAdmin
         .from("participants")
         .select("id")
         .eq("id", id)
-        .eq("follower_id", userId)
+        .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
         .single();
 
       if (participantError || !participant) {
@@ -1402,11 +1282,11 @@ router.post(
         return;
       }
 
-      // Verify all participants belong to this user
+      // Verify all participants belong to this researcher
       const { data: validParticipants } = await supabaseAdmin
         .from("participants")
         .select("id")
-        .eq("follower_id", userId)
+        .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
         .in("id", participant_ids);
 
       const validParticipantIds = validParticipants?.map((p: { id: string }) => p.id) || [];
@@ -1509,11 +1389,11 @@ router.post(
         return;
       }
 
-      // Verify all participants belong to this user and only delete for valid participants
+      // Verify all participants belong to this researcher and only delete for valid participants
       const { data: validParticipants } = await supabaseAdmin
         .from("participants")
         .select("id")
-        .eq("follower_id", userId)
+        .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
         .in("id", participant_ids);
 
       const validParticipantIds = validParticipants?.map((p: { id: string }) => p.id) || [];
@@ -1583,11 +1463,11 @@ router.post(
         return;
       }
 
-      // Verify all participants belong to this user
+      // Verify all participants belong to this researcher
       const { data: validParticipants } = await supabaseAdmin
         .from("participants")
         .select("id")
-        .eq("follower_id", userId)
+        .or(`owner_id.eq.${userId},follower_id.eq.${userId}`)
         .in("id", participant_ids);
 
       const validParticipantIds = validParticipants?.map((p: { id: string }) => p.id) || [];

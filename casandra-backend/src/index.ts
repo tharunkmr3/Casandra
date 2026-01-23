@@ -8,10 +8,11 @@ import productRoutes from "./routes/products";
 import studyRoutes from "./routes/studies";
 import participantRoutes from "./routes/participants";
 import participantColumnsRoutes from "./routes/participant-columns";
-import vendorRoutes from "./routes/vendors";
 import uploadRoutes from "./routes/uploads";
 import searchRoutes from "./routes/search";
 import invitationRoutes from "./routes/invitation";
+import userSettingsRoutes from "./routes/user-settings";
+import rewardsRoutes from "./routes/rewards";
 
 dotenv.config();
 
@@ -41,8 +42,8 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "100mb" }));
+app.use(express.urlencoded({ extended: true, limit: "100mb" }));
 
 // Health check route
 app.get("/health", (req: Request, res: Response) => {
@@ -75,9 +76,6 @@ app.use("/api/participants", participantRoutes);
 // Participant columns routes
 app.use("/api/participant-columns", participantColumnsRoutes);
 
-// Vendor routes
-app.use("/api/vendors", vendorRoutes);
-
 // Upload routes
 app.use("/api/uploads", uploadRoutes);
 
@@ -86,6 +84,12 @@ app.use("/api/search", searchRoutes);
 
 // Invitation routes
 app.use("/api/invitation", invitationRoutes);
+
+// User settings routes
+app.use("/api/user-settings", userSettingsRoutes);
+
+// Rewards routes
+app.use("/api/rewards", rewardsRoutes);
 
 // Start server
 app.listen(PORT, () => {

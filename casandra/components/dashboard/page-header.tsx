@@ -62,8 +62,9 @@ export function PageHeader({
     if (isEditingTitle && inputRef.current) {
       hasFocusedRef.current = false;
       // Use setTimeout to ensure the input is fully rendered and dropdown is closed
-      setTimeout(() => {
-        if (inputRef.current) {
+      // Increased timeout to 100ms to ensure dropdown has fully closed
+      const focusTimeout = setTimeout(() => {
+        if (inputRef.current && isEditingTitle) {
           inputRef.current.focus();
           inputRef.current.select();
           // Mark as focused after a brief delay to allow the select to complete
@@ -71,7 +72,9 @@ export function PageHeader({
             hasFocusedRef.current = true;
           }, 50);
         }
-      }, 10);
+      }, 100);
+
+      return () => clearTimeout(focusTimeout);
     } else {
       hasFocusedRef.current = false;
     }
@@ -85,6 +88,16 @@ export function PageHeader({
       e.preventDefault();
       onEditingCancel?.();
     }
+  };
+
+  const handleBlur = () => {
+    // Use a small delay to ensure we're not in the middle of focus initialization
+    // This prevents the blur from completing editing when dropdown is still closing
+    setTimeout(() => {
+      if (hasFocusedRef.current && isEditingTitle) {
+        onEditingComplete?.();
+      }
+    }, 50);
   };
 
   return (
@@ -119,12 +132,7 @@ export function PageHeader({
                     value={editingValue || ""}
                     onChange={(e) => onEditingValueChange?.(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    onBlur={() => {
-                      // Only complete editing if the input was properly focused first
-                      if (hasFocusedRef.current) {
-                        onEditingComplete?.();
-                      }
-                    }}
+                    onBlur={handleBlur}
                     className="text-sm font-semibold text-foreground bg-transparent border-b-[0.5px] border-foreground/30 outline-none focus:border-foreground/60 min-w-[100px]"
                   />
                 ) : (
@@ -160,7 +168,6 @@ function generateBreadcrumbs(pathname: string, customTitle?: string): Breadcrumb
     products: "Products",
     studies: "Studies",
     participants: "Participants",
-    vendors: "Vendors",
     billing: "Billing",
     settings: "Settings",
     trash: "Trash",

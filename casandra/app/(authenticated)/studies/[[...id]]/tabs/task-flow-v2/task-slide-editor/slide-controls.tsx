@@ -3,24 +3,24 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Delete02Icon,
-  LayoutLeftIcon,
-  LayoutAlignTopIcon,
   FullScreenIcon,
   Copy01Icon,
 } from "@hugeicons/core-free-icons";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { FormSlideIcon, SplitSlideIcon, MediaSlideIcon } from "@/components/icons/layout-icons";
 import { cn } from "@/lib/utils";
 import { SHORTCUTS, getShortcutText } from "@/lib/keyboard-shortcuts";
 import type { SlideControlsProps } from "./types";
 
-export function SlideControls({ 
-  layout, 
-  onLayoutChange, 
+export function SlideControls({
+  layout,
+  onLayoutChange,
   onDelete,
   onDuplicate,
   onMoveLeft,
   onMoveRight,
+  onFocusMode,
   canMoveLeft = true,
   canMoveRight = true,
 }: SlideControlsProps) {
@@ -83,20 +83,20 @@ export function SlideControls({
         <Tooltip>
           <TooltipTrigger asChild>
             <button
-              onClick={() => onLayoutChange("single")}
+              onClick={() => onLayoutChange("media")}
               className={cn(
                 "flex items-center justify-center w-7 h-7 rounded-sm transition-all cursor-pointer hover:bg-neutral-700",
-                layout === "single" 
-                  ? "text-blue-400" 
+                layout === "media"
+                  ? "text-blue-400"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
-              <HugeiconsIcon icon={LayoutAlignTopIcon} size={14} />
+              <MediaSlideIcon size={14} />
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom">
-            <span>Single view (Questions only)</span>
-            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.SINGLE_LAYOUT)}</span>
+            <span>Media slide</span>
+            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.MEDIA_LAYOUT)}</span>
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
@@ -107,37 +107,59 @@ export function SlideControls({
               onClick={() => onLayoutChange("split")}
               className={cn(
                 "flex items-center justify-center w-7 h-7 rounded-sm transition-all cursor-pointer hover:bg-neutral-700",
-                layout === "split" 
-                  ? "text-blue-400" 
+                layout === "split"
+                  ? "text-blue-400"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
-              <HugeiconsIcon icon={LayoutLeftIcon} size={14} />
+              <SplitSlideIcon size={14} />
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom">
-            <span>Split view (Media + Questions)</span>
+            <span>Split slide</span>
             <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.SPLIT_LAYOUT)}</span>
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      
-      {/* Separator */}
-      <div className="w-px h-4 bg-border/50" />
-      
-      {/* Fullscreen button */}
       <TooltipProvider>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
+              onClick={() => onLayoutChange("form")}
+              className={cn(
+                "flex items-center justify-center w-7 h-7 rounded-sm transition-all cursor-pointer hover:bg-neutral-700",
+                layout === "form"
+                  ? "text-blue-400"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <FormSlideIcon size={14} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            <span>Form slide</span>
+            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.FORM_LAYOUT)}</span>
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+
+      {/* Separator */}
+      <div className="w-px h-4 bg-border/50" />
+      
+      {/* Focus mode button */}
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              onClick={onFocusMode}
               className="flex items-center justify-center w-7 h-7 rounded-sm transition-all cursor-pointer text-muted-foreground hover:text-foreground hover:bg-neutral-700"
             >
               <HugeiconsIcon icon={FullScreenIcon} size={14} />
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom">
-            <span>Fullscreen</span>
-            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.FULLSCREEN)}</span>
+            <span>Focus mode</span>
+            <span className="ml-2 text-muted-foreground">{getShortcutText(SHORTCUTS.SLIDE.FOCUS_MODE)}</span>
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>

@@ -93,6 +93,18 @@ export interface TargetAudienceMember {
   count?: number; // Number of members in a group
 }
 
+// User settings types
+export interface UserSettings {
+  id: string;
+  user_id: string;
+  email_logo_url: string | null;
+  email_subject_template: string;
+  email_body_template: string;
+  default_reward_currency: string;
+  created_at: string;
+  updated_at: string;
+}
+
 // Study types
 export interface Study {
   id: string;
@@ -104,18 +116,24 @@ export interface Study {
   background_seed: string | null;
   cover_type: "generative" | "media" | null;
   cover_image_url: string | null;
-  intro_layout: "split" | "single" | null;
-  status: "draft" | "active" | "paused" | "completed" | "archived";
+  intro_layout: "form" | "split" | "media" | null;
+  status: "draft" | "active" | "ended" | "completed" | "archived";
   study_type: "survey" | "prototype" | "ab_test" | "media" | "combined";
   target_responses: number | null;
   end_date: string | null;
-  reward_type: "cash" | "giftcard" | "none";
+  reward_type: "cash" | "none";
   reward_amount: number | null;
-  reward_vendor_id: string | null;
+  reward_currency: string;
+  auto_approve_rewards: boolean;
   participant_group_id: string | null;
   target_audience: TargetAudienceMember[] | null;
   ask_for_availability: boolean;
   allow_anonymous_participation: boolean;
+  email_subject: string | null;
+  email_body: string | null;
+  email_logo_type: "global" | "product" | "custom" | null;
+  email_logo_url: string | null;
+  recording_type: "none" | "session_replay" | "screen_recording";
   created_by: string;
   total_responses: number;
   average_completion_time: number | null;
@@ -140,6 +158,28 @@ export interface SearchResult {
   description?: string | null;
   status?: string;
   meta?: Record<string, unknown>;
+}
+
+// Study invitation for my-studies page
+export interface StudyInvitation {
+  id: string;
+  study_id: string;
+  study_name: string;
+  study_goal?: string | null;
+  study_cover_type: "generated" | "media";
+  study_cover_url?: string | null;
+  study_background_seed?: string | null;
+  product_name?: string | null;
+  product_logo_url?: string | null;
+  status: "invited" | "viewed" | "started" | "completed" | "ignored";
+  study_status?: "draft" | "active" | "ended" | "completed" | "archived" | null;
+  reward_type?: string | null;
+  reward_amount?: number | null;
+  reward_status?: "pending" | "sent" | "claimed" | "none" | null;
+  invited_at: string;
+  viewed_at?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
 }
 
 export interface StudyContent {
@@ -259,18 +299,6 @@ export interface ParticipantGroup {
   participant_count?: number;
 }
 
-// Vendor types
-export interface Vendor {
-  id: string;
-  name: string;
-  description: string | null;
-  logo_url: string | null;
-  website_url: string | null;
-  status: "active" | "inactive";
-  created_at: string;
-  updated_at: string;
-}
-
 // Product Role types
 export interface ProductRole {
   id: string;
@@ -354,7 +382,17 @@ export interface StudyResponse {
   device_info: Record<string, unknown> | null;
   interview_interested: boolean | null;
   interview_availability: InterviewAvailability[] | null;
+  session_recording: unknown[] | null;
+  session_recording_url: string | null;
+  screen_recording_url: string | null;
+  screen_recording_rejected: boolean | null;
   created_at: string;
+  // Reward tracking fields
+  reward_status: "none" | "locked" | "unlocked" | "redeemed" | "processing" | "completed";
+  reward_amount: number | null;
+  reward_currency: string;
+  approved_at: string | null;
+  approved_by: string | null;
   participant?: {
     id: string;
     email: string;
@@ -597,6 +635,74 @@ class ApiClient {
     return data;
   }
 
+  async uploadEmailLogo(
+    file: File | Blob
+  ): Promise<ApiResponse<{ url: string; fileName: string; fileType: string; fileSize: number }>> {
+    const accessToken = this.getAccessToken();
+    const formData = new FormData();
+
+    // If it's a Blob (from canvas crop), give it a proper filename
+    if (file instanceof Blob && !(file instanceof File)) {
+      const extension = file.type.split("/")[1] || "png";
+      formData.append("file", file, `email-logo.${extension}`);
+    } else {
+      formData.append("file", file);
+    }
+
+    const response = await fetch(`${this.baseUrl}/api/uploads/email-logo`, {
+      method: "POST",
+      headers: {
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: formData,
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || "Upload failed");
+    }
+    return data;
+  }
+
+  async uploadScreenRecording(
+    file: Blob,
+    studyId: string
+  ): Promise<ApiResponse<{ url: string; fileName: string; fileType: string; fileSize: number }>> {
+    const formData = new FormData();
+    formData.append("file", file, `recording-${Date.now()}.webm`);
+    formData.append("studyId", studyId);
+
+    const response = await fetch(`${this.baseUrl}/api/uploads/screen-recording`, {
+      method: "POST",
+      body: formData,
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || "Upload failed");
+    }
+    return data;
+  }
+
+  async uploadSessionRecording(
+    events: unknown[],
+    studyId: string
+  ): Promise<ApiResponse<{ url: string; fileName: string; eventsCount: number }>> {
+    const response = await fetch(`${this.baseUrl}/api/uploads/session-recording`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ studyId, events }),
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || "Upload failed");
+    }
+    return data;
+  }
+
   async saveBankDetails(data: {
     account_holder_name: string;
     bank_name: string;
@@ -670,6 +776,74 @@ class ApiClient {
     };
   }> {
     return this.request(`/api/payments/session/${sessionId}`);
+  }
+
+  // Payment methods endpoints
+  async createSetupIntent(options?: {
+    customerEmail?: string;
+  }): Promise<{
+    success: boolean;
+    message: string;
+    data?: { url: string };
+  }> {
+    return this.request("/api/payments/setup-intent", {
+      method: "POST",
+      body: JSON.stringify(options || {}),
+    });
+  }
+
+  async getPaymentMethods(): Promise<{
+    success: boolean;
+    message: string;
+    data?: {
+      paymentMethods: Array<{
+        id: string;
+        brand: string;
+        last4: string;
+        expMonth: number;
+        expYear: number;
+        isDefault: boolean;
+      }>;
+    };
+  }> {
+    return this.request("/api/payments/methods");
+  }
+
+  async setDefaultPaymentMethod(paymentMethodId: string): Promise<{
+    success: boolean;
+    message: string;
+  }> {
+    return this.request(`/api/payments/methods/${paymentMethodId}/default`, {
+      method: "PUT",
+    });
+  }
+
+  async deletePaymentMethod(paymentMethodId: string): Promise<{
+    success: boolean;
+    message: string;
+  }> {
+    return this.request(`/api/payments/methods/${paymentMethodId}`, {
+      method: "DELETE",
+    });
+  }
+
+  async getPaymentHistory(): Promise<{
+    success: boolean;
+    message: string;
+    data?: {
+      payments: Array<{
+        id: string;
+        date: string;
+        description: string;
+        amount: number;
+        currency: string;
+        status: "succeeded" | "pending" | "failed" | "refunded";
+        receiptUrl: string | null;
+        invoicePdf: string | null;
+      }>;
+    };
+  }> {
+    return this.request("/api/payments/history");
   }
 
   // OAuth endpoints
@@ -917,7 +1091,6 @@ class ApiClient {
     end_date?: string;
     reward_type?: Study["reward_type"];
     reward_amount?: number;
-    reward_vendor_id?: string;
     participant_group_id?: string;
   }): Promise<ApiResponse<Study>> {
     return this.request("/api/studies", {
@@ -990,6 +1163,26 @@ class ApiClient {
     });
   }
 
+  // Invite participants to a study
+  async inviteParticipantsToStudy(
+    studyId: string,
+    data: {
+      participant_ids?: string[];
+      group_ids?: string[];
+      emails?: string[];
+    }
+  ): Promise<ApiResponse<{ invited: number; failed: number; results: Array<{ email: string; success: boolean; error?: string }> }>> {
+    return this.request(`/api/studies/${studyId}/invite`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
+  // Get study invitations
+  async getStudyInvitations(studyId: string): Promise<ApiResponse<StudyInvitation[]>> {
+    return this.request(`/api/studies/${studyId}/invitations`);
+  }
+
   async updateStudyContent(
     studyId: string,
     contentId: string,
@@ -1054,6 +1247,9 @@ class ApiClient {
       status?: "in_progress" | "completed" | "abandoned";
       interview_interested?: boolean | null;
       interview_availability?: InterviewAvailability[];
+      session_recording_url?: string;
+      screen_recording_url?: string;
+      screen_recording_rejected?: boolean;
     }
   ): Promise<ApiResponse<StudyResponse>> {
     return this.request(`/api/studies/${studyId}/responses`, {
@@ -1108,6 +1304,10 @@ class ApiClient {
 
   async getParticipant(id: string): Promise<ApiResponse<Participant>> {
     return this.request(`/api/participants/${id}`);
+  }
+
+  async getMyParticipant(): Promise<ApiResponse<Participant | null>> {
+    return this.request(`/api/participants/me`);
   }
 
   async createParticipant(data: {
@@ -1272,6 +1472,29 @@ class ApiClient {
     return this.request(`/api/invitation/validate/${token}`);
   }
 
+  // Validate a study invitation token (no auth required)
+  async validateStudyInvitation(token: string): Promise<ApiResponse<{
+    id: string;
+    study_id: string;
+    email: string;
+    status: string;
+    study?: {
+      id: string;
+      name: string;
+      goal: string | null;
+      reward_type: string | null;
+      reward_amount: number | null;
+      status: string;
+      product?: {
+        id: string;
+        name: string;
+        logo_url: string | null;
+      };
+    };
+  }>> {
+    return this.request(`/api/invitation/study/validate/${token}`);
+  }
+
   // Signup with invitation token (no auth required)
   async signUpWithInvite(data: {
     email: string;
@@ -1285,35 +1508,43 @@ class ApiClient {
     });
   }
 
-  // Get studies for authenticated participant
-  async getMyStudies(): Promise<ApiResponse<Array<Study & { participant_status: string }>>> {
-    return this.request("/api/invitation/my-studies");
+  // Get invited studies for authenticated participant
+  async getMyInvitedStudies(): Promise<ApiResponse<StudyInvitation[]>> {
+    return this.request("/api/invitation/my-studies/invited");
   }
 
-  // Accept invitation from researcher (participant action)
-  async acceptInvitation(participantId: string): Promise<ApiResponse> {
-    return this.request(`/api/invitation/accept-invite/${participantId}`, {
+  // Get participated studies for authenticated participant
+  async getMyParticipatedStudies(status?: string): Promise<ApiResponse<StudyInvitation[]>> {
+    const url = status
+      ? `/api/invitation/my-studies/participated?status=${status}`
+      : "/api/invitation/my-studies/participated";
+    return this.request(url);
+  }
+
+  // Mark study invitation as viewed
+  async markStudyViewed(invitationId: string): Promise<ApiResponse> {
+    return this.request(`/api/invitation/study/${invitationId}/view`, {
       method: "POST",
     });
   }
 
-  // Decline invitation from researcher (participant action)
-  async declineInvitation(participantId: string): Promise<ApiResponse> {
-    return this.request(`/api/invitation/decline/${participantId}`, {
+  // Mark all pending invitations as viewed
+  async markAllInvitationsViewed(): Promise<ApiResponse<{ updated_count: number }>> {
+    return this.request("/api/invitation/mark-all-viewed", {
       method: "POST",
     });
   }
 
-  // Unlink from researcher (participant action)
-  async unlinkFromResearcher(participantId: string): Promise<ApiResponse> {
-    return this.request(`/api/invitation/unlink/${participantId}`, {
+  // Start a study
+  async startStudy(invitationId: string): Promise<ApiResponse> {
+    return this.request(`/api/invitation/study/${invitationId}/start`, {
       method: "POST",
     });
   }
 
-  // Block researcher (participant action)
-  async blockResearcher(participantId: string): Promise<ApiResponse> {
-    return this.request(`/api/invitation/block/${participantId}`, {
+  // Complete a study
+  async completeStudy(invitationId: string): Promise<ApiResponse> {
+    return this.request(`/api/invitation/study/${invitationId}/complete`, {
       method: "POST",
     });
   }
@@ -1321,11 +1552,6 @@ class ApiClient {
   // Get pending invitations count for badge
   async getPendingInvitationsCount(): Promise<ApiResponse<{ count: number }>> {
     return this.request("/api/invitation/pending-count");
-  }
-
-  // Get linked researchers
-  async getLinkedResearchers(): Promise<ApiResponse<LinkedResearcher[]>> {
-    return this.request("/api/invitation/linked-researchers");
   }
 
   // ============ CUSTOM COLUMNS ============
@@ -1408,60 +1634,6 @@ class ApiClient {
     return response.blob();
   }
 
-  // ============ VENDORS ============
-
-  async getVendors(params?: {
-    page?: number;
-    limit?: number;
-    status?: string;
-    search?: string;
-  }): Promise<ApiResponse<PaginatedResponse<Vendor>>> {
-    const queryParams = new URLSearchParams();
-    if (params?.page) queryParams.set("page", params.page.toString());
-    if (params?.limit) queryParams.set("limit", params.limit.toString());
-    if (params?.status) queryParams.set("status", params.status);
-    if (params?.search) queryParams.set("search", params.search);
-    
-    const query = queryParams.toString();
-    return this.request(`/api/vendors${query ? `?${query}` : ""}`);
-  }
-
-  async getActiveVendors(): Promise<ApiResponse<Vendor[]>> {
-    return this.request("/api/vendors/active");
-  }
-
-  async getVendor(id: string): Promise<ApiResponse<Vendor>> {
-    return this.request(`/api/vendors/${id}`);
-  }
-
-  async createVendor(data: {
-    name: string;
-    description?: string;
-    logo_url?: string;
-    website_url?: string;
-  }): Promise<ApiResponse<Vendor>> {
-    return this.request("/api/vendors", {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
-  }
-
-  async updateVendor(
-    id: string,
-    data: Partial<Vendor>
-  ): Promise<ApiResponse<Vendor>> {
-    return this.request(`/api/vendors/${id}`, {
-      method: "PUT",
-      body: JSON.stringify(data),
-    });
-  }
-
-  async deleteVendor(id: string): Promise<ApiResponse> {
-    return this.request(`/api/vendors/${id}`, {
-      method: "DELETE",
-    });
-  }
-
   // ============ UPLOADS ============
 
   async uploadProductLogo(
@@ -1504,13 +1676,109 @@ class ApiClient {
     });
   }
 
+  // ============ USER SETTINGS ============
+
+  async getUserSettings(): Promise<ApiResponse<UserSettings>> {
+    return this.request("/api/user-settings");
+  }
+
+  async updateUserSettings(data: {
+    email_logo_url?: string | null;
+    email_subject_template?: string;
+    email_body_template?: string;
+    default_reward_currency?: string;
+  }): Promise<ApiResponse<UserSettings>> {
+    return this.request("/api/user-settings", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  }
+
+  // ============ REWARDS ============
+
+  // Reward types
+  async getMyRewards(params?: {
+    page?: number;
+    limit?: number;
+    status?: "locked" | "unlocked" | "redeemed" | "processing" | "completed";
+  }): Promise<ApiResponse<PaginatedResponse<{
+    id: string;
+    study_id: string;
+    study_name: string;
+    amount: number;
+    currency: string;
+    status: "locked" | "unlocked" | "redeemed" | "processing" | "completed";
+    completed_at: string;
+    approved_at: string | null;
+    redeemed_at: string | null;
+  }>>> {
+    const queryParams = new URLSearchParams();
+    if (params?.page) queryParams.set("page", params.page.toString());
+    if (params?.limit) queryParams.set("limit", params.limit.toString());
+    if (params?.status) queryParams.set("status", params.status);
+
+    const query = queryParams.toString();
+    return this.request(`/api/rewards${query ? `?${query}` : ""}`);
+  }
+
+  async getRewardBalance(): Promise<ApiResponse<{
+    total_available: number;
+    total_pending: number;
+    total_redeemed: number;
+    currency: string;
+  }>> {
+    return this.request("/api/rewards/balance");
+  }
+
+  async redeemReward(
+    responseId: string,
+    data: {
+      method: "bank_transfer" | "gift_card";
+      gift_card_product_id?: string;
+    }
+  ): Promise<ApiResponse<{
+    id: string;
+    status: string;
+    method: string;
+    gift_card_link?: string;
+  }>> {
+    return this.request(`/api/rewards/${responseId}/redeem`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getGiftCards(currency?: string): Promise<ApiResponse<Array<{
+    id: string;
+    name: string;
+    description: string;
+    image_url: string;
+    min_amount: number;
+    max_amount: number;
+    currency_codes: string[];
+  }>>> {
+    const queryParams = currency ? `?currency=${currency}` : "";
+    return this.request(`/api/rewards/gift-cards${queryParams}`);
+  }
+
+  // Researcher: Approve rewards for study responses
+  async approveRewards(
+    studyId: string,
+    responseIds: string[]
+  ): Promise<ApiResponse<{ approved_count: number }>> {
+    return this.request(`/api/studies/${studyId}/responses/approve`, {
+      method: "POST",
+      body: JSON.stringify({ response_ids: responseIds }),
+    });
+  }
+
   // ============ SEARCH ============
 
   async search(query: string, limit = 10): Promise<ApiResponse<SearchResult[]>> {
     const queryParams = new URLSearchParams();
     queryParams.set("q", query);
     queryParams.set("limit", limit.toString());
-    
+
     return this.request(`/api/search?${queryParams.toString()}`);
   }
 }

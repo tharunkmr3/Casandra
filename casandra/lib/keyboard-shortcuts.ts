@@ -105,22 +105,28 @@ export const SHORTCUTS = {
       modifiers: ["ctrl", "shift"] as const,
       description: "Move slide right",
     },
-    SINGLE_LAYOUT: {
+    FORM_LAYOUT: {
       key: "1",
       code: "Digit1",
       modifiers: ["ctrl", "shift"] as const,
-      description: "Single view (Questions only)",
+      description: "Form slide (Questions only)",
     },
     SPLIT_LAYOUT: {
       key: "2",
       code: "Digit2",
       modifiers: ["ctrl", "shift"] as const,
-      description: "Split view (Media + Questions)",
+      description: "Split slide (Media + Questions)",
     },
-    FULLSCREEN: {
+    MEDIA_LAYOUT: {
+      key: "3",
+      code: "Digit3",
+      modifiers: ["ctrl", "shift"] as const,
+      description: "Media slide (Media only)",
+    },
+    FOCUS_MODE: {
       key: "f",
       modifiers: ["ctrl", "shift"] as const,
-      description: "Fullscreen",
+      description: "Focus mode",
     },
     DELETE: {
       key: "Backspace",

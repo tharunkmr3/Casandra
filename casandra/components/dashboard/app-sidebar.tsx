@@ -11,7 +11,6 @@ import {
   Logout01Icon,
   CreditCardIcon,
   UserGroupIcon,
-  Store01Icon,
   Search01Icon,
   Delete02Icon,
   PropertyNewIcon,
@@ -99,11 +98,6 @@ const bottomNavItems: NavItem[] = [
     title: "Community",
     href: "/community",
     icon: GlobeIcon,
-  },
-  {
-    title: "Vendors",
-    href: "/vendors",
-    icon: Store01Icon,
   },
   {
     title: "Billing",
@@ -328,7 +322,7 @@ export function AppSidebar() {
 
           <SidebarSeparator />
 
-          {/* Bottom Navigation (Vendors & Billing) */}
+          {/* Bottom Navigation (Billing) */}
           <SidebarGroup>
             <SidebarGroupContent>
               <SidebarMenu>

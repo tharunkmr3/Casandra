@@ -43,6 +43,8 @@ export interface AuthResponse {
       job_title?: string;
       bio?: string;
       avatar_url?: string;
+      participation_enabled?: boolean;
+      auto_share_info?: boolean;
     };
     session?: {
       access_token: string;

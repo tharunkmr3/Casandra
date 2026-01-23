@@ -17,6 +17,7 @@ export interface TaskSlideEditorProps {
   onMediaContextMenuOpen?: () => void;
   closeMediaContextMenu?: number;
   onMediaContextMenuClosed?: () => void;
+  onEditingChange?: (isEditing: boolean) => void;
 }
 
 export interface MediaSectionProps {
@@ -74,6 +75,7 @@ export interface SlideControlsProps {
   onDuplicate?: () => void;
   onMoveLeft?: () => void;
   onMoveRight?: () => void;
+  onFocusMode?: () => void;
   canMoveLeft?: boolean;
   canMoveRight?: boolean;
 }

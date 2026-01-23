@@ -2,15 +2,10 @@ import { Router, Request, Response } from "express";
 import { supabaseAdmin } from "../lib/supabase";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
-// Store active SSE connections by user ID (for participant notifications)
+// Store active SSE connections by user ID (for study invitation notifications)
 const sseConnections = new Map<string, Set<Response>>();
-// Store Supabase channels by user ID (for participant notifications)
+// Store Supabase channels by user ID
 const realtimeChannels = new Map<string, RealtimeChannel>();
-
-// Store active SSE connections by researcher ID (for researcher notifications)
-const researcherSseConnections = new Map<string, Set<Response>>();
-// Store Supabase channels by researcher ID (for researcher notifications)
-const researcherRealtimeChannels = new Map<string, RealtimeChannel>();
 
 // Helper to send SSE event to all connections for a user
 function sendSSEToUser(userId: string, event: string, data: unknown) {
@@ -23,35 +18,34 @@ function sendSSEToUser(userId: string, event: string, data: unknown) {
   }
 }
 
-// Helper to get pending count for a user
-async function getPendingCountForUser(userId: string): Promise<number> {
+// Helper to get pending study invitations count for a user
+async function getPendingStudyInvitationsCount(userEmail: string): Promise<number> {
   const { count } = await supabaseAdmin
-    .from("participants")
+    .from("study_invitations")
     .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .eq("status", "pending_invitation");
+    .eq("email", userEmail)
+    .eq("status", "invited");
   return count || 0;
 }
 
-// Set up Supabase Realtime subscription for a user
-function setupRealtimeForUser(userId: string) {
+// Set up Supabase Realtime subscription for a user's study invitations
+function setupRealtimeForUser(userId: string, userEmail: string) {
   // Don't create duplicate subscriptions
   if (realtimeChannels.has(userId)) return;
 
   const channel = supabaseAdmin
-    .channel(`notifications-${userId}`)
+    .channel(`study-invitations-${userId}`)
     .on(
       "postgres_changes",
       {
         event: "*",
         schema: "public",
-        table: "participants",
-        filter: `user_id=eq.${userId}`,
+        table: "study_invitations",
+        filter: `email=eq.${userEmail}`,
       },
-      async (payload) => {
-        console.log(`[Realtime] Participant change detected for user ${userId}:`, payload.eventType);
-        // When participant record changes, fetch new count and push to client
-        const count = await getPendingCountForUser(userId);
+      async () => {
+        console.log(`[Realtime] Study invitation change detected for user ${userId}`);
+        const count = await getPendingStudyInvitationsCount(userEmail);
         console.log(`[Realtime] Sending notification to user ${userId}, pendingCount: ${count}`);
         sendSSEToUser(userId, "notification", { pendingCount: count });
       }
@@ -79,98 +73,69 @@ function cleanupRealtimeForUser(userId: string) {
   }
 }
 
-// Helper to send SSE event to all connections for a researcher
-function sendSSEToResearcher(researcherId: string, event: string, data: unknown) {
-  const connections = researcherSseConnections.get(researcherId);
-  if (connections) {
-    const message = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    connections.forEach((res) => {
-      res.write(message);
-    });
-  }
-}
-
-// Set up Supabase Realtime subscription for a researcher
-function setupRealtimeForResearcher(researcherId: string) {
-  // Don't create duplicate subscriptions
-  if (researcherRealtimeChannels.has(researcherId)) return;
-
-  const channel = supabaseAdmin
-    .channel(`researcher-notifications-${researcherId}`)
-    .on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "participants",
-        filter: `follower_id=eq.${researcherId}`,
-      },
-      async (payload) => {
-        console.log(`[Realtime] Participant change detected for researcher ${researcherId}:`, payload.eventType);
-        // When participant record changes, notify researcher
-        const newRecord = payload.new as Record<string, unknown> | null;
-        const oldRecord = payload.old as Record<string, unknown> | null;
-        console.log(`[Realtime] Sending participant-update to researcher ${researcherId}`);
-        sendSSEToResearcher(researcherId, "participant-update", {
-          type: payload.eventType,
-          participantId: newRecord?.id || oldRecord?.id,
-          status: newRecord?.status,
-          oldStatus: oldRecord?.status,
-        });
-      }
-    )
-    .subscribe((status, err) => {
-      console.log(`[Realtime] Researcher ${researcherId} subscription status:`, status);
-      if (err) {
-        console.error(`[Realtime] Researcher ${researcherId} subscription error:`, err);
-      }
-    });
-
-  researcherRealtimeChannels.set(researcherId, channel);
-}
-
-// Clean up Realtime subscription for researcher when no more connections
-function cleanupRealtimeForResearcher(researcherId: string) {
-  const connections = researcherSseConnections.get(researcherId);
-  if (!connections || connections.size === 0) {
-    const channel = researcherRealtimeChannels.get(researcherId);
-    if (channel) {
-      supabaseAdmin.removeChannel(channel);
-      researcherRealtimeChannels.delete(researcherId);
-    }
-    researcherSseConnections.delete(researcherId);
-  }
-}
-
 const router = Router();
-
-interface InvitationInfo {
-  id: string;
-  email: string;
-  full_name: string | null;
-  first_name: string | null;
-  last_name: string | null;
-  invite_sent_at: string | null;
-  status: string;
-}
 
 interface ApiResponse<T = unknown> {
   success: boolean;
   message: string;
   data?: T;
   error?: string;
-  linked_researchers?: Array<{ id: string; email: string; name?: string }>;
+}
+
+interface StudyInvitation {
+  id: string;
+  study_id: string;
+  email: string;
+  status: "invited" | "viewed" | "started" | "completed" | "ignored";
+  invite_token: string | null;
+  invited_at: string;
+  viewed_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  reward_status: "pending" | "sent" | "claimed" | "none";
+  study?: {
+    id: string;
+    name: string;
+    goal: string | null;
+    reward_type: string | null;
+    reward_amount: number | null;
+    product?: {
+      id: string;
+      name: string;
+      logo_url: string | null;
+    };
+  };
+}
+
+// Flat response structure for my-studies endpoints
+interface StudyInvitationResponse {
+  id: string;
+  study_id: string;
+  study_name: string;
+  study_goal: string | null;
+  study_cover_type: string | null;
+  study_cover_url: string | null;
+  study_background_seed: string | null;
+  product_name: string | null;
+  product_logo_url: string | null;
+  status: "invited" | "viewed" | "started" | "completed" | "ignored";
+  study_status: "draft" | "active" | "ended" | "completed" | "archived" | null;
+  reward_type: string | null;
+  reward_amount: number | null;
+  reward_status: "pending" | "sent" | "claimed" | "none";
+  invited_at: string;
+  viewed_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
 }
 
 /**
- * Validate an invitation token
- * GET /invitation/validate/:token
- *
- * Returns the participant info if the token is valid and invitation is pending
+ * Validate a study invitation token
+ * GET /invitation/study/validate/:token
  */
 router.get(
-  "/validate/:token",
-  async (req: Request, res: Response<ApiResponse<InvitationInfo>>) => {
+  "/study/validate/:token",
+  async (req: Request, res: Response<ApiResponse<StudyInvitation>>) => {
     try {
       const { token } = req.params;
 
@@ -183,14 +148,13 @@ router.get(
         return;
       }
 
-      // Find the participant with this invite token
-      const { data: participant, error } = await supabaseAdmin
-        .from("participants")
-        .select("id, email, full_name, first_name, last_name, invite_sent_at, invite_accepted_at, status")
+      const { data: invitation, error } = await supabaseAdmin
+        .from("study_invitations")
+        .select("*, study:studies(id, name, goal, reward_type, reward_amount, status, product:products(id, name, logo_url))")
         .eq("invite_token", token)
         .single();
 
-      if (error || !participant) {
+      if (error || !invitation) {
         res.status(404).json({
           success: false,
           message: "Invalid or expired invitation",
@@ -199,22 +163,34 @@ router.get(
         return;
       }
 
-      // Check if invitation was already accepted
-      if (participant.invite_accepted_at) {
+      // Check if already completed
+      if (invitation.status === "completed") {
         res.status(400).json({
           success: false,
-          message: "This invitation has already been accepted",
-          error: "ALREADY_ACCEPTED",
+          message: "You have already completed this study",
+          error: "ALREADY_COMPLETED",
         });
         return;
       }
 
-      // Check if the participant is still in pending_invitation status
-      if (participant.status !== "pending_invitation") {
+      // Check if study is ended
+      if (invitation.study?.status === "ended") {
         res.status(400).json({
           success: false,
-          message: "This invitation is no longer valid",
-          error: "INVALID_STATUS",
+          message: "This study has ended",
+          error: "STUDY_ENDED",
+          data: invitation,
+        });
+        return;
+      }
+
+      // Check if study is archived/expired
+      if (invitation.study?.status === "archived" || invitation.study?.status === "completed") {
+        res.status(400).json({
+          success: false,
+          message: "This study has ended",
+          error: "STUDY_ENDED",
+          data: invitation,
         });
         return;
       }
@@ -222,18 +198,10 @@ router.get(
       res.json({
         success: true,
         message: "Invitation is valid",
-        data: {
-          id: participant.id,
-          email: participant.email,
-          full_name: participant.full_name,
-          first_name: participant.first_name,
-          last_name: participant.last_name,
-          invite_sent_at: participant.invite_sent_at,
-          status: participant.status,
-        },
+        data: invitation,
       });
     } catch (err) {
-      console.error("Validate invitation error:", err);
+      console.error("Validate study invitation error:", err);
       res.status(500).json({
         success: false,
         message: "Internal server error",
@@ -244,81 +212,249 @@ router.get(
 );
 
 /**
- * Accept an invitation (called after successful signup)
- * POST /invitation/accept
- *
- * Body: { token: string, user_id: string }
- *
- * Links the new auth user to the participant record and updates status
+ * Get studies the user is invited to (Tab 1: Invited)
+ * GET /invitation/my-studies/invited
  */
-router.post(
-  "/accept",
-  async (req: Request, res: Response<ApiResponse>) => {
+router.get(
+  "/my-studies/invited",
+  async (req: Request, res: Response<ApiResponse<StudyInvitationResponse[]>>) => {
     try {
-      const { token, user_id } = req.body;
+      const authHeader = req.headers.authorization;
 
-      if (!token || !user_id) {
-        res.status(400).json({
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        res.status(401).json({
           success: false,
-          message: "Token and user_id are required",
-          error: "MISSING_FIELDS",
+          message: "Access token is required",
+          error: "MISSING_TOKEN",
         });
         return;
       }
 
-      // Find the participant with this invite token
-      const { data: participant, error: findError } = await supabaseAdmin
-        .from("participants")
-        .select("id, email, status, invite_accepted_at")
-        .eq("invite_token", token)
-        .single();
+      const accessToken = authHeader.split(" ")[1];
+      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(accessToken);
 
-      if (findError || !participant) {
-        res.status(404).json({
+      if (authError || !authData.user) {
+        res.status(401).json({
           success: false,
-          message: "Invalid invitation token",
+          message: "Invalid or expired token",
           error: "INVALID_TOKEN",
         });
         return;
       }
 
-      // Check if already accepted
-      if (participant.invite_accepted_at) {
+      const userEmail = authData.user.email;
+      if (!userEmail) {
         res.status(400).json({
           success: false,
-          message: "This invitation has already been accepted",
-          error: "ALREADY_ACCEPTED",
+          message: "User email not found",
+          error: "NO_EMAIL",
         });
         return;
       }
 
-      // Update the participant record
-      const { error: updateError } = await supabaseAdmin
-        .from("participants")
-        .update({
-          user_id: user_id,
-          status: "linked",
-          invite_accepted_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", participant.id);
+      // Get all invitations for this user
+      const { data: invitations, error } = await supabaseAdmin
+        .from("study_invitations")
+        .select("*, study:studies(id, name, goal, reward_type, reward_amount, status, cover_type, cover_image_url, background_seed, product:products(id, name, logo_url))")
+        .ilike("email", userEmail)
+        .order("invited_at", { ascending: false });
 
-      if (updateError) {
-        console.error("Update participant error:", updateError);
+      if (error) {
+        console.error("Get invited studies error:", error);
         res.status(500).json({
           success: false,
-          message: "Failed to accept invitation",
-          error: "UPDATE_FAILED",
+          message: "Failed to fetch invitations",
+          error: "FETCH_FAILED",
+        });
+        return;
+      }
+
+      // Transform to flat structure for frontend - include all invitations regardless of study status
+      const transformedInvitations = (invitations || []).map((inv) => ({
+        id: inv.id,
+        study_id: inv.study_id,
+        study_name: inv.study?.name || "Untitled Study",
+        study_goal: inv.study?.goal || null,
+        study_cover_type: inv.study?.cover_type || "generated",
+        study_cover_url: inv.study?.cover_image_url || null,
+        study_background_seed: inv.study?.background_seed || inv.study_id,
+        product_name: inv.study?.product?.name || null,
+        product_logo_url: inv.study?.product?.logo_url || null,
+        status: inv.status,
+        study_status: inv.study?.status || null,
+        reward_type: inv.study?.reward_type || null,
+        reward_amount: inv.study?.reward_amount || null,
+        reward_status: inv.reward_status,
+        invited_at: inv.invited_at,
+        viewed_at: inv.viewed_at,
+        started_at: inv.started_at,
+        completed_at: inv.completed_at,
+      }));
+
+      res.json({
+        success: true,
+        message: "Invited studies retrieved successfully",
+        data: transformedInvitations,
+      });
+    } catch (err) {
+      console.error("Get invited studies error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+/**
+ * Get studies the user has participated in (Tab 2: Participated)
+ * GET /invitation/my-studies/participated
+ *
+ * Sub-states:
+ * - ignored: Invited but never opened
+ * - partial: Started but not completed
+ * - completed: Finished with reward status
+ */
+router.get(
+  "/my-studies/participated",
+  async (req: Request, res: Response<ApiResponse<StudyInvitationResponse[]>>) => {
+    try {
+      const authHeader = req.headers.authorization;
+
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        res.status(401).json({
+          success: false,
+          message: "Access token is required",
+          error: "MISSING_TOKEN",
+        });
+        return;
+      }
+
+      const accessToken = authHeader.split(" ")[1];
+      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(accessToken);
+
+      if (authError || !authData.user) {
+        res.status(401).json({
+          success: false,
+          message: "Invalid or expired token",
+          error: "INVALID_TOKEN",
+        });
+        return;
+      }
+
+      const userEmail = authData.user.email;
+      if (!userEmail) {
+        res.status(400).json({
+          success: false,
+          message: "User email not found",
+          error: "NO_EMAIL",
+        });
+        return;
+      }
+
+      // Status filter from query
+      const statusFilter = req.query.status as string;
+
+      let query = supabaseAdmin
+        .from("study_invitations")
+        .select("*, study:studies(id, name, goal, reward_type, reward_amount, cover_type, cover_image_url, background_seed, product:products(id, name, logo_url))")
+        .ilike("email", userEmail)
+        .order("updated_at", { ascending: false });
+
+      // Apply status filter
+      if (statusFilter && statusFilter !== "all") {
+        query = query.eq("status", statusFilter);
+      } else {
+        // Default: show started, completed, and ignored
+        query = query.in("status", ["started", "completed", "ignored"]);
+      }
+
+      const { data: invitations, error } = await query;
+
+      if (error) {
+        console.error("Get participated studies error:", error);
+        res.status(500).json({
+          success: false,
+          message: "Failed to fetch participation history",
+          error: "FETCH_FAILED",
+        });
+        return;
+      }
+
+      // Transform to flat structure matching frontend expectations
+      const transformedInvitations = (invitations || []).map((inv) => ({
+        id: inv.id,
+        study_id: inv.study_id,
+        study_name: inv.study?.name || "Untitled Study",
+        study_goal: inv.study?.goal || null,
+        study_cover_type: inv.study?.cover_type || "generated",
+        study_cover_url: inv.study?.cover_image_url || null,
+        study_background_seed: inv.study?.background_seed || inv.study_id,
+        product_name: inv.study?.product?.name || null,
+        product_logo_url: inv.study?.product?.logo_url || null,
+        status: inv.status,
+        study_status: inv.study?.status || null,
+        reward_type: inv.study?.reward_type || null,
+        reward_amount: inv.study?.reward_amount || null,
+        reward_status: inv.reward_status,
+        invited_at: inv.invited_at,
+        viewed_at: inv.viewed_at,
+        started_at: inv.started_at,
+        completed_at: inv.completed_at,
+      }));
+
+      res.json({
+        success: true,
+        message: "Participated studies retrieved successfully",
+        data: transformedInvitations,
+      });
+    } catch (err) {
+      console.error("Get participated studies error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+/**
+ * Mark a study invitation as viewed
+ * POST /invitation/study/:invitationId/view
+ */
+router.post(
+  "/study/:invitationId/view",
+  async (req: Request, res: Response<ApiResponse>) => {
+    try {
+      const { invitationId } = req.params;
+
+      const { error } = await supabaseAdmin
+        .from("study_invitations")
+        .update({
+          status: "viewed",
+          viewed_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", invitationId)
+        .eq("status", "invited");
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: "Failed to update invitation",
+          error: error.code,
         });
         return;
       }
 
       res.json({
         success: true,
-        message: "Invitation accepted successfully",
+        message: "Invitation marked as viewed",
       });
     } catch (err) {
-      console.error("Accept invitation error:", err);
+      console.error("Mark invitation viewed error:", err);
       res.status(500).json({
         success: false,
         message: "Internal server error",
@@ -329,11 +465,173 @@ router.post(
 );
 
 /**
- * Link user to all pending participant records with matching email
- * This is called after user signup/login to auto-link any existing invitations
+ * Mark all pending invitations as viewed for the authenticated user
+ * POST /invitation/mark-all-viewed
+ */
+router.post(
+  "/mark-all-viewed",
+  async (req: Request, res: Response<ApiResponse<{ updated_count: number }>>) => {
+    try {
+      const authHeader = req.headers.authorization;
+
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        res.status(401).json({
+          success: false,
+          message: "Access token is required",
+          error: "MISSING_TOKEN",
+        });
+        return;
+      }
+
+      const accessToken = authHeader.split(" ")[1];
+      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(accessToken);
+
+      if (authError || !authData.user) {
+        res.status(401).json({
+          success: false,
+          message: "Invalid or expired token",
+          error: "INVALID_TOKEN",
+        });
+        return;
+      }
+
+      const userEmail = authData.user.email;
+      if (!userEmail) {
+        res.status(400).json({
+          success: false,
+          message: "User email not found",
+          error: "NO_EMAIL",
+        });
+        return;
+      }
+
+      const { data, error } = await supabaseAdmin
+        .from("study_invitations")
+        .update({
+          status: "viewed",
+          viewed_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .ilike("email", userEmail)
+        .eq("status", "invited")
+        .select("id");
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: "Failed to update invitations",
+          error: error.code,
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: "All invitations marked as viewed",
+        data: { updated_count: data?.length || 0 },
+      });
+    } catch (err) {
+      console.error("Mark all invitations viewed error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+/**
+ * Mark a study invitation as started
+ * POST /invitation/study/:invitationId/start
+ */
+router.post(
+  "/study/:invitationId/start",
+  async (req: Request, res: Response<ApiResponse>) => {
+    try {
+      const { invitationId } = req.params;
+
+      const { error } = await supabaseAdmin
+        .from("study_invitations")
+        .update({
+          status: "started",
+          started_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", invitationId)
+        .in("status", ["invited", "viewed"]);
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: "Failed to update invitation",
+          error: error.code,
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: "Study started",
+      });
+    } catch (err) {
+      console.error("Mark invitation started error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+/**
+ * Mark a study invitation as completed
+ * POST /invitation/study/:invitationId/complete
+ */
+router.post(
+  "/study/:invitationId/complete",
+  async (req: Request, res: Response<ApiResponse>) => {
+    try {
+      const { invitationId } = req.params;
+
+      const { error } = await supabaseAdmin
+        .from("study_invitations")
+        .update({
+          status: "completed",
+          completed_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", invitationId)
+        .eq("status", "started");
+
+      if (error) {
+        res.status(400).json({
+          success: false,
+          message: "Failed to update invitation",
+          error: error.code,
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: "Study completed",
+      });
+    } catch (err) {
+      console.error("Mark invitation completed error:", err);
+      res.status(500).json({
+        success: false,
+        message: "Internal server error",
+        error: "INTERNAL_ERROR",
+      });
+    }
+  }
+);
+
+/**
+ * Link pending invitations to a user by email (called after login/signup)
  * POST /invitation/link-by-email
- *
- * Body: { user_id: string, email: string }
  */
 router.post(
   "/link-by-email",
@@ -344,63 +642,33 @@ router.post(
       if (!user_id || !email) {
         res.status(400).json({
           success: false,
-          message: "User ID and email are required",
-          error: "MISSING_FIELDS",
+          message: "user_id and email are required",
+          error: "MISSING_PARAMS",
         });
         return;
       }
 
-      // Find all participant records for this email that aren't linked yet
-      // Use ilike for case-insensitive email matching
-      const { data: participants, error: findError } = await supabaseAdmin
-        .from("participants")
-        .select("id")
+      // Find pending invitations for this email and update user_id if the column exists
+      // For now, just return the count of pending invitations
+      const { count, error } = await supabaseAdmin
+        .from("study_invitations")
+        .select("id", { count: "exact", head: true })
         .ilike("email", email)
-        .is("user_id", null);
+        .in("status", ["invited", "viewed"]);
 
-      if (findError) {
-        console.error("Find participants error:", findError);
+      if (error) {
+        console.error("Link by email error:", error);
         res.status(500).json({
           success: false,
-          message: "Failed to find participants",
-          error: "FIND_FAILED",
-        });
-        return;
-      }
-
-      if (!participants || participants.length === 0) {
-        res.json({
-          success: true,
-          message: "No pending invitations found for this email",
-          data: { linked_count: 0 },
-        });
-        return;
-      }
-
-      // Update all matching participant records with user_id only
-      // Status remains pending_invitation - user must explicitly accept
-      const { error: updateError, count } = await supabaseAdmin
-        .from("participants")
-        .update({
-          user_id: user_id,
-          updated_at: new Date().toISOString(),
-        })
-        .ilike("email", email)
-        .is("user_id", null);
-
-      if (updateError) {
-        console.error("Update participants error:", updateError);
-        res.status(500).json({
-          success: false,
-          message: "Failed to link participants",
-          error: "UPDATE_FAILED",
+          message: "Failed to link invitations",
+          error: "LINK_FAILED",
         });
         return;
       }
 
       res.json({
         success: true,
-        message: `Associated ${count || 0} pending invitations with user account`,
+        message: "Invitations linked successfully",
         data: { linked_count: count || 0 },
       });
     } catch (err) {
@@ -415,473 +683,7 @@ router.post(
 );
 
 /**
- * Get studies available for a participant
- * GET /invitation/my-studies
- *
- * Requires Bearer token auth - returns studies for the authenticated participant
- */
-router.get(
-  "/my-studies",
-  async (req: Request, res: Response<ApiResponse>) => {
-    try {
-      const authHeader = req.headers.authorization;
-
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        res.status(401).json({
-          success: false,
-          message: "Access token is required",
-          error: "MISSING_TOKEN",
-        });
-        return;
-      }
-
-      const accessToken = authHeader.split(" ")[1];
-
-      // Get the user from the token
-      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(accessToken);
-
-      if (authError || !authData.user) {
-        res.status(401).json({
-          success: false,
-          message: "Invalid or expired token",
-          error: "INVALID_TOKEN",
-        });
-        return;
-      }
-
-      // Find all participant records for this user (a user can be a participant in multiple researcher accounts)
-      const { data: participants } = await supabaseAdmin
-        .from("participants")
-        .select("id, status, follower_id")
-        .eq("user_id", authData.user.id)
-        .in("status", ["linked", "pending_invitation"]);
-
-      // If user has no participant records, they haven't been added as a participant anywhere yet
-      // Return empty studies but don't error - they can still view the page
-      if (!participants || participants.length === 0) {
-        res.json({
-          success: true,
-          message: "No studies available yet",
-          data: [],
-          linked_researchers: [],
-        });
-        return;
-      }
-
-      const participantIds = participants.map(p => p.id);
-      const followerIds = [...new Set(participants.map(p => p.follower_id).filter(Boolean))];
-
-      // Get linked researchers info
-      let linkedResearchers: Array<{ id: string; email: string; name?: string }> = [];
-      if (followerIds.length > 0) {
-        const { data: profiles } = await supabaseAdmin
-          .from("profiles")
-          .select("id, email, full_name")
-          .in("id", followerIds);
-
-        linkedResearchers = (profiles || []).map(profile => ({
-          id: profile.id,
-          email: profile.email,
-          name: profile.full_name || undefined,
-        }));
-      }
-
-      // Get studies through:
-      // 1. Product associations (product_participants table)
-      // 2. Group memberships (participant_group_memberships -> studies with matching participant_group_id)
-      // 3. Studies that allow anonymous participation
-
-      // Get products the participant is linked to (across all their participant records)
-      const { data: productLinks } = await supabaseAdmin
-        .from("product_participants")
-        .select("product_id")
-        .in("participant_id", participantIds)
-        .eq("status", "active");
-
-      const productIds = (productLinks || []).map(p => p.product_id);
-
-      // Get groups the participant belongs to (across all their participant records)
-      const { data: groupMemberships } = await supabaseAdmin
-        .from("participant_group_memberships")
-        .select("group_id")
-        .in("participant_id", participantIds);
-
-      const groupIds = (groupMemberships || []).map(g => g.group_id);
-
-      // Query for active studies with owner info
-      let query = supabaseAdmin
-        .from("studies")
-        .select("*, products(id, name, logo_url)")
-        .eq("status", "active")
-        .order("created_at", { ascending: false });
-
-      // Filter by product IDs, group IDs, or anonymous participation
-      const conditions = [];
-      if (productIds.length > 0) {
-        conditions.push(`product_id.in.(${productIds.join(",")})`);
-      }
-      if (groupIds.length > 0) {
-        conditions.push(`participant_group_id.in.(${groupIds.join(",")})`);
-      }
-      // Include studies that allow anonymous participation
-      conditions.push("allow_anonymous_participation.eq.true");
-
-      if (conditions.length > 0) {
-        query = query.or(conditions.join(","));
-      }
-
-      const { data: studies, error: studiesError } = await query;
-
-      if (studiesError) {
-        console.error("Get studies error:", studiesError);
-        res.status(500).json({
-          success: false,
-          message: "Failed to fetch studies",
-          error: "FETCH_FAILED",
-        });
-        return;
-      }
-
-      // Get completed responses for these studies (check all participant IDs)
-      const studyIds = (studies || []).map(s => s.id);
-      const { data: responses } = studyIds.length > 0
-        ? await supabaseAdmin
-            .from("study_responses")
-            .select("study_id, status")
-            .in("participant_id", participantIds)
-            .in("study_id", studyIds)
-        : { data: [] };
-
-      const responseMap = new Map(
-        (responses || []).map(r => [r.study_id, r.status])
-      );
-
-      // Add completion status to studies
-      const studiesWithStatus = (studies || []).map(study => {
-        return {
-          ...study,
-          participant_status: responseMap.get(study.id) || "not_started",
-          product: study.products,
-          products: undefined,
-        };
-      });
-
-      res.json({
-        success: true,
-        message: "Studies retrieved successfully",
-        data: studiesWithStatus,
-        linked_researchers: linkedResearchers,
-      });
-    } catch (err) {
-      console.error("Get my studies error:", err);
-      res.status(500).json({
-        success: false,
-        message: "Internal server error",
-        error: "INTERNAL_ERROR",
-      });
-    }
-  }
-);
-
-/**
- * Accept an invitation from a researcher (authenticated participant)
- * POST /invitation/accept-invite/:participantId
- */
-router.post(
-  "/accept-invite/:participantId",
-  async (req: Request, res: Response<ApiResponse>) => {
-    try {
-      const authHeader = req.headers.authorization;
-
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        res.status(401).json({
-          success: false,
-          message: "Access token is required",
-          error: "MISSING_TOKEN",
-        });
-        return;
-      }
-
-      const accessToken = authHeader.split(" ")[1];
-      const { participantId } = req.params;
-
-      // Get the user from the token
-      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(accessToken);
-
-      if (authError || !authData.user) {
-        res.status(401).json({
-          success: false,
-          message: "Invalid or expired token",
-          error: "INVALID_TOKEN",
-        });
-        return;
-      }
-
-      // Find the participant record for this user
-      const { data: participant, error: findError } = await supabaseAdmin
-        .from("participants")
-        .select("*")
-        .eq("id", participantId)
-        .eq("user_id", authData.user.id)
-        .single();
-
-      if (findError || !participant) {
-        res.status(404).json({
-          success: false,
-          message: "Invitation not found",
-          error: "NOT_FOUND",
-        });
-        return;
-      }
-
-      if (participant.status !== "pending_invitation") {
-        res.status(400).json({
-          success: false,
-          message: "This invitation cannot be accepted",
-          error: "INVALID_STATUS",
-        });
-        return;
-      }
-
-      // Update status to linked
-      const { error: updateError } = await supabaseAdmin
-        .from("participants")
-        .update({
-          status: "linked",
-          invite_accepted_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", participantId);
-
-      if (updateError) {
-        res.status(500).json({
-          success: false,
-          message: "Failed to accept invitation",
-          error: "UPDATE_FAILED",
-        });
-        return;
-      }
-
-      res.json({
-        success: true,
-        message: "Invitation accepted successfully",
-      });
-    } catch (err) {
-      console.error("Accept invitation error:", err);
-      res.status(500).json({
-        success: false,
-        message: "Internal server error",
-        error: "INTERNAL_ERROR",
-      });
-    }
-  }
-);
-
-/**
- * Decline an invitation from a researcher
- * POST /invitation/decline/:participantId
- */
-router.post(
-  "/decline/:participantId",
-  async (req: Request, res: Response<ApiResponse>) => {
-    try {
-      const authHeader = req.headers.authorization;
-
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        res.status(401).json({
-          success: false,
-          message: "Access token is required",
-          error: "MISSING_TOKEN",
-        });
-        return;
-      }
-
-      const accessToken = authHeader.split(" ")[1];
-      const { participantId } = req.params;
-
-      // Get the user from the token
-      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(accessToken);
-
-      if (authError || !authData.user) {
-        res.status(401).json({
-          success: false,
-          message: "Invalid or expired token",
-          error: "INVALID_TOKEN",
-        });
-        return;
-      }
-
-      // Find and delete the participant record
-      const { error } = await supabaseAdmin
-        .from("participants")
-        .delete()
-        .eq("id", participantId)
-        .eq("user_id", authData.user.id)
-        .eq("status", "pending_invitation");
-
-      if (error) {
-        res.status(400).json({
-          success: false,
-          message: "Failed to decline invitation",
-          error: error.code,
-        });
-        return;
-      }
-
-      res.json({
-        success: true,
-        message: "Invitation declined",
-      });
-    } catch (err) {
-      console.error("Decline invitation error:", err);
-      res.status(500).json({
-        success: false,
-        message: "Internal server error",
-        error: "INTERNAL_ERROR",
-      });
-    }
-  }
-);
-
-/**
- * Unlink from a researcher
- * POST /invitation/unlink/:participantId
- */
-router.post(
-  "/unlink/:participantId",
-  async (req: Request, res: Response<ApiResponse>) => {
-    try {
-      const authHeader = req.headers.authorization;
-
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        res.status(401).json({
-          success: false,
-          message: "Access token is required",
-          error: "MISSING_TOKEN",
-        });
-        return;
-      }
-
-      const accessToken = authHeader.split(" ")[1];
-      const { participantId } = req.params;
-
-      // Get the user from the token
-      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(accessToken);
-
-      if (authError || !authData.user) {
-        res.status(401).json({
-          success: false,
-          message: "Invalid or expired token",
-          error: "INVALID_TOKEN",
-        });
-        return;
-      }
-
-      // Update status to unlinked
-      const { error } = await supabaseAdmin
-        .from("participants")
-        .update({
-          status: "unlinked",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", participantId)
-        .eq("user_id", authData.user.id)
-        .eq("status", "linked");
-
-      if (error) {
-        res.status(400).json({
-          success: false,
-          message: "Failed to unlink",
-          error: error.code,
-        });
-        return;
-      }
-
-      res.json({
-        success: true,
-        message: "Successfully unlinked from researcher",
-      });
-    } catch (err) {
-      console.error("Unlink error:", err);
-      res.status(500).json({
-        success: false,
-        message: "Internal server error",
-        error: "INTERNAL_ERROR",
-      });
-    }
-  }
-);
-
-/**
- * Block a researcher (sets status to opted_out for this specific researcher)
- * POST /invitation/block/:participantId
- */
-router.post(
-  "/block/:participantId",
-  async (req: Request, res: Response<ApiResponse>) => {
-    try {
-      const authHeader = req.headers.authorization;
-
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        res.status(401).json({
-          success: false,
-          message: "Access token is required",
-          error: "MISSING_TOKEN",
-        });
-        return;
-      }
-
-      const accessToken = authHeader.split(" ")[1];
-      const { participantId } = req.params;
-
-      // Get the user from the token
-      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(accessToken);
-
-      if (authError || !authData.user) {
-        res.status(401).json({
-          success: false,
-          message: "Invalid or expired token",
-          error: "INVALID_TOKEN",
-        });
-        return;
-      }
-
-      // Update status to opted_out (blocked)
-      const { error } = await supabaseAdmin
-        .from("participants")
-        .update({
-          status: "opted_out",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", participantId)
-        .eq("user_id", authData.user.id);
-
-      if (error) {
-        res.status(400).json({
-          success: false,
-          message: "Failed to block researcher",
-          error: error.code,
-        });
-        return;
-      }
-
-      res.json({
-        success: true,
-        message: "Researcher blocked successfully",
-      });
-    } catch (err) {
-      console.error("Block error:", err);
-      res.status(500).json({
-        success: false,
-        message: "Internal server error",
-        error: "INTERNAL_ERROR",
-      });
-    }
-  }
-);
-
-/**
- * Get pending invitations count for badge
+ * Get pending study invitations count
  * GET /invitation/pending-count
  */
 router.get(
@@ -900,8 +702,6 @@ router.get(
       }
 
       const accessToken = authHeader.split(" ")[1];
-
-      // Get the user from the token
       const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(accessToken);
 
       if (authError || !authData.user) {
@@ -913,25 +713,22 @@ router.get(
         return;
       }
 
-      const { count, error } = await supabaseAdmin
-        .from("participants")
-        .select("*", { count: "exact", head: true })
-        .eq("user_id", authData.user.id)
-        .eq("status", "pending_invitation");
-
-      if (error) {
-        res.status(400).json({
-          success: false,
-          message: error.message,
-          error: error.code,
+      const userEmail = authData.user.email;
+      if (!userEmail) {
+        res.json({
+          success: true,
+          message: "Count retrieved",
+          data: { count: 0 },
         });
         return;
       }
 
+      const count = await getPendingStudyInvitationsCount(userEmail);
+
       res.json({
         success: true,
         message: "Count retrieved successfully",
-        data: { count: count || 0 },
+        data: { count },
       });
     } catch (err) {
       console.error("Get pending count error:", err);
@@ -945,188 +742,13 @@ router.get(
 );
 
 /**
- * Get linked researchers with their details
- * GET /invitation/linked-researchers
- */
-router.get(
-  "/linked-researchers",
-  async (req: Request, res: Response<ApiResponse<Array<{
-    participant_id: string;
-    researcher_id: string;
-    email: string;
-    name?: string;
-    status: string;
-    linked_at: string;
-    study_count?: number;
-  }>>>) => {
-    try {
-      const authHeader = req.headers.authorization;
-
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        res.status(401).json({
-          success: false,
-          message: "Access token is required",
-          error: "MISSING_TOKEN",
-        });
-        return;
-      }
-
-      const accessToken = authHeader.split(" ")[1];
-
-      // Get the user from the token
-      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(accessToken);
-
-      if (authError || !authData.user) {
-        res.status(401).json({
-          success: false,
-          message: "Invalid or expired token",
-          error: "INVALID_TOKEN",
-        });
-        return;
-      }
-
-      // Get all participant records for this user with researcher info
-      const { data: participants, error } = await supabaseAdmin
-        .from("participants")
-        .select("id, status, follower_id, created_at")
-        .eq("user_id", authData.user.id)
-        .in("status", ["linked", "pending_invitation"]);
-
-      if (error) {
-        res.status(400).json({
-          success: false,
-          message: error.message,
-          error: error.code,
-        });
-        return;
-      }
-
-      // Get researcher profiles
-      const followerIds = [...new Set((participants || []).map(p => p.follower_id).filter(Boolean))];
-
-      let researchers: Array<{
-        participant_id: string;
-        researcher_id: string;
-        email: string;
-        name?: string;
-        status: string;
-        linked_at: string;
-        study_count?: number;
-      }> = [];
-
-      if (followerIds.length > 0) {
-        const { data: profiles } = await supabaseAdmin
-          .from("profiles")
-          .select("id, email, full_name")
-          .in("id", followerIds);
-
-        researchers = (participants || []).map(p => {
-          const profile = profiles?.find(pr => pr.id === p.follower_id);
-          return {
-            participant_id: p.id,
-            researcher_id: p.follower_id || "",
-            email: profile?.email || "",
-            name: profile?.full_name || undefined,
-            status: p.status,
-            linked_at: p.created_at,
-          };
-        });
-      }
-
-      res.json({
-        success: true,
-        message: "Linked researchers retrieved successfully",
-        data: researchers,
-      });
-    } catch (err) {
-      console.error("Get linked researchers error:", err);
-      res.status(500).json({
-        success: false,
-        message: "Internal server error",
-        error: "INTERNAL_ERROR",
-      });
-    }
-  }
-);
-
-/**
- * Get count of pending invitations for the current user
- * GET /invitation/pending-count
- *
- * Returns the count of pending_invitation status participant records
- * Used for notification badges in sidebar
- */
-router.get(
-  "/pending-count",
-  async (req: Request, res: Response<ApiResponse<{ count: number }>>) => {
-    try {
-      // Get auth token from header
-      const authHeader = req.headers.authorization;
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        res.status(401).json({
-          success: false,
-          message: "Authorization required",
-          error: "UNAUTHORIZED",
-        });
-        return;
-      }
-
-      const token = authHeader.split(" ")[1];
-      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(token);
-
-      if (authError || !authData.user) {
-        res.status(401).json({
-          success: false,
-          message: "Invalid or expired token",
-          error: "UNAUTHORIZED",
-        });
-        return;
-      }
-
-      // Count pending invitations for this user
-      const { count, error } = await supabaseAdmin
-        .from("participants")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", authData.user.id)
-        .eq("status", "pending_invitation");
-
-      if (error) {
-        res.status(400).json({
-          success: false,
-          message: error.message,
-          error: error.code,
-        });
-        return;
-      }
-
-      res.json({
-        success: true,
-        message: "Pending invitation count retrieved",
-        data: { count: count || 0 },
-      });
-    } catch (err) {
-      console.error("Get pending invitation count error:", err);
-      res.status(500).json({
-        success: false,
-        message: "Internal server error",
-        error: "INTERNAL_ERROR",
-      });
-    }
-  }
-);
-
-/**
- * Server-Sent Events endpoint for real-time notifications
+ * Server-Sent Events endpoint for real-time study invitation notifications
  * GET /invitation/notifications/stream
- *
- * Pushes real-time updates when participant invitations change
- * Note: EventSource doesn't support custom headers, so we accept token via query param
  */
 router.get(
   "/notifications/stream",
   async (req: Request, res: Response) => {
     try {
-      // Get auth token from header or query param (EventSource doesn't support headers)
       const authHeader = req.headers.authorization;
       const queryToken = req.query.token as string | undefined;
 
@@ -1158,13 +780,24 @@ router.get(
       }
 
       const userId = authData.user.id;
+      const userEmail = authData.user.email;
+
+      if (!userEmail) {
+        res.status(400).json({
+          success: false,
+          message: "User email not found",
+          error: "NO_EMAIL",
+        });
+        return;
+      }
+
       console.log(`[SSE] User ${userId} connecting to notification stream`);
 
       // Set up SSE headers
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-cache");
       res.setHeader("Connection", "keep-alive");
-      res.setHeader("X-Accel-Buffering", "no"); // Disable nginx buffering
+      res.setHeader("X-Accel-Buffering", "no");
       res.flushHeaders();
 
       // Add this connection to the user's connection set
@@ -1175,10 +808,10 @@ router.get(
       console.log(`[SSE] User ${userId} connected, total connections: ${sseConnections.get(userId)!.size}`);
 
       // Set up Supabase Realtime subscription for this user
-      setupRealtimeForUser(userId);
+      setupRealtimeForUser(userId, userEmail);
 
       // Send initial count
-      const initialCount = await getPendingCountForUser(userId);
+      const initialCount = await getPendingStudyInvitationsCount(userEmail);
       console.log(`[SSE] User ${userId} initial pending count: ${initialCount}`);
       res.write(`event: notification\ndata: ${JSON.stringify({ pendingCount: initialCount })}\n\n`);
 
@@ -1198,96 +831,6 @@ router.get(
       });
     } catch (err) {
       console.error("SSE notification stream error:", err);
-      res.status(500).json({
-        success: false,
-        message: "Internal server error",
-        error: "INTERNAL_ERROR",
-      });
-    }
-  }
-);
-
-/**
- * Server-Sent Events endpoint for researcher notifications
- * GET /invitation/researcher/notifications/stream
- *
- * Pushes real-time updates when participant status changes for the researcher's participants
- */
-router.get(
-  "/researcher/notifications/stream",
-  async (req: Request, res: Response) => {
-    try {
-      // Get auth token from header or query param (EventSource doesn't support headers)
-      const authHeader = req.headers.authorization;
-      const queryToken = req.query.token as string | undefined;
-
-      let token: string | undefined;
-      if (authHeader && authHeader.startsWith("Bearer ")) {
-        token = authHeader.split(" ")[1];
-      } else if (queryToken) {
-        token = queryToken;
-      }
-
-      if (!token) {
-        res.status(401).json({
-          success: false,
-          message: "Authorization required",
-          error: "UNAUTHORIZED",
-        });
-        return;
-      }
-
-      const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(token);
-
-      if (authError || !authData.user) {
-        res.status(401).json({
-          success: false,
-          message: "Invalid or expired token",
-          error: "UNAUTHORIZED",
-        });
-        return;
-      }
-
-      const researcherId = authData.user.id;
-      console.log(`[SSE] Researcher ${researcherId} connecting to notification stream`);
-
-      // Set up SSE headers
-      res.setHeader("Content-Type", "text/event-stream");
-      res.setHeader("Cache-Control", "no-cache");
-      res.setHeader("Connection", "keep-alive");
-      res.setHeader("X-Accel-Buffering", "no"); // Disable nginx buffering
-      res.flushHeaders();
-
-      // Add this connection to the researcher's connection set
-      if (!researcherSseConnections.has(researcherId)) {
-        researcherSseConnections.set(researcherId, new Set());
-      }
-      researcherSseConnections.get(researcherId)!.add(res);
-      console.log(`[SSE] Researcher ${researcherId} connected, total connections: ${researcherSseConnections.get(researcherId)!.size}`);
-
-      // Set up Supabase Realtime subscription for this researcher
-      setupRealtimeForResearcher(researcherId);
-
-      // Send initial connection confirmation
-      console.log(`[SSE] Researcher ${researcherId} sending connected event`);
-      res.write(`event: connected\ndata: ${JSON.stringify({ connected: true })}\n\n`);
-
-      // Send keepalive every 30 seconds
-      const keepaliveInterval = setInterval(() => {
-        res.write(`: keepalive\n\n`);
-      }, 30000);
-
-      // Clean up on client disconnect
-      req.on("close", () => {
-        clearInterval(keepaliveInterval);
-        const connections = researcherSseConnections.get(researcherId);
-        if (connections) {
-          connections.delete(res);
-          cleanupRealtimeForResearcher(researcherId);
-        }
-      });
-    } catch (err) {
-      console.error("Researcher SSE notification stream error:", err);
       res.status(500).json({
         success: false,
         message: "Internal server error",
