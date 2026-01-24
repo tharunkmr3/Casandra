@@ -11,6 +11,7 @@ import {
   Delete02Icon,
   Cancel01Icon,
   MinusSignIcon,
+  GiftIcon,
 } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,6 +55,8 @@ interface ParticipantsToolbarProps {
   onBulkRemoveFromGroup: (groupId: string) => void;
   onOpenCreateGroup: () => void;
   onBulkDelete: () => void;
+  onBulkEnableReward: () => void;
+  onBulkDisableReward: () => void;
 
   // Stats props
   participantsCount: number;
@@ -89,6 +92,8 @@ export function ParticipantsToolbar({
   onBulkRemoveFromGroup,
   onOpenCreateGroup,
   onBulkDelete,
+  onBulkEnableReward,
+  onBulkDisableReward,
   participantsCount,
   total,
   isLoading,
@@ -265,6 +270,36 @@ export function ParticipantsToolbar({
                       ))
                     )}
                   </div>
+                </div>
+              </PopoverContent>
+            </Popover>
+
+            {/* Reward Toggle */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 cursor-pointer bg-foreground/10! hover:bg-foreground/15!"
+                >
+                  <HugeiconsIcon icon={GiftIcon} size={14} className="mr-1" />
+                  Reward
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto min-w-[160px] p-0" align="start">
+                <div className="p-1">
+                  <button
+                    onClick={onBulkEnableReward}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left hover:bg-muted transition-colors"
+                  >
+                    Enable reward
+                  </button>
+                  <button
+                    onClick={onBulkDisableReward}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] text-left hover:bg-muted transition-colors"
+                  >
+                    Disable reward
+                  </button>
                 </div>
               </PopoverContent>
             </Popover>

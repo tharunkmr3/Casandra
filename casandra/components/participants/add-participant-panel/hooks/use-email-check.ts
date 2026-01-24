@@ -11,9 +11,10 @@ interface EmailCheckResult {
 interface UseEmailCheckProps {
   existingParticipants: Participant[];
   isEditing: boolean;
+  currentParticipantId?: string;
 }
 
-export function useEmailCheck({ existingParticipants, isEditing }: UseEmailCheckProps) {
+export function useEmailCheck({ existingParticipants, isEditing, currentParticipantId }: UseEmailCheckProps) {
   const [emailCheckResult, setEmailCheckResult] = useState<EmailCheckResult | null>(null);
   const [isCheckingEmail, setIsCheckingEmail] = useState(false);
   const emailCheckTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -28,9 +29,10 @@ export function useEmailCheck({ existingParticipants, isEditing }: UseEmailCheck
       setIsCheckingEmail(true);
 
       // Check against local participants list only
+      // Exclude current participant when editing
       const normalizedEmail = email.toLowerCase().trim();
       const existingParticipant = existingParticipants.find(
-        (p) => p.email?.toLowerCase().trim() === normalizedEmail
+        (p) => p.email?.toLowerCase().trim() === normalizedEmail && p.id !== currentParticipantId
       );
 
       if (existingParticipant) {
@@ -44,13 +46,11 @@ export function useEmailCheck({ existingParticipants, isEditing }: UseEmailCheck
 
       setIsCheckingEmail(false);
     },
-    [existingParticipants]
+    [existingParticipants, currentParticipantId]
   );
 
   const debouncedCheckEmail = useCallback(
     (email: string) => {
-      if (isEditing) return;
-
       if (emailCheckTimeoutRef.current) {
         clearTimeout(emailCheckTimeoutRef.current);
       }
@@ -59,7 +59,7 @@ export function useEmailCheck({ existingParticipants, isEditing }: UseEmailCheck
         checkEmail(email);
       }, 300);
     },
-    [checkEmail, isEditing]
+    [checkEmail]
   );
 
   const resetEmailCheck = useCallback(() => {

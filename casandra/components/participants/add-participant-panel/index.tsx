@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
 import { api, type Participant, type ParticipantGroup, type ParticipantCustomColumn } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useEmailCheck, useAddParticipantForm } from "./hooks";
@@ -19,6 +20,7 @@ interface AddParticipantPanelProps {
   groups: ParticipantGroup[];
   participant?: Participant | null;
   existingParticipants?: Participant[];
+  initialEmail?: string;
 }
 
 export function AddParticipantPanel({
@@ -28,6 +30,7 @@ export function AddParticipantPanel({
   groups,
   participant,
   existingParticipants = [],
+  initialEmail,
 }: AddParticipantPanelProps) {
   const [customColumns, setCustomColumns] = useState<ParticipantCustomColumn[]>([]);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -64,12 +67,14 @@ export function AddParticipantPanel({
     participant,
     customColumns,
     onSuccess,
+    initialEmail,
   });
 
   // Email check hook
   const { emailCheckResult, isCheckingEmail, debouncedCheckEmail, resetEmailCheck } = useEmailCheck({
     existingParticipants,
     isEditing,
+    currentParticipantId: participant?.id,
   });
 
   // Trigger email check when email changes
@@ -159,10 +164,9 @@ export function AddParticipantPanel({
                   onChange={(e) => updateField("email", e.target.value)}
                   placeholder="participant@example.com"
                   className={cn(inputClassName, errors.email && "border-destructive")}
-                  disabled={isEditing}
                 />
                 {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
-                {!isEditing && formData.email && !errors.email && (
+                {formData.email && !errors.email && (
                   <EmailStatusBadge
                     isCheckingEmail={isCheckingEmail}
                     emailCheckResult={emailCheckResult}
@@ -253,6 +257,28 @@ export function AddParticipantPanel({
             selectedGroupIds={formData.group_ids}
             onChange={(ids) => updateField("group_ids", ids)}
           />
+        </section>
+
+        <Separator />
+
+        {/* Reward Eligibility */}
+        <section>
+          <h3 className="text-xs font-medium mb-4 text-muted-foreground uppercase tracking-wider">
+            Reward Eligibility
+          </h3>
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label className="text-sm">Enable rewards</Label>
+              <p className="text-xs text-muted-foreground">
+                Allow this participant to receive rewards after completing studies
+              </p>
+            </div>
+            <Switch
+              checked={formData.reward_enabled}
+              onCheckedChange={(checked) => updateField("reward_enabled", checked)}
+              className="cursor-pointer"
+            />
+          </div>
         </section>
       </div>
 

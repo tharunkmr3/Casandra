@@ -18,6 +18,7 @@ interface CustomFieldInputProps {
   onChange: (value: string) => void;
   inputClassName: string;
   selectTriggerClassName: string;
+  selectContentClassName?: string;
 }
 
 export function CustomFieldInput({
@@ -26,6 +27,7 @@ export function CustomFieldInput({
   onChange,
   inputClassName,
   selectTriggerClassName,
+  selectContentClassName,
 }: CustomFieldInputProps) {
   switch (column.column_type) {
     case "select":
@@ -34,7 +36,7 @@ export function CustomFieldInput({
           <SelectTrigger className={selectTriggerClassName}>
             <SelectValue placeholder={`Select ${column.name.toLowerCase()}`} />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent className={selectContentClassName}>
             {column.options.map((opt) => (
               <SelectItem key={opt.value} value={opt.value}>
                 {opt.label}

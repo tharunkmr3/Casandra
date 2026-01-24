@@ -19,6 +19,7 @@ interface Participant {
   rating: number | null;
   group_id: string | null;
   custom_fields: Record<string, unknown>;
+  reward_enabled: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -830,7 +831,7 @@ router.put(
       }
 
       const { id } = req.params;
-      const { email, full_name, first_name, last_name, phone, location, group_id, custom_fields } = req.body;
+      const { email, full_name, first_name, last_name, phone, location, group_id, custom_fields, reward_enabled } = req.body;
 
       // First verify the participant belongs to this researcher
       const { data: existing } = await supabaseAdmin
@@ -849,19 +850,23 @@ router.put(
         return;
       }
 
+      // Build update object, only including defined fields
+      const updateData: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (email !== undefined) updateData.email = email;
+      if (full_name !== undefined) updateData.full_name = full_name;
+      if (first_name !== undefined) updateData.first_name = first_name;
+      if (last_name !== undefined) updateData.last_name = last_name;
+      if (phone !== undefined) updateData.phone = phone;
+      if (location !== undefined) updateData.location = location;
+      if (group_id !== undefined) updateData.group_id = group_id;
+      if (custom_fields !== undefined) updateData.custom_fields = custom_fields;
+      if (reward_enabled !== undefined) updateData.reward_enabled = reward_enabled;
+
       const { data: participant, error } = await supabaseAdmin
         .from("participants")
-        .update({
-          email,
-          full_name,
-          first_name,
-          last_name,
-          phone,
-          location,
-          group_id,
-          custom_fields,
-          updated_at: new Date().toISOString(),
-        })
+        .update(updateData)
         .eq("id", id)
         .select()
         .single();

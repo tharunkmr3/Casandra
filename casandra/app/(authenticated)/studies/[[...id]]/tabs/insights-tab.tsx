@@ -9,6 +9,8 @@ import {
   XAxis,
   Tooltip as RechartsTooltip,
 } from "recharts";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { InformationCircleIcon } from "@hugeicons/core-free-icons";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, type Study, type StudyAnalytics } from "@/lib/api";
@@ -121,9 +123,25 @@ export function InsightsTab({ study }: InsightsTabProps) {
     ? Math.min(100, Math.round((totalResponses / study.target_responses) * 100))
     : null;
 
+  // Check if study has been published
+  const isPublished = !!study.first_published_at;
+
   return (
     <div ref={contentRef} className="h-full overflow-y-auto">
       <div className="p-6 max-w-3xl mx-auto space-y-8 text-[13px]">
+        {/* Not Published Message */}
+        {!isPublished && (
+          <div className="animate-item flex items-start gap-3 p-4 bg-blue-500/10 border-[0.5px] border-blue-500/20 rounded-lg">
+            <HugeiconsIcon icon={InformationCircleIcon} size={18} className="text-blue-500 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-medium text-blue-700 dark:text-blue-300">Insights available after publishing</p>
+              <p className="text-xs text-blue-600/80 dark:text-blue-400/80 mt-1">
+                Publish your study to start collecting participant responses and see insights here.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Progress Section */}
         <section className="animate-item">
           <div className="mb-2 pb-3">
@@ -228,29 +246,54 @@ export function InsightsTab({ study }: InsightsTabProps) {
           </div>
         </section>
 
-        {/* Timeline Section */}
+        {/* Key Dates Section */}
         <section className="animate-item">
           <div className="mb-2 pb-3">
-            <h2 className="text-base font-semibold">Timeline</h2>
+            <h2 className="text-base font-semibold">Key Dates</h2>
           </div>
           <Separator className="mb-5" />
-          
+
           <div className="space-y-3">
             <div className="flex items-center py-1.5">
-              <span className="text-muted-foreground w-36 shrink-0">Started</span>
+              <span className="text-muted-foreground w-36 shrink-0">Last Published</span>
               <span className="font-medium">
-                {study.status === "draft" 
-                  ? "Not started" 
-                  : new Date(study.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                {study.first_published_at
+                  ? new Date(study.first_published_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                  : "Not published"}
               </span>
             </div>
-            
+
             <div className="flex items-center py-1.5">
-              <span className="text-muted-foreground w-36 shrink-0">End Date</span>
+              <span className="text-muted-foreground w-36 shrink-0">Ends</span>
               <span className="font-medium">
-                {study.end_date 
-                  ? new Date(study.end_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-                  : "—"}
+                {(() => {
+                  const hasEndDate = !!study.end_date;
+                  const hasTargetResponses = !!study.target_responses && study.target_responses > 0;
+
+                  if (!hasEndDate && !hasTargetResponses) {
+                    return "Manually";
+                  }
+
+                  const dateStr = hasEndDate
+                    ? new Date(study.end_date!).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                    : null;
+                  const responsesStr = hasTargetResponses
+                    ? `${study.target_responses} responses`
+                    : null;
+
+                  if (hasEndDate && hasTargetResponses) {
+                    return `${dateStr} or ${responsesStr}`;
+                  }
+
+                  return dateStr || responsesStr;
+                })()}
+              </span>
+            </div>
+
+            <div className="flex items-center py-1.5">
+              <span className="text-muted-foreground w-36 shrink-0">Created</span>
+              <span className="font-medium">
+                {new Date(study.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
               </span>
             </div>
           </div>

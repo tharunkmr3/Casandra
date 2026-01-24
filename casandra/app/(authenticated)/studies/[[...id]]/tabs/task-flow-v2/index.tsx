@@ -3,7 +3,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import gsap from "gsap";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Alert02Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -245,6 +245,16 @@ export function TaskFlowV2Tab({ study, onUpdate }: TaskFlowV2TabProps) {
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
+            </div>
+          )}
+
+          {/* Warning bar when study has responses */}
+          {study.total_responses > 0 && (
+            <div className="w-full px-4 py-2.5 bg-orange-500/10 border-b border-orange-500/20 flex items-center gap-2">
+              <HugeiconsIcon icon={Alert02Icon} size={16} className="text-orange-600 dark:text-orange-400 shrink-0" />
+              <p className="text-xs text-orange-700 dark:text-orange-300">
+                This study has collected responses. Editing questions or answer types may result in data loss or inconsistencies.
+              </p>
             </div>
           )}
 

@@ -388,6 +388,7 @@ export function useStudyPreview({ studyId }: UseStudyPreviewProps) {
         session_recording_url: sessionRecordingUrl,
         screen_recording_url: screenRecordingUrl,
         screen_recording_rejected: screenRecordingRejected || undefined,
+        is_preview: true, // Preview responses are not counted for insights
       });
 
       if (result.success) {

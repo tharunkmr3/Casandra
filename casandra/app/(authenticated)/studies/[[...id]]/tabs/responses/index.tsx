@@ -63,8 +63,10 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
     totalPages,
     searchInput,
     statusFilter,
+    responseTypeFilter,
     handleSearchChange,
     handleStatusChange,
+    handleResponseTypeChange,
     sorting,
     setSorting,
     columnSizing,
@@ -77,6 +79,8 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
     setColumnOrder,
     loadTablePrefs,
     selectedHavePendingRewards,
+    selectedHaveRewards,
+    allSelectedHaveRewards,
     fetchData,
     handleBulkDelete,
     handleApproveRewards,
@@ -244,6 +248,7 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
           questions={questions}
           searchInput={searchInput}
           statusFilter={statusFilter}
+          responseTypeFilter={responseTypeFilter}
           totalResponses={totalResponses}
           selectedCount={selectedCount}
           isLoading={isLoading}
@@ -251,9 +256,12 @@ export function ResponsesTab({ study }: ResponsesTabProps) {
           hasResponses={hasResponses}
           hasRewards={!!(study.reward_amount && study.reward_amount > 0)}
           selectedHavePendingRewards={selectedHavePendingRewards}
+          selectedHaveRewards={selectedHaveRewards}
+          allSelectedHaveRewards={allSelectedHaveRewards}
           isApprovingRewards={isApprovingRewards}
           onSearchChange={handleSearchChange}
           onStatusChange={handleStatusChange}
+          onResponseTypeChange={handleResponseTypeChange}
           onBulkDelete={handleBulkDelete}
           onApproveRewards={handleApproveRewards}
           onClearSelection={() => setRowSelection({})}

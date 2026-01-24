@@ -37,6 +37,7 @@ interface ParticipantsTableProps {
     group: ParticipantGroup,
     isInGroup: boolean
   ) => void;
+  onToggleReward: (participant: ExtendedParticipant, enabled: boolean) => void;
   onLoadMore: () => void;
   columnSizing: Record<string, number>;
   setColumnSizing: (sizing: Record<string, number>) => void;
@@ -62,6 +63,7 @@ export function ParticipantsTable({
   onOpenManageGroups,
   onUpdateField,
   onToggleGroup,
+  onToggleReward,
   onLoadMore,
   columnSizing,
   setColumnSizing,
@@ -120,6 +122,7 @@ export function ParticipantsTable({
         customColumns,
         onUpdateField,
         onToggleGroup,
+        onToggleReward,
         onOpenManageGroups,
         getColumnSuggestions,
         isCellSelected,
@@ -130,6 +133,7 @@ export function ParticipantsTable({
       customColumns,
       onUpdateField,
       onToggleGroup,
+      onToggleReward,
       onOpenManageGroups,
       getColumnSuggestions,
       isCellSelected,

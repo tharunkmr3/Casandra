@@ -72,9 +72,11 @@ const DEFAULT_BODY = `<!DOCTYPE html>
                     <p style="margin: 0 0 12px 0; font-size: 17px; font-weight: 600; color: #18181b; line-height: 1.4;">
                       {{study_name}}
                     </p>
-                    <p style="margin: 0; font-size: 14px; color: #6b7280; line-height: 1.6;">
+                    <p style="margin: 0 0 16px 0; font-size: 14px; color: #6b7280; line-height: 1.6;">
                       {{study_description}}
                     </p>
+                    {{reward_amount}}
+                    {{end_date}}
                   </td>
                 </tr>
               </table>
@@ -133,6 +135,9 @@ const TEMPLATE_VARIABLES = [
   { name: "Participant Name", variable: "{{participant_name}}" },
   { name: "Participant Email", variable: "{{participant_email}}" },
   { name: "Sender Name", variable: "{{sender_name}}" },
+  { name: "Reward Amount", variable: "{{reward_amount}}" },
+  { name: "End Date", variable: "{{end_date}}" },
+  { name: "Response Goal", variable: "{{response_goal}}" },
 ];
 
 export function EmailTemplateTab({ isOpen }: EmailTemplateTabProps) {
@@ -261,6 +266,21 @@ export function EmailTemplateTab({ isOpen }: EmailTemplateTabProps) {
       ? `<img src="${emailLogoUrl}" alt="Acme Inc" style="max-height: 40px; max-width: 180px; object-fit: contain;" />`
       : `<span style="font-size: 15px; font-weight: 600; color: #18181b; letter-spacing: -0.01em;">Acme Inc</span>`;
 
+    // Generate styled HTML for reward amount
+    const rewardHtml = `<div style="display: inline-block; background-color: #dcfce7; color: #166534; padding: 8px 14px; border-radius: 8px; font-size: 14px; font-weight: 600; margin-bottom: 12px;">
+      💰 Earn $25 for participating
+    </div>`;
+
+    // Generate styled HTML for end date
+    const endDateHtml = `<p style="margin: 0; font-size: 13px; color: #ea580c; font-weight: 500;">
+      ⏰ Study closes Jan 31, 2025 — participate now!
+    </p>`;
+
+    // Generate styled HTML for response goal
+    const responseGoalHtml = `<p style="margin: 0; font-size: 13px; color: #6b7280;">
+      Limited to 100 participants
+    </p>`;
+
     let previewBody = emailBody
       .replace(/\{\{logo_image\}\}/gi, logoImageHtml)
       .replace(/\{\{logo_url\}\}/gi, emailLogoUrl || "")
@@ -270,7 +290,10 @@ export function EmailTemplateTab({ isOpen }: EmailTemplateTabProps) {
       .replace(/\{\{participant_name\}\}/gi, "Alex")
       .replace(/\{\{participant_email\}\}/gi, "alex@example.com")
       .replace(/\{\{sender_name\}\}/gi, "The Research Team")
-      .replace(/\{\{product_name\}\}/gi, "Acme Inc");
+      .replace(/\{\{product_name\}\}/gi, "Acme Inc")
+      .replace(/\{\{reward_amount\}\}/gi, rewardHtml)
+      .replace(/\{\{end_date\}\}/gi, endDateHtml)
+      .replace(/\{\{response_goal\}\}/gi, responseGoalHtml);
 
     return previewBody;
   };

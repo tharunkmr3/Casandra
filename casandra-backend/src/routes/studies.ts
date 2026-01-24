@@ -1,9 +1,61 @@
 import { Router, Response } from "express";
 import { supabaseAdmin } from "../lib/supabase";
 import { requireAuth, AuthenticatedRequest } from "../middleware/auth";
-import { generateInviteToken, sendStudyInvitationEmail, EmailTemplateOptions } from "../lib/email";
+import { generateInviteToken, sendStudyInvitationEmail, EmailTemplateOptions, StudyEmailDetails } from "../lib/email";
 
 const router = Router();
+
+// Currency symbol helper
+function getCurrencySymbol(currencyCode: string): string {
+  const symbols: Record<string, string> = {
+    USD: "$",
+    EUR: "€",
+    GBP: "£",
+    JPY: "¥",
+    CNY: "¥",
+    INR: "₹",
+    AUD: "A$",
+    CAD: "C$",
+    CHF: "CHF",
+    KRW: "₩",
+    MXN: "MX$",
+    BRL: "R$",
+    SGD: "S$",
+    HKD: "HK$",
+    SEK: "kr",
+    NOK: "kr",
+    DKK: "kr",
+    NZD: "NZ$",
+    ZAR: "R",
+    RUB: "₽",
+    TRY: "₺",
+    PLN: "zł",
+    THB: "฿",
+    IDR: "Rp",
+    MYR: "RM",
+    PHP: "₱",
+    VND: "₫",
+    AED: "د.إ",
+    SAR: "﷼",
+    ILS: "₪",
+    CZK: "Kč",
+    HUF: "Ft",
+    CLP: "CLP$",
+    COP: "COL$",
+    PEN: "S/",
+    ARS: "ARS$",
+    EGP: "E£",
+    NGN: "₦",
+    PKR: "₨",
+    BDT: "৳",
+    UAH: "₴",
+    RON: "lei",
+    BGN: "лв",
+    HRK: "kn",
+    ISK: "kr",
+  };
+  return symbols[currencyCode] || currencyCode;
+}
 
 interface TargetAudienceMember {
   id: string;
@@ -12,6 +64,16 @@ interface TargetAudienceMember {
   email?: string;
   color?: string;
   count?: number; // Number of members in a group
+}
+
+interface PublishedData {
+  task_flow: unknown | null;
+  instructions: string | null;
+  welcome_message: string | null;
+  cover_type: "generative" | "media" | null;
+  cover_image_url: string | null;
+  intro_layout: "form" | "split" | "media" | null;
+  background_seed: string | null;
 }
 
 interface Study {
@@ -45,6 +107,8 @@ interface Study {
   average_completion_time: number | null;
   created_at: string;
   updated_at: string;
+  published_data: PublishedData | null;
+  first_published_at: string | null;
 }
 
 interface StudyContent {
@@ -147,15 +211,36 @@ router.get(
         return;
       }
 
+      // Get response counts for all studies (excluding preview responses)
+      const studyIds = (studies || []).map((s) => s.id);
+      let responseCounts: Record<string, number> = {};
+
+      if (studyIds.length > 0) {
+        const { data: responseData } = await supabaseAdmin
+          .from("study_responses")
+          .select("study_id")
+          .in("study_id", studyIds)
+          .or("is_preview.is.null,is_preview.eq.false");
+
+        // Count responses per study
+        responseCounts = (responseData || []).reduce((acc: Record<string, number>, r) => {
+          acc[r.study_id] = (acc[r.study_id] || 0) + 1;
+          return acc;
+        }, {});
+      }
+
       // Calculate completion rate for each study
       const studiesWithDetails = (studies || []).map((study) => {
+        // Use calculated count instead of stored total_responses
+        const actualResponseCount = responseCounts[study.id] || 0;
         const completionRate =
           study.target_responses && study.target_responses > 0
-            ? Math.round((study.total_responses / study.target_responses) * 100)
+            ? Math.round((actualResponseCount / study.target_responses) * 100)
             : 0;
 
         return {
           ...study,
+          total_responses: actualResponseCount, // Override with calculated count
           product: study.products,
           completion_rate: completionRate,
           products: undefined,
@@ -225,16 +310,41 @@ router.get(
         .eq("study_id", id)
         .order("order_index", { ascending: true });
 
+      // Get actual response count (excluding preview responses)
+      const { count: actualResponseCount } = await supabaseAdmin
+        .from("study_responses")
+        .select("*", { count: "exact", head: true })
+        .eq("study_id", id)
+        .or("is_preview.is.null,is_preview.eq.false");
+
+      const responseCount = actualResponseCount || 0;
       const completionRate =
         study.target_responses && study.target_responses > 0
-          ? Math.round((study.total_responses / study.target_responses) * 100)
+          ? Math.round((responseCount / study.target_responses) * 100)
           : 0;
+
+      // Auto-complete study if response goal is met
+      let studyStatus = study.status;
+      if (study.status === "active" && study.target_responses && study.target_responses > 0) {
+        if (responseCount >= study.target_responses) {
+          await supabaseAdmin
+            .from("studies")
+            .update({
+              status: "completed",
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", id);
+          studyStatus = "completed";
+        }
+      }
 
       res.json({
         success: true,
         message: "Study retrieved successfully",
         data: {
           ...study,
+          status: studyStatus,
+          total_responses: responseCount, // Override with calculated count
           product: study.products,
           content: content || [],
           completion_rate: completionRate,
@@ -372,43 +482,104 @@ router.put(
         email_logo_type,
         email_logo_url,
         recording_type,
+        publish,
       } = req.body;
+
+      // Fetch current study to check first_published_at
+      const { data: currentStudy } = await supabaseAdmin
+        .from("studies")
+        .select("first_published_at, reward_amount, reward_currency, task_flow, instructions, welcome_message, cover_type, cover_image_url, intro_layout, background_seed")
+        .eq("id", id)
+        .eq("created_by", userId)
+        .single();
+
+      if (!currentStudy) {
+        res.status(404).json({
+          success: false,
+          message: "Study not found",
+          error: "NOT_FOUND",
+        });
+        return;
+      }
+
+      // If study has been published, reject reward changes
+      if (currentStudy.first_published_at) {
+        if (reward_amount !== undefined && reward_amount !== currentStudy.reward_amount) {
+          res.status(400).json({
+            success: false,
+            message: "Reward amount cannot be changed after publishing",
+            error: "REWARD_LOCKED",
+          });
+          return;
+        }
+        if (reward_currency !== undefined && reward_currency !== currentStudy.reward_currency) {
+          res.status(400).json({
+            success: false,
+            message: "Reward currency cannot be changed after publishing",
+            error: "REWARD_LOCKED",
+          });
+          return;
+        }
+      }
 
       // Determine reward_type based on amount
       const computedRewardType = reward_amount !== undefined
         ? (reward_amount > 0 ? "cash" : "none")
         : reward_type;
 
+      // Build update object - only include fields that are explicitly provided
+      const updateData: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+
+      // Only add fields that are not undefined (null is valid to clear a field)
+      if (name !== undefined) updateData.name = name;
+      if (goal !== undefined) updateData.goal = goal;
+      if (instructions !== undefined) updateData.instructions = instructions;
+      if (welcome_message !== undefined) updateData.welcome_message = welcome_message;
+      if (background_seed !== undefined) updateData.background_seed = background_seed;
+      if (cover_type !== undefined) updateData.cover_type = cover_type;
+      if (cover_image_url !== undefined) updateData.cover_image_url = cover_image_url;
+      if (intro_layout !== undefined) updateData.intro_layout = intro_layout;
+      if (status !== undefined) updateData.status = status;
+      if (study_type !== undefined) updateData.study_type = study_type;
+      if (target_responses !== undefined) updateData.target_responses = target_responses;
+      if (end_date !== undefined) updateData.end_date = end_date;
+      if (computedRewardType !== undefined) updateData.reward_type = computedRewardType;
+      if (reward_amount !== undefined) updateData.reward_amount = reward_amount;
+      if (reward_currency !== undefined) updateData.reward_currency = reward_currency;
+      if (auto_approve_rewards !== undefined) updateData.auto_approve_rewards = auto_approve_rewards;
+      if (participant_group_id !== undefined) updateData.participant_group_id = participant_group_id;
+      if (ask_for_availability !== undefined) updateData.ask_for_availability = ask_for_availability;
+      if (target_audience !== undefined) updateData.target_audience = target_audience;
+      if (allow_anonymous_participation !== undefined) updateData.allow_anonymous_participation = allow_anonymous_participation;
+      if (email_subject !== undefined) updateData.email_subject = email_subject;
+      if (email_body !== undefined) updateData.email_body = email_body;
+      if (email_logo_type !== undefined) updateData.email_logo_type = email_logo_type;
+      if (email_logo_url !== undefined) updateData.email_logo_url = email_logo_url;
+      if (recording_type !== undefined) updateData.recording_type = recording_type;
+
+      // If publishing, create published_data snapshot and set first_published_at
+      if (publish) {
+        updateData.status = "active";
+        updateData.published_data = {
+          task_flow: currentStudy.task_flow,
+          instructions: instructions ?? currentStudy.instructions,
+          welcome_message: welcome_message ?? currentStudy.welcome_message,
+          cover_type: cover_type ?? currentStudy.cover_type,
+          cover_image_url: cover_image_url ?? currentStudy.cover_image_url,
+          intro_layout: intro_layout ?? currentStudy.intro_layout,
+          background_seed: background_seed ?? currentStudy.background_seed,
+        };
+        // Only set first_published_at if not already set
+        if (!currentStudy.first_published_at) {
+          updateData.first_published_at = new Date().toISOString();
+        }
+      }
+
       const { data: study, error } = await supabaseAdmin
         .from("studies")
-        .update({
-          name,
-          goal,
-          instructions,
-          welcome_message,
-          background_seed,
-          cover_type,
-          cover_image_url,
-          intro_layout,
-          status,
-          study_type,
-          target_responses,
-          end_date,
-          reward_type: computedRewardType,
-          reward_amount,
-          reward_currency,
-          auto_approve_rewards,
-          participant_group_id,
-          ask_for_availability,
-          target_audience,
-          allow_anonymous_participation,
-          email_subject,
-          email_body,
-          email_logo_type,
-          email_logo_url,
-          recording_type,
-          updated_at: new Date().toISOString(),
-        })
+        .update(updateData)
         .eq("id", id)
         .eq("created_by", userId) // Filter by owner
         .select()
@@ -421,6 +592,30 @@ router.put(
           error: error.code,
         });
         return;
+      }
+
+      // Check if response goal is already met and auto-complete the study
+      // This handles cases where target_responses is set after responses were collected
+      if (study.status === "active" && study.target_responses && study.target_responses > 0) {
+        // Get actual response count (excluding preview responses)
+        const { count: actualResponseCount } = await supabaseAdmin
+          .from("study_responses")
+          .select("*", { count: "exact", head: true })
+          .eq("study_id", id)
+          .or("is_preview.is.null,is_preview.eq.false");
+
+        if (actualResponseCount && actualResponseCount >= study.target_responses) {
+          await supabaseAdmin
+            .from("studies")
+            .update({
+              status: "completed",
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", id);
+
+          // Update the study object to return the correct status
+          study.status = "completed";
+        }
       }
 
       res.json({
@@ -459,6 +654,32 @@ router.delete(
       const permanent = req.query.permanent === "true";
 
       if (permanent) {
+        // Check if any responses have rewards - cannot permanently delete studies with reward transactions
+        const { data: rewardedResponses, error: rewardCheckError } = await supabaseAdmin
+          .from("study_responses")
+          .select("id, reward_status")
+          .eq("study_id", id)
+          .neq("reward_status", "none")
+          .limit(1);
+
+        if (rewardCheckError) {
+          res.status(400).json({
+            success: false,
+            message: rewardCheckError.message,
+            error: rewardCheckError.code,
+          });
+          return;
+        }
+
+        if (rewardedResponses && rewardedResponses.length > 0) {
+          res.status(403).json({
+            success: false,
+            message: "Cannot permanently delete study with reward transactions. Rewards are immutable financial records that must be preserved for audit purposes.",
+            error: "REWARD_IMMUTABLE",
+          });
+          return;
+        }
+
         // First, fetch all responses with recording URLs for this study
         const { data: responses } = await supabaseAdmin
           .from("study_responses")
@@ -693,15 +914,39 @@ router.delete(
 
       // Collect all file paths to delete from storage
       const filesToDelete: string[] = [];
+      let studiesWithRewards: string[] = [];
 
       if (trashedStudies && trashedStudies.length > 0) {
         const studyIds = trashedStudies.map((s) => s.id);
 
-        // Get all responses with recording URLs for trashed studies
+        // Check which studies have reward transactions that cannot be deleted
+        const { data: rewardedResponses } = await supabaseAdmin
+          .from("study_responses")
+          .select("study_id")
+          .in("study_id", studyIds)
+          .neq("reward_status", "none");
+
+        if (rewardedResponses && rewardedResponses.length > 0) {
+          studiesWithRewards = [...new Set(rewardedResponses.map((r) => r.study_id))];
+        }
+
+        // Filter out studies that have rewards
+        const deletableStudyIds = studyIds.filter((id) => !studiesWithRewards.includes(id));
+
+        if (deletableStudyIds.length === 0 && studiesWithRewards.length > 0) {
+          res.status(403).json({
+            success: false,
+            message: `Cannot empty trash: ${studiesWithRewards.length} study/studies have reward transactions that must be preserved for audit purposes.`,
+            error: "REWARD_IMMUTABLE",
+          });
+          return;
+        }
+
+        // Get all responses with recording URLs for deletable studies only
         const { data: responses } = await supabaseAdmin
           .from("study_responses")
           .select("session_recording_url, screen_recording_url")
-          .in("study_id", studyIds);
+          .in("study_id", deletableStudyIds);
 
         if (responses) {
           for (const response of responses) {
@@ -726,29 +971,48 @@ router.delete(
             console.error("Failed to delete recording files from storage:", storageError);
           }
         }
-      }
 
-      // Delete all trashed studies
-      const { error } = await supabaseAdmin
-        .from("studies")
-        .delete()
-        .eq("created_by", userId)
-        .not("deleted_at", "is", null);
+        // Delete only studies without rewards
+        if (deletableStudyIds.length > 0) {
+          const { error } = await supabaseAdmin
+            .from("studies")
+            .delete()
+            .in("id", deletableStudyIds);
 
-      if (error) {
-        res.status(400).json({
-          success: false,
-          message: error.message,
-          error: error.code,
+          if (error) {
+            res.status(400).json({
+              success: false,
+              message: error.message,
+              error: error.code,
+            });
+            return;
+          }
+        }
+
+        const skippedMessage = studiesWithRewards.length > 0
+          ? ` ${studiesWithRewards.length} study/studies with reward transactions were preserved.`
+          : "";
+
+        res.json({
+          success: true,
+          message: `Trash emptied successfully.${skippedMessage}`,
+          data: {
+            deleted_count: deletableStudyIds.length,
+            skipped_count: studiesWithRewards.length,
+            files_deleted: filesToDelete.length,
+          },
         });
         return;
       }
 
+      // No trashed studies to delete
       res.json({
         success: true,
-        message: "Trash emptied successfully",
+        message: "Trash is already empty",
         data: {
-          files_deleted: filesToDelete.length,
+          deleted_count: 0,
+          skipped_count: 0,
+          files_deleted: 0,
         },
       });
     } catch (err) {
@@ -1102,6 +1366,7 @@ router.get(
       const limit = parseInt(req.query.limit as string) || 50;
       const status = req.query.status as string;
       const search = req.query.search as string;
+      const isPreview = req.query.is_preview as string;
       const offset = (page - 1) * limit;
 
       let query = supabaseAdmin
@@ -1117,6 +1382,13 @@ router.get(
 
       if (search) {
         query = query.or(`participant_name.ilike.%${search}%,participant_email.ilike.%${search}%`);
+      }
+
+      // Filter by preview status
+      if (isPreview === "true") {
+        query = query.eq("is_preview", true);
+      } else if (isPreview === "false") {
+        query = query.or("is_preview.is.null,is_preview.eq.false");
       }
 
       const { data: responses, error, count } = await query;
@@ -1222,12 +1494,13 @@ router.post(
         session_recording_url,
         screen_recording_url,
         screen_recording_rejected,
+        is_preview = false,
       } = req.body;
 
-      // Get study with reward info
+      // Get study with reward info and target_responses
       const { data: study, error: studyError } = await supabaseAdmin
         .from("studies")
-        .select("id, reward_amount, reward_currency, auto_approve_rewards")
+        .select("id, reward_amount, reward_currency, auto_approve_rewards, target_responses, total_responses, status")
         .eq("id", id)
         .single();
 
@@ -1270,6 +1543,8 @@ router.post(
           reward_amount: hasReward ? study.reward_amount : null,
           reward_currency: hasReward ? study.reward_currency : "USD",
           approved_at: hasReward && study.auto_approve_rewards ? new Date().toISOString() : null,
+          // Preview flag
+          is_preview: is_preview || false,
         })
         .select()
         .single();
@@ -1283,8 +1558,24 @@ router.post(
         return;
       }
 
-      // Update study total_responses count
-      await supabaseAdmin.rpc("increment_study_responses", { study_id: id });
+      // Update study total_responses count (only for non-preview responses)
+      if (!is_preview) {
+        await supabaseAdmin.rpc("increment_study_responses", { study_id: id });
+
+        // Check if response goal has been reached and auto-complete the study
+        if (study.target_responses && study.target_responses > 0 && study.status === "active") {
+          const newResponseCount = (study.total_responses || 0) + 1;
+          if (newResponseCount >= study.target_responses) {
+            await supabaseAdmin
+              .from("studies")
+              .update({
+                status: "completed",
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", id);
+          }
+        }
+      }
 
       res.status(201).json({
         success: true,
@@ -1362,12 +1653,22 @@ router.delete(
     try {
       const { id, responseId } = req.params;
 
-      // First, fetch the response to get recording URLs
+      // First, fetch the response to get recording URLs and reward status
       const { data: response } = await supabaseAdmin
         .from("study_responses")
-        .select("session_recording_url, screen_recording_url")
+        .select("session_recording_url, screen_recording_url, reward_status, is_preview")
         .eq("id", responseId)
         .maybeSingle();
+
+      // Prevent deletion of responses with rewards - rewards are immutable transactions
+      if (response?.reward_status && response.reward_status !== "none") {
+        res.status(403).json({
+          success: false,
+          message: "Cannot delete response with associated reward. Rewards are immutable financial transactions that must be preserved for audit purposes.",
+          error: "REWARD_IMMUTABLE",
+        });
+        return;
+      }
 
       // Collect file paths to delete from storage
       const filesToDelete: string[] = [];
@@ -1409,8 +1710,10 @@ router.delete(
         return;
       }
 
-      // Decrement study total_responses count
-      await supabaseAdmin.rpc("decrement_study_responses", { study_id: id });
+      // Decrement study total_responses count (only for non-preview responses)
+      if (!response.is_preview) {
+        await supabaseAdmin.rpc("decrement_study_responses", { study_id: id });
+      }
 
       res.json({
         success: true,
@@ -1465,11 +1768,12 @@ router.get(
         return;
       }
 
-      // Get responses
+      // Get responses (exclude preview responses from analytics)
       const { data: responses } = await supabaseAdmin
         .from("study_responses")
         .select("*")
-        .eq("study_id", id);
+        .eq("study_id", id)
+        .or("is_preview.is.null,is_preview.eq.false");
 
       const totalResponses = responses?.length || 0;
       const completedResponses = responses?.filter((r) => r.status === "completed").length || 0;
@@ -1636,7 +1940,7 @@ router.post(
       // Verify study belongs to user and get email template settings
       const { data: study, error: studyError } = await supabaseAdmin
         .from("studies")
-        .select("id, name, goal, product_id, email_subject, email_body, email_logo_type, email_logo_url, products(name, logo_url)")
+        .select("id, name, goal, product_id, email_subject, email_body, email_logo_type, email_logo_url, reward_amount, reward_currency, end_date, target_responses, products(name, logo_url)")
         .eq("id", id)
         .eq("created_by", userId)
         .single();
@@ -1783,6 +2087,20 @@ router.post(
 
         // Send email if requested
         if (send_email) {
+          // Format study details for email template
+          const studyDetails: StudyEmailDetails = {
+            description: study.goal || undefined,
+            rewardAmount: study.reward_amount && study.reward_amount > 0
+              ? `${getCurrencySymbol(study.reward_currency || "USD")}${study.reward_amount.toFixed(2)}`
+              : undefined,
+            endDate: study.end_date
+              ? new Date(study.end_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+              : undefined,
+            responseGoal: study.target_responses
+              ? `${study.target_responses} responses`
+              : undefined,
+          };
+
           const emailResult = await sendStudyInvitationEmail(
             email,
             name || undefined,
@@ -1790,7 +2108,7 @@ router.post(
             product?.name || "Unknown Product",
             inviteToken,
             templateOptions,
-            study.goal || undefined
+            studyDetails
           );
 
           if (!emailResult.success) {

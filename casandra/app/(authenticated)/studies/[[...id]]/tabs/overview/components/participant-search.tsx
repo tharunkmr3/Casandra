@@ -20,6 +20,9 @@ interface ParticipantSearchProps {
   showErrors: boolean;
   onAddTarget: (target: TargetAudienceMember) => void;
   onRemoveTarget: (targetId: string, targetType: "group" | "participant" | "email") => void;
+  onAddNewEmail?: (email: string) => void;
+  totalUniqueParticipants?: number;
+  hasDuplicates?: boolean;
 }
 
 export function ParticipantSearch({
@@ -29,6 +32,9 @@ export function ParticipantSearch({
   showErrors,
   onAddTarget,
   onRemoveTarget,
+  onAddNewEmail,
+  totalUniqueParticipants,
+  hasDuplicates,
 }: ParticipantSearchProps) {
   const searchRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -127,6 +133,14 @@ export function ParticipantSearch({
   }, [highlightedIndex]);
 
   const addTarget = (target: TargetAudienceMember) => {
+    // If adding a new email (not an existing participant), open the add participant panel
+    if (target.type === "email" && onAddNewEmail) {
+      onAddNewEmail(target.email || target.name);
+      setSearchQuery("");
+      setShowSearchResults(false);
+      setHighlightedIndex(-1);
+      return;
+    }
     onAddTarget(target);
     setSearchQuery("");
     setShowSearchResults(false);
@@ -138,6 +152,14 @@ export function ParticipantSearch({
     if (!showSearchResults || searchResults.length === 0) {
       if (e.key === "Enter" && isEmailQuery && !emailAlreadyAdded && !participantWithEmail) {
         e.preventDefault();
+        // If adding a new email, open the add participant panel
+        if (onAddNewEmail) {
+          onAddNewEmail(trimmedQuery);
+          setSearchQuery("");
+          setShowSearchResults(false);
+          setHighlightedIndex(-1);
+          return;
+        }
         addTarget({
           id: `email-${trimmedQuery}`,
           type: "email",
@@ -211,7 +233,8 @@ export function ParticipantSearch({
         {showSearchResults && searchResults.length > 0 && (
           <div
             ref={dropdownRef}
-            className="absolute top-full left-0 right-0 mt-1 bg-background dark:bg-muted border-[0.5px] border-border rounded-lg shadow-lg z-50 max-h-48 overflow-auto"
+            className="absolute top-full left-0 right-0 mt-1 bg-background dark:bg-muted border-[0.5px] border-border rounded-lg shadow-xl z-[100] max-h-[160px] overflow-auto"
+            style={{ boxShadow: "0 10px 40px -10px rgba(0,0,0,0.5)" }}
           >
             {searchResults.map((result, index) => (
               <button
@@ -254,7 +277,7 @@ export function ParticipantSearch({
                   {result.type === "email" ? (
                     <>
                       <p className="text-xs truncate">Add &quot;{result.email}&quot;</p>
-                      <p className="text-[11px] text-muted-foreground">Invite via email</p>
+                      <p className="text-[11px] text-muted-foreground">Add as new participant</p>
                     </>
                   ) : (
                     <>
@@ -286,9 +309,6 @@ export function ParticipantSearch({
               {target.type === "group" && target.color && (
                 <div className="size-2 rounded-full" style={{ backgroundColor: target.color }} />
               )}
-              {target.type === "email" && (
-                <HugeiconsIcon icon={Mail01Icon} size={10} className="text-muted-foreground" />
-              )}
               <span>{target.name}</span>
               <button
                 type="button"
@@ -313,7 +333,12 @@ export function ParticipantSearch({
           Please select at least one group, participant, or email
         </p>
       ) : selectedTargets.length > 0 ? (
-        <p className="text-[11px] text-muted-foreground mt-1.5">{selectedTargets.length} selected</p>
+        <p className="text-[11px] text-muted-foreground mt-1.5">
+          {selectedTargets.length} selected
+          {totalUniqueParticipants !== undefined && hasDuplicates && (
+            <span> · {totalUniqueParticipants} unique participants</span>
+          )}
+        </p>
       ) : null}
     </div>
   );

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import gsap from "gsap";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Copy01Icon, Tick02Icon, ArrowReloadHorizontalIcon, PencilEdit01Icon } from "@hugeicons/core-free-icons";
+import { Copy01Icon, Tick02Icon, ArrowReloadHorizontalIcon, PencilEdit01Icon, UserMultiple02Icon, SquareLock02Icon, SquareUnlock02Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -20,11 +20,12 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CodeEditor } from "@/components/ui/code-editor";
 import { cn } from "@/lib/utils";
-import type { Study } from "@/lib/api";
+import { api, type Study, type Participant } from "@/lib/api";
 import { useOverviewForm } from "./hooks";
 import { ParticipantSearch } from "./components";
+import { AddParticipantPanel } from "@/components/participants/add-participant-panel";
 
-import { CURRENCIES, getCurrencySymbol, formatCurrency } from "@/lib/currencies";
+import { CURRENCIES, getCurrencySymbol } from "@/lib/currencies";
 
 type EmailLogoType = "global" | "product" | "custom";
 
@@ -37,6 +38,9 @@ const TEMPLATE_VARIABLES = [
   { name: "Study Link", variable: "{{study_url}}" },
   { name: "Participant Name", variable: "{{participant_name}}" },
   { name: "Sender Name", variable: "{{sender_name}}" },
+  { name: "Reward Amount", variable: "{{reward_amount}}" },
+  { name: "End Date", variable: "{{end_date}}" },
+  { name: "Response Goal", variable: "{{response_goal}}" },
 ];
 
 type EndCondition = "none" | "end_date" | "min_responses" | "either";
@@ -45,15 +49,89 @@ interface OverviewTabProps {
   study: Study;
   onUpdate: () => void;
   autoStart?: boolean;
+  autoPublish?: boolean;
+  autoInviteAll?: boolean;
+  autoInviteNew?: boolean;
   onStartComplete?: (success: boolean) => void;
+  onPublishComplete?: (success: boolean) => void;
+  onInviteComplete?: (success: boolean) => void;
   onSectionChange?: (section: "participants" | "email" | "configuration" | "rewards") => void;
+  onEstimatedCostChange?: (cost: number) => void;
+  onHasChangesChange?: (hasChanges: boolean) => void;
+  onHasNewParticipantsChange?: (hasNew: boolean) => void;
+  onAnonymousAccessChange?: (isAnonymous: boolean) => void;
 }
 
-export function OverviewTab({ study, onUpdate, autoStart, onStartComplete, onSectionChange }: OverviewTabProps) {
+export function OverviewTab({
+  study,
+  onUpdate,
+  autoStart,
+  autoPublish,
+  autoInviteAll,
+  autoInviteNew,
+  onStartComplete,
+  onPublishComplete,
+  onInviteComplete,
+  onSectionChange,
+  onEstimatedCostChange,
+  onHasChangesChange,
+  onHasNewParticipantsChange,
+  onAnonymousAccessChange,
+}: OverviewTabProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const hasAnimated = useRef(false);
   const [emailActiveView, setEmailActiveView] = useState<"preview" | "code">("preview");
   const [copiedVariable, setCopiedVariable] = useState<string | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState<"study" | "preview" | null>(null);
+
+  // Add participant panel state
+  const [showAddParticipantPanel, setShowAddParticipantPanel] = useState(false);
+  const [existingParticipants, setExistingParticipants] = useState<Participant[]>([]);
+  const [pendingEmail, setPendingEmail] = useState<string>("");
+
+  // Fetch existing participants when panel opens
+  const fetchExistingParticipants = useCallback(async () => {
+    try {
+      const response = await api.getParticipants({ limit: 500 });
+      if (response.success && response.data) {
+        setExistingParticipants(response.data.items);
+      }
+    } catch {
+      // Handle error silently
+    }
+  }, []);
+
+  // Handle adding new email - opens the add participant panel
+  const handleAddNewEmail = (email: string) => {
+    setPendingEmail(email);
+    fetchExistingParticipants();
+    setShowAddParticipantPanel(true);
+  };
+
+  // Handle successful participant creation
+  const handleParticipantSuccess = async () => {
+    // Fetch the newly created participant and add to targets
+    try {
+      const response = await api.getParticipants({ limit: 500 });
+      if (response.success && response.data && pendingEmail) {
+        const newParticipant = response.data.items.find(
+          (p) => p.email.toLowerCase() === pendingEmail.toLowerCase()
+        );
+        if (newParticipant) {
+          addTarget({
+            id: newParticipant.id,
+            type: "participant",
+            name: newParticipant.full_name || newParticipant.email,
+            email: newParticipant.email,
+          });
+        }
+      }
+    } catch {
+      // Handle error silently
+    }
+    setShowAddParticipantPanel(false);
+    setPendingEmail("");
+  };
 
   // Track visible sections with IntersectionObserver
   useEffect(() => {
@@ -61,9 +139,9 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete, onSec
 
     const sections = [
       { id: "section-participants", name: "participants" as const },
-      { id: "section-email", name: "email" as const },
       { id: "section-configuration", name: "configuration" as const },
       { id: "section-rewards", name: "rewards" as const },
+      { id: "section-email", name: "email" as const },
     ];
 
     const observerCallback: IntersectionObserverCallback = (entries) => {
@@ -104,21 +182,34 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete, onSec
     }
   };
 
+  const handleCopyUrl = async (url: string, type: "study" | "preview") => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(type);
+      setTimeout(() => setCopiedUrl(null), 2000);
+    } catch {
+      // Silent fail
+    }
+  };
+
   const {
     formData,
     groups,
     participants,
     userSettings,
-    linkCopied,
     showErrors,
+    studyLink,
+    previewLink,
+    totalParticipants,
     estimatedCost,
+    hasDuplicates,
     effectiveEmailSubject,
     effectiveEmailBody,
     effectiveEmailLogoUrl,
     defaultEmailSubject,
     defaultEmailBody,
+    validationErrors,
     updateFormData,
-    handleCopyLink,
     addTarget,
     removeTarget,
     resetEmailTemplate,
@@ -126,8 +217,21 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete, onSec
     study,
     onUpdate,
     autoStart,
+    autoPublish,
+    autoInviteAll,
+    autoInviteNew,
     onStartComplete,
+    onPublishComplete,
+    onInviteComplete,
+    onHasChangesChange,
+    onHasNewParticipantsChange,
+    onAnonymousAccessChange,
   });
+
+  // Report estimated cost to parent
+  useEffect(() => {
+    onEstimatedCostChange?.(estimatedCost);
+  }, [estimatedCost, onEstimatedCostChange]);
 
   const hasEmailCustomizations = formData.email_logo_type !== "global" || formData.email_logo_url || formData.email_subject || formData.email_body;
 
@@ -155,29 +259,383 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete, onSec
     "h-8 text-xs border-[0.5px] border-border bg-muted/40 dark:bg-white/5 w-[160px]";
   const labelClassName = "text-muted-foreground";
 
+  const isRewardsLocked = !!study.first_published_at;
+
   return (
     <div ref={contentRef} className="p-6 max-w-3xl mx-auto text-[13px]">
       <div className="space-y-16">
-        {/* Section 1: Participants */}
-        <section id="section-participants" className="animate-item scroll-mt-6">
+        {/* Section 1: Participants & URLs */}
+        <section id="section-participants" className="animate-item scroll-mt-6 relative z-20">
           <div className="flex items-center justify-between mb-4 pb-3">
-            <h2 className="text-base font-semibold">Participants</h2>
+            <h2 className="text-base font-semibold">Access & Participants</h2>
           </div>
-          <div className="flex items-start justify-between gap-4">
-            <ParticipantSearch
-              groups={groups}
-              participants={participants}
-              selectedTargets={formData.selected_targets}
-              showErrors={showErrors}
-              onAddTarget={addTarget}
-              onRemoveTarget={removeTarget}
-            />
+
+          <div className="space-y-4">
+            {/* URLs with Access Controls */}
+            <div className="space-y-3">
+              {/* Test URL */}
+              <div className="p-3 rounded-lg bg-muted/40 dark:bg-white/5 border-[0.5px] border-border space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className="w-2 h-2 rounded-full bg-orange-500" />
+                    <span className="text-xs font-medium">Test URL</span>
+                  </div>
+                  <span className="text-xs text-muted-foreground">Anyone with URL</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <p className="flex-1 text-xs font-mono text-muted-foreground truncate">{previewLink}</p>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        onClick={() => handleCopyUrl(previewLink, "preview")}
+                        className="w-7 h-7 flex items-center justify-center rounded hover:bg-muted transition-colors cursor-pointer shrink-0"
+                      >
+                        <HugeiconsIcon
+                          icon={copiedUrl === "preview" ? Tick02Icon : Copy01Icon}
+                          size={14}
+                          className={cn(
+                            "transition-colors",
+                            copiedUrl === "preview" ? "text-green-500" : "text-muted-foreground"
+                          )}
+                        />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="left">
+                      <p>{copiedUrl === "preview" ? "Copied!" : "Copy URL"}</p>
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+                <p className="text-[10px] text-muted-foreground">Responses from test URL are not included in insights.</p>
+              </div>
+
+              {/* Live URL */}
+              <div className="p-3 rounded-lg bg-muted/40 dark:bg-white/5 border-[0.5px] border-border space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className="w-2 h-2 rounded-full bg-green-500" />
+                    <span className="text-xs font-medium">Live URL</span>
+                  </div>
+                  <Select
+                    value={formData.allow_anonymous_participation ? "anyone" : "invited"}
+                    onValueChange={(value) => updateFormData("allow_anonymous_participation", value === "anyone")}
+                  >
+                    <SelectTrigger className="w-[140px] h-7 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="anyone">Anyone with URL</SelectItem>
+                      <SelectItem value="invited">Only Invited</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <p className="flex-1 text-xs font-mono text-muted-foreground truncate">{studyLink}</p>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        onClick={() => handleCopyUrl(studyLink, "study")}
+                        className="w-7 h-7 flex items-center justify-center rounded hover:bg-muted transition-colors cursor-pointer shrink-0"
+                      >
+                        <HugeiconsIcon
+                          icon={copiedUrl === "study" ? Tick02Icon : Copy01Icon}
+                          size={14}
+                          className={cn(
+                            "transition-colors",
+                            copiedUrl === "study" ? "text-green-500" : "text-muted-foreground"
+                          )}
+                        />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="left">
+                      <p>{copiedUrl === "study" ? "Copied!" : "Copy URL"}</p>
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+              </div>
+            </div>
+
+            {/* Participants Section - shown when "Only Invited" is selected */}
+            {!formData.allow_anonymous_participation && (
+              <div className="pt-3 border-t border-border/50">
+                <div className="flex items-center gap-2 mb-3">
+                  <HugeiconsIcon icon={UserMultiple02Icon} size={14} className="text-muted-foreground" />
+                  <span className="text-xs font-medium">Invited Participants</span>
+                </div>
+                <ParticipantSearch
+                  groups={groups}
+                  participants={participants}
+                  selectedTargets={formData.selected_targets}
+                  showErrors={showErrors}
+                  onAddTarget={addTarget}
+                  onRemoveTarget={removeTarget}
+                  onAddNewEmail={handleAddNewEmail}
+                  totalUniqueParticipants={totalParticipants}
+                  hasDuplicates={hasDuplicates}
+                />
+              </div>
+            )}
           </div>
         </section>
 
         <Separator className="my-10" />
 
-        {/* Section 2: Invitation Template */}
+        {/* Section 2: Configuration */}
+        <section id="section-configuration" className="animate-item scroll-mt-6 relative z-10">
+          <div className="flex items-center justify-between mb-4 pb-3">
+            <h2 className="text-base font-semibold">Configuration</h2>
+          </div>
+
+          <div className="space-y-3">
+            {/* Session Recording */}
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <span className={labelClassName}>Session recording</span>
+                <p className="text-[10px] text-muted-foreground">
+                  {formData.recording_type === "session_replay"
+                    ? "Captures interactions automatically (DOM, clicks, scrolls)"
+                    : formData.recording_type === "screen_recording"
+                    ? "Records the screen (requires participant permission)"
+                    : "No recording"}
+                </p>
+              </div>
+              <Select
+                value={formData.recording_type}
+                onValueChange={(value) => updateFormData("recording_type", value as "none" | "session_replay" | "screen_recording")}
+              >
+                <SelectTrigger className={selectTriggerClassName}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="session_replay">Session Replay</SelectItem>
+                  <SelectItem value="screen_recording">Screen Recording</SelectItem>
+                  <SelectItem value="none">None</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* End Condition */}
+            <div className="flex items-center justify-between">
+              <span className={labelClassName}>Unpublish the study when</span>
+              <Select
+                value={formData.end_condition}
+                onValueChange={(value) => updateFormData("end_condition", value as EndCondition)}
+              >
+                <SelectTrigger className={selectTriggerClassName}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Manually</SelectItem>
+                  <SelectItem value="end_date">By date</SelectItem>
+                  <SelectItem value="min_responses">By response count</SelectItem>
+                  <SelectItem value="either">One of the above</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Response Goal - shown for min_responses or either */}
+            {(formData.end_condition === "min_responses" || formData.end_condition === "either") && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className={labelClassName}>Response goal</span>
+                  <div className="flex items-center gap-2">
+                    {/* Show current progress */}
+                    {study.total_responses !== undefined && study.total_responses > 0 && (
+                      <span className={cn(
+                        "text-xs",
+                        formData.target_responses && study.total_responses >= formData.target_responses
+                          ? "text-green-600 dark:text-green-400 font-medium"
+                          : "text-muted-foreground"
+                      )}>
+                        {study.total_responses}{formData.target_responses ? `/${formData.target_responses}` : ""} collected
+                      </span>
+                    )}
+                    <Input
+                      type="number"
+                      min="1"
+                      value={formData.target_responses || ""}
+                      onChange={(e) =>
+                        updateFormData(
+                          "target_responses",
+                          e.target.value ? parseInt(e.target.value) : null
+                        )
+                      }
+                      placeholder="e.g., 50"
+                      className={cn(
+                        inputClassName,
+                        validationErrors.target_responses && "border-red-500 focus-visible:ring-red-500"
+                      )}
+                    />
+                  </div>
+                </div>
+                {validationErrors.target_responses && (
+                  <p className="text-xs text-red-500 text-right">{validationErrors.target_responses}</p>
+                )}
+              </div>
+            )}
+
+            {/* End Date - shown for end_date or either */}
+            {(formData.end_condition === "end_date" || formData.end_condition === "either") && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className={labelClassName}>End date</span>
+                  <DatePicker
+                    value={formData.end_date}
+                    onChange={(date) => updateFormData("end_date", date)}
+                    placeholder="Select date"
+                    minDate={new Date()}
+                    className={cn(
+                      "w-[160px]",
+                      validationErrors.end_date && "[&>button]:border-red-500"
+                    )}
+                  />
+                </div>
+                {validationErrors.end_date && (
+                  <p className="text-xs text-red-500 text-right">{validationErrors.end_date}</p>
+                )}
+              </div>
+            )}
+
+            {/* Ask for Availability */}
+            <div className="flex items-center justify-between">
+              <span className={labelClassName}>Ask for interview availability</span>
+              <Switch
+                checked={formData.ask_for_availability}
+                onCheckedChange={(checked) => updateFormData("ask_for_availability", checked)}
+                className="cursor-pointer"
+              />
+            </div>
+
+            {/* Allow Anonymous Participation */}
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <span className={labelClassName}>Allow anonymous participation</span>
+                <p className="text-[10px] text-muted-foreground">
+                  When enabled, anyone with the link can take this study
+                </p>
+              </div>
+              <Switch
+                checked={formData.allow_anonymous_participation}
+                onCheckedChange={(checked) => updateFormData("allow_anonymous_participation", checked)}
+                className="cursor-pointer"
+              />
+            </div>
+          </div>
+        </section>
+
+        <Separator className="my-10" />
+
+        {/* Section 3: Rewards */}
+        <section id="section-rewards" className="animate-item scroll-mt-6">
+          <div className="flex items-center justify-between mb-4 pb-3">
+            <h2 className="text-base font-semibold">Rewards</h2>
+          </div>
+
+          <div className="space-y-3">
+            {/* Locked rewards notice */}
+            {isRewardsLocked && (
+              <div className="px-3 py-2 bg-muted/50 border-[0.5px] border-border rounded-md">
+                <p className="text-xs text-muted-foreground">
+                  Reward amount is locked after first publish. This ensures consistency for all participants.
+                </p>
+              </div>
+            )}
+
+            {/* Participant Reward */}
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-1.5">
+                  <span className={labelClassName}>Participant reward</span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="cursor-default">
+                        <HugeiconsIcon
+                          icon={isRewardsLocked ? SquareLock02Icon : SquareUnlock02Icon}
+                          size={14}
+                          className={cn(
+                            "transition-colors",
+                            isRewardsLocked ? "text-orange-500" : "text-muted-foreground/50"
+                          )}
+                        />
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p>{isRewardsLocked ? "Locked after first publish" : "Editable until first publish"}</p>
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+                <p className="text-[10px] text-muted-foreground">
+                  Set to 0 for no reward
+                </p>
+              </div>
+              <div className="flex items-stretch">
+                <div className="relative flex">
+                  <span className={cn(
+                    "absolute left-2.5 top-1/2 -translate-y-1/2 text-xs z-10",
+                    isRewardsLocked ? "text-muted-foreground/50" : "text-muted-foreground"
+                  )}>
+                    {getCurrencySymbol(formData.reward_currency)}
+                  </span>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formData.reward_amount && formData.reward_amount > 0 ? formData.reward_amount : ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const num = val === "" ? 0 : parseFloat(val);
+                      updateFormData("reward_amount", num);
+                    }}
+                    className={cn(inputClassName, "w-[80px] pl-6 rounded-r-none border-r-0")}
+                    placeholder="0"
+                    disabled={isRewardsLocked}
+                  />
+                </div>
+                <Select
+                  value={formData.reward_currency}
+                  onValueChange={(value) => updateFormData("reward_currency", value)}
+                  disabled={isRewardsLocked}
+                >
+                  <SelectTrigger
+                    className={cn(
+                      "text-xs border-[0.5px] border-border bg-muted/40 dark:bg-white/5 w-[80px] h-8! rounded-l-none",
+                      isRewardsLocked && "opacity-50 cursor-not-allowed"
+                    )}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-[300px]">
+                    {CURRENCIES.map((currency) => (
+                      <SelectItem key={currency.code} value={currency.code}>
+                        {currency.code}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Auto-approve Rewards */}
+            {formData.reward_amount !== null && formData.reward_amount > 0 && (
+              <div className="flex items-center justify-between">
+                <div className="space-y-0.5">
+                  <span className={labelClassName}>Auto-approve rewards</span>
+                  <p className="text-[10px] text-muted-foreground">
+                    Automatically approve rewards when participant completes the study
+                  </p>
+                </div>
+                <Switch
+                  checked={formData.auto_approve_rewards}
+                  onCheckedChange={(checked) => updateFormData("auto_approve_rewards", checked)}
+                  className="cursor-pointer"
+                />
+              </div>
+            )}
+          </div>
+        </section>
+
+        <Separator className="my-10" />
+
+        {/* Section 4: Invitation Template */}
         <section id="section-email" className="animate-item scroll-mt-6">
           <div className="flex items-center justify-between mb-4 pb-3">
             <div>
@@ -271,6 +729,35 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete, onSec
                       const logoImageHtml = effectiveEmailLogoUrl
                         ? `<img src="${effectiveEmailLogoUrl}" alt="${study.product?.name || "Product"}" style="max-height: 40px; max-width: 180px; object-fit: contain;" />`
                         : `<span style="font-size: 15px; font-weight: 600; color: #18181b; letter-spacing: -0.01em;">${study.product?.name || "Product"}</span>`;
+
+                      // Format reward amount as styled HTML block
+                      const rewardHtml = formData.reward_amount && formData.reward_amount > 0
+                        ? `<table width="100%" cellpadding="0" cellspacing="0" style="background-color: #ecfdf5; border-radius: 12px; margin-bottom: 16px; border: 1px solid #d1fae5;">
+                            <tr>
+                              <td style="padding: 16px 20px;">
+                                <table width="100%" cellpadding="0" cellspacing="0">
+                                  <tr>
+                                    <td style="vertical-align: middle;">
+                                      <p style="margin: 0; font-size: 15px; font-weight: 600; color: #065f46;">🎁 Earn ${getCurrencySymbol(formData.reward_currency)}${formData.reward_amount.toFixed(2)}</p>
+                                      <p style="margin: 4px 0 0 0; font-size: 13px; color: #047857;">Complete this study to receive your reward</p>
+                                    </td>
+                                  </tr>
+                                </table>
+                              </td>
+                            </tr>
+                          </table>`
+                        : "";
+
+                      // Format end date as urgency message
+                      const endDateHtml = formData.end_date
+                        ? `<p style="margin: 0 0 8px 0; font-size: 13px; color: #dc2626; text-align: center;">⏰ Study closes on ${formData.end_date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} — participate before it ends!</p>`
+                        : "";
+
+                      // Format response goal as scarcity message
+                      const responseGoalHtml = formData.target_responses
+                        ? `<p style="margin: 0 0 8px 0; font-size: 13px; color: #7c3aed; text-align: center;">📊 Limited to ${formData.target_responses} responses — secure your spot now!</p>`
+                        : "";
+
                       return effectiveEmailBody
                         .replace(/\{\{logo_image\}\}/gi, logoImageHtml)
                         .replace(/\{\{logo_url\}\}/gi, effectiveEmailLogoUrl || "")
@@ -280,7 +767,10 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete, onSec
                         .replace(/\{\{participant_name\}\}/gi, "Participant")
                         .replace(/\{\{participant_email\}\}/gi, "participant@example.com")
                         .replace(/\{\{sender_name\}\}/gi, "The Research Team")
-                        .replace(/\{\{product_name\}\}/gi, study.product?.name || "Product");
+                        .replace(/\{\{product_name\}\}/gi, study.product?.name || "Product")
+                        .replace(/\{\{reward_amount\}\}/gi, rewardHtml)
+                        .replace(/\{\{end_date\}\}/gi, endDateHtml)
+                        .replace(/\{\{response_goal\}\}/gi, responseGoalHtml);
                     })()
                   }}
                 />
@@ -354,229 +844,31 @@ export function OverviewTab({ study, onUpdate, autoStart, onStartComplete, onSec
             </div>
           </div>
         </section>
-
-        <Separator className="my-10" />
-
-        {/* Section 3: Configuration */}
-        <section id="section-configuration" className="animate-item scroll-mt-6">
-          <div className="flex items-center justify-between mb-4 pb-3">
-            <h2 className="text-base font-semibold">Configuration</h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2 text-xs text-blue-500 hover:text-blue-400 hover:bg-blue-500/10 cursor-pointer gap-1.5"
-              onClick={handleCopyLink}
-            >
-              <HugeiconsIcon
-                icon={linkCopied ? Tick02Icon : Copy01Icon}
-                size={14}
-                strokeWidth={2}
-              />
-              {linkCopied ? "Copied!" : "Copy link"}
-            </Button>
-          </div>
-
-          <div className="space-y-3">
-            {/* Session Recording */}
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <span className={labelClassName}>Session recording</span>
-                <p className="text-[10px] text-muted-foreground">
-                  {formData.recording_type === "session_replay"
-                    ? "Captures interactions automatically (DOM, clicks, scrolls)"
-                    : formData.recording_type === "screen_recording"
-                    ? "Records the screen (requires participant permission)"
-                    : "No recording"}
-                </p>
-              </div>
-              <Select
-                value={formData.recording_type}
-                onValueChange={(value) => updateFormData("recording_type", value as "none" | "session_replay" | "screen_recording")}
-              >
-                <SelectTrigger className={selectTriggerClassName}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="session_replay">Session Replay</SelectItem>
-                  <SelectItem value="screen_recording">Screen Recording</SelectItem>
-                  <SelectItem value="none">None</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* End Condition */}
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <span className={labelClassName}>Automatically end study when it reaches</span>
-                <p className="text-[10px] text-muted-foreground">
-                  {formData.end_condition === "none"
-                    ? "Study will run until manually ended"
-                    : "Study will automatically end based on selection"}
-                </p>
-              </div>
-              <Select
-                value={formData.end_condition}
-                onValueChange={(value) => updateFormData("end_condition", value as EndCondition)}
-              >
-                <SelectTrigger className={selectTriggerClassName}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Never ends</SelectItem>
-                  <SelectItem value="end_date">End Date</SelectItem>
-                  <SelectItem value="min_responses">Min Responses</SelectItem>
-                  <SelectItem value="either">Either</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Minimum Responses - hidden when never ends */}
-            {formData.end_condition !== "none" && (
-              <div className="flex items-center justify-between">
-                <span className={labelClassName}>Minimum responses needed</span>
-                <Input
-                  type="number"
-                  min="1"
-                  value={formData.target_responses || ""}
-                  onChange={(e) =>
-                    updateFormData(
-                      "target_responses",
-                      e.target.value ? parseInt(e.target.value) : null
-                    )
-                  }
-                  placeholder="e.g., 50"
-                  className={inputClassName}
-                />
-              </div>
-            )}
-
-            {/* End Date - hidden when never ends */}
-            {formData.end_condition !== "none" && (
-              <div className="flex items-center justify-between">
-                <span className={labelClassName}>Study end date</span>
-                <DatePicker
-                  value={formData.end_date}
-                  onChange={(date) => updateFormData("end_date", date)}
-                  placeholder="Select date"
-                  minDate={new Date()}
-                  className="w-[160px]"
-                />
-              </div>
-            )}
-
-            {/* Ask for Availability */}
-            <div className="flex items-center justify-between">
-              <span className={labelClassName}>Ask for interview availability</span>
-              <Switch
-                checked={formData.ask_for_availability}
-                onCheckedChange={(checked) => updateFormData("ask_for_availability", checked)}
-                className="cursor-pointer"
-              />
-            </div>
-
-            {/* Allow Anonymous Participation */}
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <span className={labelClassName}>Allow anonymous participation</span>
-                <p className="text-[10px] text-muted-foreground">
-                  When enabled, anyone with the link can take this study
-                </p>
-              </div>
-              <Switch
-                checked={formData.allow_anonymous_participation}
-                onCheckedChange={(checked) => updateFormData("allow_anonymous_participation", checked)}
-                className="cursor-pointer"
-              />
-            </div>
-          </div>
-        </section>
-
-        <Separator className="my-10" />
-
-        {/* Section 4: Rewards */}
-        <section id="section-rewards" className="animate-item scroll-mt-6">
-          <div className="flex items-center justify-between mb-4 pb-3">
-            <h2 className="text-base font-semibold">Rewards</h2>
-          </div>
-
-          <div className="space-y-3">
-            {/* Participant Reward */}
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <span className={labelClassName}>Participant reward</span>
-                <p className="text-[10px] text-muted-foreground">
-                  Set to 0 for no reward
-                </p>
-              </div>
-              <div className="flex items-stretch">
-                <div className="relative flex">
-                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground z-10">
-                    {getCurrencySymbol(formData.reward_currency)}
-                  </span>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={formData.reward_amount ?? 0}
-                    onChange={(e) =>
-                      updateFormData(
-                        "reward_amount",
-                        e.target.value ? parseFloat(e.target.value) : 0
-                      )
-                    }
-                    className={cn(inputClassName, "w-[80px] pl-6 rounded-r-none border-r-0")}
-                    placeholder="0.00"
-                  />
-                </div>
-                <Select
-                  value={formData.reward_currency}
-                  onValueChange={(value) => updateFormData("reward_currency", value)}
-                >
-                  <SelectTrigger
-                    className="text-xs border-[0.5px] border-border bg-muted/40 dark:bg-white/5 w-[80px] h-8! rounded-l-none"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-[300px]">
-                    {CURRENCIES.map((currency) => (
-                      <SelectItem key={currency.code} value={currency.code}>
-                        {currency.code}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {/* Auto-approve Rewards */}
-            {formData.reward_amount && formData.reward_amount > 0 && (
-              <div className="flex items-center justify-between">
-                <div className="space-y-0.5">
-                  <span className={labelClassName}>Auto-approve rewards</span>
-                  <p className="text-[10px] text-muted-foreground">
-                    Automatically approve rewards when participant completes the study
-                  </p>
-                </div>
-                <Switch
-                  checked={formData.auto_approve_rewards}
-                  onCheckedChange={(checked) => updateFormData("auto_approve_rewards", checked)}
-                  className="cursor-pointer"
-                />
-              </div>
-            )}
-
-            {/* Total Estimated Cost */}
-            <div className="flex items-center justify-between">
-              <span className={labelClassName}>Total estimated cost</span>
-              <span className="text-lg text-muted-foreground">
-                {!formData.reward_amount || formData.reward_amount === 0
-                  ? "—"
-                  : formatCurrency(estimatedCost, formData.reward_currency)}
-              </span>
-            </div>
-          </div>
-        </section>
       </div>
+
+      {/* Add Participant Panel - Fixed position to appear on top of configuration panel */}
+      {showAddParticipantPanel && (
+        <div className="fixed inset-0 z-[250] flex">
+          <div
+            className="flex-1 bg-black/50"
+            onClick={() => {
+              setShowAddParticipantPanel(false);
+              setPendingEmail("");
+            }}
+          />
+          <AddParticipantPanel
+            isOpen={showAddParticipantPanel}
+            onClose={() => {
+              setShowAddParticipantPanel(false);
+              setPendingEmail("");
+            }}
+            onSuccess={handleParticipantSuccess}
+            groups={groups}
+            existingParticipants={existingParticipants}
+            initialEmail={pendingEmail}
+          />
+        </div>
+      )}
     </div>
   );
 }

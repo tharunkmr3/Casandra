@@ -30,6 +30,7 @@ interface ResponsesToolbarProps {
   questions: QuestionInfo[];
   searchInput: string;
   statusFilter: string;
+  responseTypeFilter: "all" | "participant" | "test";
   totalResponses: number;
   selectedCount: number;
   isLoading: boolean;
@@ -37,9 +38,12 @@ interface ResponsesToolbarProps {
   hasResponses: boolean;
   hasRewards: boolean;
   selectedHavePendingRewards: boolean;
+  selectedHaveRewards: boolean;
+  allSelectedHaveRewards: boolean;
   isApprovingRewards: boolean;
   onSearchChange: (value: string) => void;
   onStatusChange: (status: string) => void;
+  onResponseTypeChange: (type: "all" | "participant" | "test") => void;
   onBulkDelete: () => void;
   onApproveRewards: () => void;
   onClearSelection: () => void;
@@ -54,11 +58,18 @@ const STATUS_TABS = [
   { value: "abandoned", label: "Abandoned" },
 ];
 
+const RESPONSE_TYPE_TABS = [
+  { value: "participant" as const, label: "Participants" },
+  { value: "test" as const, label: "Test" },
+  { value: "all" as const, label: "All" },
+];
+
 export function ResponsesToolbar({
   table,
   questions,
   searchInput,
   statusFilter,
+  responseTypeFilter,
   totalResponses,
   selectedCount,
   isLoading,
@@ -66,9 +77,12 @@ export function ResponsesToolbar({
   hasResponses,
   hasRewards,
   selectedHavePendingRewards,
+  selectedHaveRewards,
+  allSelectedHaveRewards,
   isApprovingRewards,
   onSearchChange,
   onStatusChange,
+  onResponseTypeChange,
   onBulkDelete,
   onApproveRewards,
   onClearSelection,
@@ -102,6 +116,27 @@ export function ResponsesToolbar({
           className="bg-transparent border-none outline-none text-xs text-foreground placeholder:text-muted-foreground ml-1.5 w-full"
         />
       </div>
+
+      {/* Response type toggle */}
+      <div className="flex items-center border-[0.5px] border-border rounded-sm overflow-hidden">
+        {RESPONSE_TYPE_TABS.map((tab) => (
+          <button
+            key={tab.value}
+            onClick={() => onResponseTypeChange(tab.value)}
+            className={cn(
+              "px-2.5 py-1 text-xs transition-colors cursor-pointer",
+              responseTypeFilter === tab.value
+                ? "bg-foreground/10 text-foreground"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Divider */}
+      <div className="h-5 w-px bg-border" />
 
       {/* Tab-style status filter */}
       <div className="flex items-center">
@@ -137,15 +172,32 @@ export function ResponsesToolbar({
               {isApprovingRewards ? "Approving..." : "Approve Rewards"}
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 text-destructive hover:text-destructive cursor-pointer"
-            onClick={onBulkDelete}
-          >
-            <HugeiconsIcon icon={Delete02Icon} size={14} className="mr-1" />
-            Delete
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={cn(
+                    "h-7 cursor-pointer",
+                    allSelectedHaveRewards
+                      ? "text-muted-foreground hover:text-muted-foreground opacity-50 cursor-not-allowed"
+                      : "text-destructive hover:text-destructive"
+                  )}
+                  onClick={onBulkDelete}
+                  disabled={allSelectedHaveRewards}
+                >
+                  <HugeiconsIcon icon={Delete02Icon} size={14} className="mr-1" />
+                  Delete
+                </Button>
+              </span>
+            </TooltipTrigger>
+            {allSelectedHaveRewards && (
+              <TooltipContent side="bottom">
+                Cannot delete responses with rewards
+              </TooltipContent>
+            )}
+          </Tooltip>
           <Button variant="ghost" size="sm" className="h-7 cursor-pointer" onClick={onClearSelection}>
             <HugeiconsIcon icon={Cancel01Icon} size={14} />
           </Button>

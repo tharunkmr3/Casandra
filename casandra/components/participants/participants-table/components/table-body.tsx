@@ -28,7 +28,7 @@ export function TableBody({ rows }: TableBodyProps) {
             {visibleCells.map((cell, cellIndex) => {
               const isFirstColumn = cell.column.id === "rowNumber";
               const isLastColumn = cellIndex === visibleCells.length - 1;
-              const isEditableCell = !["rowNumber", "email", "products", "tests", "earnings"].includes(
+              const isEditableCell = !["rowNumber", "products", "tests"].includes(
                 cell.column.id
               );
               return (

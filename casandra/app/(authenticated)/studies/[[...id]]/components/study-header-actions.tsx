@@ -5,11 +5,13 @@ import {
   Delete02Icon,
   MoreHorizontalIcon,
   Edit02Icon,
-  Link01Icon,
   Copy01Icon,
   ArrowTurnBackwardIcon,
   Settings03Icon,
   PlayIcon,
+  FlowIcon,
+  Message01Icon,
+  Chart01Icon,
 } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,7 +41,6 @@ interface StudyHeaderActionsProps {
   onTabChange: (tab: string) => void;
   onProductSearchChange: (value: string) => void;
   onPreview: () => void;
-  onCopyLink: () => void;
   onRename: () => void;
   onDuplicate: () => void;
   onMoveStudy: (productId: string) => void;
@@ -56,7 +57,6 @@ export function StudyHeaderActions({
   onTabChange,
   onProductSearchChange,
   onPreview,
-  onCopyLink,
   onRename,
   onDuplicate,
   onMoveStudy,
@@ -70,21 +70,22 @@ export function StudyHeaderActions({
   return (
     <div className="flex items-center gap-3">
       {/* Toggle group tabs in header */}
-      <div className="flex items-center bg-muted/50 dark:bg-muted/30 rounded-md p-0.5 border-[0.5px] border-neutral-700 gap-px">
+      <div className="flex items-center dark:bg-input/30 rounded-md p-0.5 border-[0.5px] border-border gap-px">
         {[
-          { value: "task-flow", label: "Task Flow" },
-          { value: "responses", label: "Responses" },
-          { value: "insights", label: "Insights" },
+          { value: "task-flow", label: "Task Flow", icon: FlowIcon },
+          { value: "responses", label: "Responses", icon: Message01Icon },
+          { value: "insights", label: "Insights", icon: Chart01Icon },
         ].map((tab) => (
           <button
             key={tab.value}
             onClick={() => onTabChange(tab.value)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-[5px] transition-all cursor-pointer hover:bg-neutral-700/50 ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-[5px] transition-all cursor-pointer hover:bg-neutral-700/50 ${
               activeTab === tab.value
                 ? "bg-background dark:bg-neutral-700 text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
+            <HugeiconsIcon icon={tab.icon} size={14} strokeWidth={2} />
             {tab.label}
           </button>
         ))}
@@ -119,10 +120,6 @@ export function StudyHeaderActions({
           >
             <HugeiconsIcon icon={Edit02Icon} size={16} strokeWidth={2} />
             <span>Rename</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={onCopyLink} className="cursor-pointer hover:bg-foreground/10!">
-            <HugeiconsIcon icon={Link01Icon} size={16} strokeWidth={2} />
-            <span>Copy link</span>
           </DropdownMenuItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger className="cursor-pointer hover:bg-foreground/10!">

@@ -103,7 +103,7 @@ export function StudyListItem({ study }: StudyListItemProps) {
 
   return (
     <Link
-      href={`/preview/study/${study.study_id}`}
+      href={`/study/${study.study_id}`}
       target="_blank"
       rel="noopener noreferrer"
       className={cn(

@@ -21,6 +21,7 @@ import {
   EyeIcon,
   Settings01Icon,
   Search01Icon,
+  GiftIcon,
 } from "@hugeicons/core-free-icons";
 
 // Extended participant type with additional fields
@@ -77,6 +78,7 @@ export const iconMap: Record<string, typeof UserIcon> = {
   EyeIcon,
   Settings01Icon,
   Search01Icon,
+  GiftIcon,
 };
 
 // Preset colors for groups

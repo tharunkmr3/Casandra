@@ -105,6 +105,17 @@ export interface UserSettings {
   updated_at: string;
 }
 
+// Published data snapshot for studies
+export interface PublishedData {
+  task_flow: { nodes: unknown[]; edges: unknown[] } | null;
+  instructions: string | null;
+  welcome_message: string | null;
+  cover_type: "generative" | "media" | null;
+  cover_image_url: string | null;
+  intro_layout: "form" | "split" | "media" | null;
+  background_seed: string | null;
+}
+
 // Study types
 export interface Study {
   id: string;
@@ -141,6 +152,8 @@ export interface Study {
   updated_at: string;
   deleted_at?: string | null;
   days_until_deletion?: number;
+  published_data: PublishedData | null;
+  first_published_at: string | null;
   product?: {
     id: string;
     name: string;
@@ -253,6 +266,7 @@ export interface Participant {
   rating: number | null;
   group_id: string | null;
   custom_fields: Record<string, unknown>;
+  reward_enabled: boolean;
   invite_token?: string | null;
   invite_sent_at?: string | null;
   invite_accepted_at?: string | null;
@@ -1216,6 +1230,7 @@ class ApiClient {
       limit?: number;
       status?: string;
       search?: string;
+      is_preview?: boolean;
     }
   ): Promise<ApiResponse<PaginatedResponse<StudyResponse>>> {
     const queryParams = new URLSearchParams();
@@ -1223,7 +1238,8 @@ class ApiClient {
     if (params?.limit) queryParams.set("limit", params.limit.toString());
     if (params?.status) queryParams.set("status", params.status);
     if (params?.search) queryParams.set("search", params.search);
-    
+    if (params?.is_preview !== undefined) queryParams.set("is_preview", params.is_preview.toString());
+
     const query = queryParams.toString();
     return this.request(`/api/studies/${studyId}/responses${query ? `?${query}` : ""}`);
   }
@@ -1250,6 +1266,7 @@ class ApiClient {
       session_recording_url?: string;
       screen_recording_url?: string;
       screen_recording_rejected?: boolean;
+      is_preview?: boolean;
     }
   ): Promise<ApiResponse<StudyResponse>> {
     return this.request(`/api/studies/${studyId}/responses`, {

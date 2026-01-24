@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { format } from "date-fns";
+import { format, startOfDay } from "date-fns";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Calendar03Icon } from "@hugeicons/core-free-icons";
 import { Calendar } from "@/components/ui/calendar";
@@ -33,8 +33,18 @@ export function DatePicker({
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
 
+  // Normalize minDate and maxDate to start of day for proper comparison
+  const normalizedMinDate = minDate ? startOfDay(minDate) : undefined;
+  const normalizedMaxDate = maxDate ? startOfDay(maxDate) : undefined;
+
   const handleSelect = (date: Date | undefined) => {
-    onChange?.(date);
+    if (date) {
+      // Ensure we're working with local date at midnight
+      const localDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+      onChange?.(localDate);
+    } else {
+      onChange?.(undefined);
+    }
     setOpen(false);
   };
 
@@ -69,8 +79,9 @@ export function DatePicker({
           selected={value}
           onSelect={handleSelect}
           disabled={(date) => {
-            if (minDate && date < minDate) return true;
-            if (maxDate && date > maxDate) return true;
+            const normalizedDate = startOfDay(date);
+            if (normalizedMinDate && normalizedDate < normalizedMinDate) return true;
+            if (normalizedMaxDate && normalizedDate > normalizedMaxDate) return true;
             return false;
           }}
           initialFocus

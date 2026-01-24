@@ -98,7 +98,8 @@
       "Bash(bun -e \"\nimport { supabaseAdmin } from ''./src/lib/supabase.ts'';\nconst result = await supabaseAdmin.auth.signInWithPassword\\({ email: ''test@test.com'', password: ''test'' }\\);\nconsole.log\\(''Result:'', JSON.stringify\\(result, null, 2\\)\\);\n\")",
       "Bash(pkill:*)",
       "Bash(lsof:*)",
-      "Bash(npx shadcn@latest add:*)"
+      "Bash(npx shadcn@latest add:*)",
+      "mcp__ide__getDiagnostics"
     ]
   }
 }

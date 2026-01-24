@@ -100,6 +100,22 @@ export function useStudyDetail() {
     }
   }, [study]);
 
+  const handleUnpublish = useCallback(async () => {
+    if (!study || study.status !== "active") return;
+    setIsUpdating(true);
+    try {
+      const response = await api.updateStudy(study.id, { status: "draft" });
+      if (response.success && response.data) {
+        setStudy(response.data);
+        toast.success("Study unpublished");
+      }
+    } catch {
+      toast.error("Failed to unpublish study");
+    } finally {
+      setIsUpdating(false);
+    }
+  }, [study]);
+
   const handleDelete = useCallback(async () => {
     if (!study) return;
     setIsDeleting(true);
@@ -128,16 +144,6 @@ export function useStudyDetail() {
       ).electronAPI.openExternal(previewUrl);
     } else {
       window.open(previewUrl, "_blank");
-    }
-  }, [studyId]);
-
-  const handleCopyLink = useCallback(async () => {
-    const studyLink = `${window.location.origin}/preview/study/${studyId}`;
-    try {
-      await navigator.clipboard.writeText(studyLink);
-      toast.success("Link copied to clipboard");
-    } catch {
-      toast.error("Failed to copy link");
     }
   }, [studyId]);
 
@@ -264,9 +270,9 @@ export function useStudyDetail() {
     // Handlers
     fetchStudy,
     handleEndStudy,
+    handleUnpublish,
     handleDelete,
     handlePreview,
-    handleCopyLink,
     handleRename,
     handleDuplicate,
     handleMoveStudy,

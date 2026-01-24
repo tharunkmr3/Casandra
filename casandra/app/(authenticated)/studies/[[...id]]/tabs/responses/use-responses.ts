@@ -10,6 +10,7 @@ import {
   ColumnDef,
 } from "@tanstack/react-table";
 import { api, type Study, type StudyResponse } from "@/lib/api";
+import { toast } from "sonner";
 
 export interface QuestionInfo {
   taskId: string;
@@ -36,6 +37,21 @@ export function useResponses({ study }: UseResponsesProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [responseTypeFilter, setResponseTypeFilter] = useState<"all" | "participant" | "test">(() => {
+    if (typeof window === "undefined") return "participant";
+    try {
+      const savedPrefs = localStorage.getItem(tablePrefsKey);
+      if (savedPrefs) {
+        const prefs = JSON.parse(savedPrefs);
+        if (prefs.responseTypeFilter && ["all", "participant", "test"].includes(prefs.responseTypeFilter)) {
+          return prefs.responseTypeFilter;
+        }
+      }
+    } catch {
+      // Ignore parsing errors
+    }
+    return "participant";
+  });
   const searchDebounceRef = useRef<NodeJS.Timeout | null>(null);
 
   // Table state
@@ -63,6 +79,7 @@ export function useResponses({ study }: UseResponsesProps) {
           limit: pageSize,
           status: statusFilter !== "all" ? statusFilter : undefined,
           search: searchQuery || undefined,
+          is_preview: responseTypeFilter === "test" ? true : responseTypeFilter === "participant" ? false : undefined,
         }),
         api.getTaskFlow(study.id),
       ]);
@@ -110,7 +127,7 @@ export function useResponses({ study }: UseResponsesProps) {
       setIsLoading(false);
       setIsSearching(false);
     }
-  }, [study.id, page, pageSize, statusFilter, searchQuery]);
+  }, [study.id, page, pageSize, statusFilter, searchQuery, responseTypeFilter]);
 
   useEffect(() => {
     fetchData();
@@ -135,15 +152,49 @@ export function useResponses({ study }: UseResponsesProps) {
     setPage(1);
   }, []);
 
+  // Handle response type filter change
+  const handleResponseTypeChange = useCallback((type: "all" | "participant" | "test") => {
+    setResponseTypeFilter(type);
+    setPage(1);
+  }, []);
+
   // Handle bulk delete
   const handleBulkDelete = useCallback(async () => {
-    const selectedIds = Object.keys(rowSelection)
-      .map((index) => responses[parseInt(index)]?.id)
+    const selectedResponses = Object.keys(rowSelection)
+      .map((index) => responses[parseInt(index)])
       .filter(Boolean);
 
-    for (const id of selectedIds) {
-      await api.deleteStudyResponse(study.id, id);
+    // Separate responses with rewards (cannot delete) from those without
+    const deletableResponses = selectedResponses.filter(
+      (r) => !r.reward_status || r.reward_status === "none"
+    );
+    const protectedResponses = selectedResponses.filter(
+      (r) => r.reward_status && r.reward_status !== "none"
+    );
+
+    // Show warning if some responses cannot be deleted
+    if (protectedResponses.length > 0 && deletableResponses.length === 0) {
+      toast.error(
+        "Cannot delete responses with rewards. Rewards are immutable financial transactions."
+      );
+      return;
     }
+
+    if (protectedResponses.length > 0) {
+      toast.warning(
+        `${protectedResponses.length} response(s) with rewards cannot be deleted. Deleting ${deletableResponses.length} other response(s).`
+      );
+    }
+
+    // Delete only the responses without rewards
+    for (const response of deletableResponses) {
+      await api.deleteStudyResponse(study.id, response.id);
+    }
+
+    if (deletableResponses.length > 0) {
+      toast.success(`${deletableResponses.length} response(s) deleted successfully.`);
+    }
+
     setRowSelection({});
     fetchData();
   }, [rowSelection, responses, study.id, fetchData]);
@@ -179,6 +230,19 @@ export function useResponses({ study }: UseResponsesProps) {
     const response = responses[parseInt(index)];
     return response?.reward_status === "locked";
   });
+
+  // Check if any selected responses have rewards (non-deletable)
+  const selectedHaveRewards = Object.keys(rowSelection).some((index) => {
+    const response = responses[parseInt(index)];
+    return response?.reward_status && response.reward_status !== "none";
+  });
+
+  // Check if all selected responses have rewards (all non-deletable)
+  const allSelectedHaveRewards = Object.keys(rowSelection).length > 0 &&
+    Object.keys(rowSelection).every((index) => {
+      const response = responses[parseInt(index)];
+      return response?.reward_status && response.reward_status !== "none";
+    });
 
   // Load table preferences
   const loadTablePrefs = useCallback(
@@ -243,7 +307,7 @@ export function useResponses({ study }: UseResponsesProps) {
     }
 
     saveTimeoutRef.current = setTimeout(() => {
-      const prefs = { columnSizing, columnVisibility, columnOrder };
+      const prefs = { columnSizing, columnVisibility, columnOrder, responseTypeFilter };
       localStorage.setItem(tablePrefsKey, JSON.stringify(prefs));
     }, 500);
 
@@ -252,7 +316,7 @@ export function useResponses({ study }: UseResponsesProps) {
         clearTimeout(saveTimeoutRef.current);
       }
     };
-  }, [columnSizing, columnVisibility, columnOrder, tablePrefsKey, tablePrefsLoaded]);
+  }, [columnSizing, columnVisibility, columnOrder, responseTypeFilter, tablePrefsKey, tablePrefsLoaded]);
 
   return {
     // Data
@@ -271,8 +335,10 @@ export function useResponses({ study }: UseResponsesProps) {
     // Search & Filter
     searchInput,
     statusFilter,
+    responseTypeFilter,
     handleSearchChange,
     handleStatusChange,
+    handleResponseTypeChange,
     // Table state
     sorting,
     setSorting,
@@ -288,6 +354,8 @@ export function useResponses({ study }: UseResponsesProps) {
     loadTablePrefs,
     // Computed
     selectedHavePendingRewards,
+    selectedHaveRewards,
+    allSelectedHaveRewards,
     // Actions
     fetchData,
     handleBulkDelete,

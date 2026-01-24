@@ -134,6 +134,11 @@ export function useParticipants({ activeFilters, searchQuery }: UseParticipantsO
               return filter.values.some(v => Math.abs(earnings - parseFloat(v)) < 0.01);
             }
 
+            if (filter.key === "reward_enabled") {
+              const isEnabled = participant.reward_enabled !== false;
+              return filter.values.some(v => String(isEnabled) === v);
+            }
+
             const customValue = participant.custom_fields?.[filter.key];
             if (customValue !== undefined && customValue !== null) {
               return filter.values.some(v => String(customValue) === v);
@@ -269,6 +274,96 @@ export function useParticipants({ activeFilters, searchQuery }: UseParticipantsO
     }
   }, []);
 
+  const toggleParticipantReward = useCallback(async (
+    participant: ExtendedParticipant,
+    enabled: boolean
+  ) => {
+    const previousValue = participant.reward_enabled;
+
+    // Optimistic update
+    setParticipants((prev) =>
+      prev.map((p) => {
+        if (p.id !== participant.id) return p;
+        return { ...p, reward_enabled: enabled };
+      })
+    );
+
+    try {
+      const response = await api.updateParticipant(participant.id, { reward_enabled: enabled });
+
+      if (!response.success) {
+        // Rollback on failure
+        setParticipants((prev) =>
+          prev.map((p) => {
+            if (p.id !== participant.id) return p;
+            return { ...p, reward_enabled: previousValue };
+          })
+        );
+        toast.error(response.message || "Failed to update reward eligibility");
+      } else {
+        toast.success(enabled ? "Participant can now receive rewards" : "Participant will not receive rewards");
+      }
+    } catch (error) {
+      // Rollback on error
+      setParticipants((prev) =>
+        prev.map((p) => {
+          if (p.id !== participant.id) return p;
+          return { ...p, reward_enabled: previousValue };
+        })
+      );
+      console.error("Failed to toggle reward eligibility:", error);
+      toast.error("Failed to update reward eligibility");
+    }
+  }, []);
+
+  const bulkToggleReward = useCallback(async (
+    participantIds: string[],
+    enabled: boolean
+  ) => {
+    if (participantIds.length === 0) return { success: false, message: "No participants selected" };
+
+    // Optimistic update
+    setParticipants((prev) =>
+      prev.map((p) => {
+        if (!participantIds.includes(p.id)) return p;
+        return { ...p, reward_enabled: enabled };
+      })
+    );
+
+    try {
+      // Update each participant
+      const results = await Promise.all(
+        participantIds.map((id) =>
+          api.updateParticipant(id, { reward_enabled: enabled })
+        )
+      );
+
+      const failed = results.filter((r) => !r.success);
+      if (failed.length > 0) {
+        // Refresh to get accurate state
+        setPage(1);
+        setHasMore(true);
+        fetchParticipants(false);
+        return {
+          success: false,
+          message: `Failed to update ${failed.length} participant(s)`,
+        };
+      }
+
+      return {
+        success: true,
+        message: `${enabled ? "Enabled" : "Disabled"} rewards for ${participantIds.length} participant(s)`,
+      };
+    } catch (error) {
+      // Rollback on error
+      setPage(1);
+      setHasMore(true);
+      fetchParticipants(false);
+      console.error("Failed to bulk toggle rewards:", error);
+      return { success: false, message: "Failed to update reward eligibility" };
+    }
+  }, [fetchParticipants]);
+
   const refreshParticipants = useCallback(() => {
     setPage(1);
     setHasMore(true);
@@ -314,6 +409,8 @@ export function useParticipants({ activeFilters, searchQuery }: UseParticipantsO
     fetchCustomColumns,
     updateParticipantField,
     toggleParticipantGroup,
+    toggleParticipantReward,
+    bulkToggleReward,
     refreshParticipants,
   };
 }

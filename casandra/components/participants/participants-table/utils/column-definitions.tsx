@@ -2,6 +2,8 @@
 
 import { ColumnDef } from "@tanstack/react-table";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { EditableCell } from "../../editable-cell";
 import { GroupCell } from "../../group-cell";
@@ -16,6 +18,7 @@ interface BuildColumnsOptions {
     group: ParticipantGroup,
     isInGroup: boolean
   ) => void;
+  onToggleReward: (participant: ExtendedParticipant, enabled: boolean) => void;
   onOpenManageGroups: () => void;
   getColumnSuggestions: (key: string, isCustomField?: boolean) => string[];
   isCellSelected: (rowIndex: number, columnId: string) => boolean;
@@ -27,6 +30,7 @@ export function buildColumns({
   customColumns,
   onUpdateField,
   onToggleGroup,
+  onToggleReward,
   onOpenManageGroups,
   getColumnSuggestions,
   isCellSelected,
@@ -114,9 +118,19 @@ export function buildColumns({
       header: "Email",
       size: 220,
       minSize: 150,
-      cell: ({ row }) => (
-        <span className="text-[13px] text-foreground/70 truncate px-3">{row.original.email}</span>
-      ),
+      cell: ({ row }) => {
+        const participant = row.original;
+        return (
+          <EditableCell
+            value={participant.email}
+            onSave={(value) => onUpdateField(participant, "email", value)}
+            placeholder="Add email"
+            suggestions={getColumnSuggestions("email")}
+            isSelected={isCellSelected(row.index, "email")}
+            onCellClick={(e) => handleCellClick(row.index, "email", e)}
+          />
+        );
+      },
     },
     // Phone
     {
@@ -155,6 +169,37 @@ export function buildColumns({
             onToggleGroup={onToggleGroup}
             onOpenManageGroups={onOpenManageGroups}
           />
+        );
+      },
+    },
+    // Reward
+    {
+      id: "reward_enabled",
+      accessorKey: "reward_enabled",
+      header: "Reward",
+      size: 80,
+      minSize: 60,
+      cell: ({ row }) => {
+        const participant = row.original;
+        const isEnabled = participant.reward_enabled !== false;
+        return (
+          <div className="flex items-center justify-center px-3">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div>
+                  <Switch
+                    checked={isEnabled}
+                    onCheckedChange={(checked) => onToggleReward(participant, checked)}
+                    className="cursor-pointer scale-75"
+                    data-cell-interactive
+                  />
+                </div>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                <p>{isEnabled ? "Eligible for rewards" : "Not eligible for rewards"}</p>
+              </TooltipContent>
+            </Tooltip>
+          </div>
         );
       },
     },
@@ -218,18 +263,6 @@ export function buildColumns({
       cell: ({ row }) => (
         <span className="text-[13px] text-foreground/70 tabular-nums px-3">
           {row.original.total_tests_completed}
-        </span>
-      ),
-    },
-    {
-      id: "earnings",
-      accessorKey: "total_earnings",
-      header: "Earnings",
-      size: 100,
-      minSize: 80,
-      cell: ({ row }) => (
-        <span className="text-[13px] text-foreground/70 tabular-nums px-3">
-          ${(row.original.total_earnings || 0).toFixed(2)}
         </span>
       ),
     }

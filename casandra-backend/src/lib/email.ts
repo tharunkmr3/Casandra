@@ -31,6 +31,9 @@ export interface EmailTemplateVariables {
   sender_name: string;
   product_name: string;
   logo_url?: string;
+  reward_amount?: string;
+  end_date?: string;
+  response_goal?: string;
 }
 
 /**
@@ -58,6 +61,31 @@ export function replaceTemplateVariables(
     ? `<img src="${variables.logo_url}" alt="${variables.product_name}" style="max-height: 40px; max-width: 180px; object-fit: contain;" />`
     : `<span style="font-size: 15px; font-weight: 600; color: #18181b; letter-spacing: -0.01em;">${variables.product_name}</span>`;
   result = result.replace(/\{\{logo_image\}\}/gi, logoImageHtml);
+
+  // Replace {{reward_amount}} with styled reward block or empty string
+  const rewardHtml = variables.reward_amount
+    ? `<table width="100%" cellpadding="0" cellspacing="0" style="background-color: #ecfdf5; border-radius: 12px; margin-bottom: 16px; border: 1px solid #d1fae5;">
+        <tr>
+          <td style="padding: 16px 20px;">
+            <p style="margin: 0; font-size: 15px; font-weight: 600; color: #065f46;">🎁 Earn ${variables.reward_amount}</p>
+            <p style="margin: 4px 0 0 0; font-size: 13px; color: #047857;">Complete this study to receive your reward</p>
+          </td>
+        </tr>
+      </table>`
+    : "";
+  result = result.replace(/\{\{reward_amount\}\}/gi, rewardHtml);
+
+  // Replace {{end_date}} with urgency message or empty string
+  const endDateHtml = variables.end_date
+    ? `<p style="margin: 0 0 8px 0; font-size: 13px; color: #dc2626; text-align: center;">⏰ Study closes on ${variables.end_date} — participate before it ends!</p>`
+    : "";
+  result = result.replace(/\{\{end_date\}\}/gi, endDateHtml);
+
+  // Replace {{response_goal}} with scarcity message or empty string
+  const responseGoalHtml = variables.response_goal
+    ? `<p style="margin: 0 0 8px 0; font-size: 13px; color: #7c3aed; text-align: center;">📊 Limited to ${variables.response_goal} — secure your spot now!</p>`
+    : "";
+  result = result.replace(/\{\{response_goal\}\}/gi, responseGoalHtml);
 
   return result;
 }
@@ -326,6 +354,13 @@ const DEFAULT_EMAIL_BODY = `<p>Hi {{participant_name}},</p>
 
 const DEFAULT_EMAIL_SUBJECT = "You're invited to participate in {{study_name}}";
 
+export interface StudyEmailDetails {
+  description?: string;
+  rewardAmount?: string;
+  endDate?: string;
+  responseGoal?: string;
+}
+
 /**
  * Send a study invitation email to a participant with optional custom template
  */
@@ -336,7 +371,7 @@ export async function sendStudyInvitationEmail(
   productName: string,
   inviteToken: string,
   templateOptions?: EmailTemplateOptions,
-  studyDescription?: string
+  studyDetails?: StudyEmailDetails
 ): Promise<SendInvitationResult> {
   if (!resend) {
     console.warn("Resend is not configured. Skipping study invitation email.");
@@ -362,13 +397,16 @@ export async function sendStudyInvitationEmail(
   // Prepare template variables
   const variables: EmailTemplateVariables = {
     study_name: studyName,
-    study_description: studyDescription || "",
+    study_description: studyDetails?.description || "",
     study_url: inviteUrl,
     participant_name: recipientName,
     participant_email: email,
     sender_name: senderName,
     product_name: productName,
     logo_url: logoUrl,
+    reward_amount: studyDetails?.rewardAmount,
+    end_date: studyDetails?.endDate,
+    response_goal: studyDetails?.responseGoal,
   };
 
   // Use custom template or default

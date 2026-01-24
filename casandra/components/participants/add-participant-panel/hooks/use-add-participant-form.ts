@@ -10,6 +10,7 @@ interface FormData {
   phone: string;
   group_ids: string[];
   custom_fields: Record<string, string>;
+  reward_enabled: boolean;
 }
 
 interface UseAddParticipantFormProps {
@@ -17,6 +18,7 @@ interface UseAddParticipantFormProps {
   participant?: Participant | null;
   customColumns: ParticipantCustomColumn[];
   onSuccess: () => void;
+  initialEmail?: string;
 }
 
 export function useAddParticipantForm({
@@ -24,6 +26,7 @@ export function useAddParticipantForm({
   participant,
   customColumns,
   onSuccess,
+  initialEmail,
 }: UseAddParticipantFormProps) {
   const [formData, setFormData] = useState<FormData>({
     email: "",
@@ -32,6 +35,7 @@ export function useAddParticipantForm({
     phone: "",
     group_ids: [],
     custom_fields: {},
+    reward_enabled: false,
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<keyof FormData, string>>>({});
@@ -63,20 +67,22 @@ export function useAddParticipantForm({
           phone: participant.phone || "",
           group_ids: groupIds,
           custom_fields: customFieldValues,
+          reward_enabled: participant.reward_enabled ?? false,
         });
       } else {
         setFormData({
-          email: "",
+          email: initialEmail || "",
           first_name: "",
           last_name: "",
           phone: "",
           group_ids: [],
           custom_fields: {},
+          reward_enabled: false,
         });
       }
       setErrors({});
     }
-  }, [isOpen, participant]);
+  }, [isOpen, participant, initialEmail]);
 
   const updateField = useCallback(<K extends keyof FormData>(field: K, value: FormData[K]) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -125,6 +131,7 @@ export function useAddParticipantForm({
         last_name: formData.last_name || undefined,
         phone: formData.phone || undefined,
         custom_fields: formData.custom_fields,
+        reward_enabled: formData.reward_enabled,
       };
 
       let participantId: string;

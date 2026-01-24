@@ -105,6 +105,17 @@ export function useParticipantFilters({
         multiSelect: true,
         type: "number",
       },
+      {
+        key: "reward_enabled",
+        label: "Reward",
+        icon: filterIcons["reward_enabled"] || "GiftIcon",
+        options: [
+          { value: "true", label: "Enabled" },
+          { value: "false", label: "Disabled" },
+        ],
+        multiSelect: false,
+        type: "boolean",
+      },
     ];
 
     // Add custom columns
@@ -142,6 +153,10 @@ export function useParticipantFilters({
     if (key === "group_id") {
       const group = groups.find(g => g.id === value);
       return group?.name || value;
+    }
+
+    if (key === "reward_enabled") {
+      return value === "true" ? "Enabled" : "Disabled";
     }
 
     if (key.startsWith("custom_") || customColumns.some(c => c.key === key)) {

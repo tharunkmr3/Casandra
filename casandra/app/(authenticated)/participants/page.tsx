@@ -49,6 +49,8 @@ export default function ParticipantsPage() {
     fetchCustomColumns,
     updateParticipantField,
     toggleParticipantGroup,
+    toggleParticipantReward,
+    bulkToggleReward,
     refreshParticipants,
   } = useParticipants({ activeFilters: initialFilters.activeFilters, searchQuery });
 
@@ -186,6 +188,32 @@ export default function ParticipantsPage() {
     fetchGroups();
   };
 
+  const handleBulkEnableReward = async () => {
+    const selectedIds = Object.keys(rowSelection).filter(Boolean);
+    if (selectedIds.length === 0) return;
+
+    const result = await bulkToggleReward(selectedIds, true);
+    if (result.success) {
+      toast.success(result.message);
+      setRowSelection({});
+    } else {
+      toast.error(result.message);
+    }
+  };
+
+  const handleBulkDisableReward = async () => {
+    const selectedIds = Object.keys(rowSelection).filter(Boolean);
+    if (selectedIds.length === 0) return;
+
+    const result = await bulkToggleReward(selectedIds, false);
+    if (result.success) {
+      toast.success(result.message);
+      setRowSelection({});
+    } else {
+      toast.error(result.message);
+    }
+  };
+
   const handleExport = useCallback(() => {
     const standardHeaders = ["Name", "Email", "Phone", "Group"];
     const customHeaders = customColumns.filter((c) => c.is_visible).map((c) => c.name);
@@ -305,6 +333,8 @@ export default function ParticipantsPage() {
               onBulkRemoveFromGroup={handleBulkRemoveFromGroup}
               onOpenCreateGroup={handleOpenCreateGroupWithParticipants}
               onBulkDelete={handleBulkDelete}
+              onBulkEnableReward={handleBulkEnableReward}
+              onBulkDisableReward={handleBulkDisableReward}
               participantsCount={participants.length}
               total={total}
               isLoading={isLoading}
@@ -328,6 +358,7 @@ export default function ParticipantsPage() {
               onOpenManageGroups={() => setIsManageGroupsOpen(true)}
               onUpdateField={updateParticipantField}
               onToggleGroup={toggleParticipantGroup}
+              onToggleReward={toggleParticipantReward}
               onLoadMore={() => fetchParticipants(true)}
               columnSizing={columnSizing}
               setColumnSizing={setColumnSizing}
