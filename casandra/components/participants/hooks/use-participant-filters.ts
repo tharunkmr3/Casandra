@@ -7,14 +7,23 @@ interface UseParticipantFiltersOptions {
   groups: ParticipantGroup[];
   customColumns: ParticipantCustomColumn[];
   participants: ExtendedParticipant[];
+  // Optional external state management - if provided, the hook will use these instead of internal state
+  externalFilters?: FilterTag[];
+  onFiltersChange?: (filters: FilterTag[]) => void;
 }
 
 export function useParticipantFilters({
   groups,
   customColumns,
   participants,
+  externalFilters,
+  onFiltersChange,
 }: UseParticipantFiltersOptions) {
-  const [activeFilters, setActiveFilters] = useState<FilterTag[]>([]);
+  const [internalFilters, setInternalFilters] = useState<FilterTag[]>([]);
+
+  // Use external state if provided, otherwise use internal state
+  const activeFilters = externalFilters ?? internalFilters;
+  const setActiveFilters = onFiltersChange ?? setInternalFilters;
   const [filterIcons, setFilterIcons] = useState<Record<string, string>>({});
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [filterSearchQuery, setFilterSearchQuery] = useState("");
