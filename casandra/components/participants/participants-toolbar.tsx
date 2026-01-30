@@ -38,7 +38,7 @@ interface ParticipantsToolbarProps {
   filterSearchQuery: string;
   setFilterSearchQuery: (query: string) => void;
   getFilterLabel: (key: string, value: string) => string;
-  onAddFilter: (key: string, value: string) => void;
+  onAddFilter: (key: string, value: string, isSelected?: boolean) => void;
   onRemoveFilter: (filterId: string) => void;
   onEditFilterKey: (filterId: string, newKey: string, icon?: string) => void;
   onEditFilterValue: (filterId: string, newValues: string[]) => void;
@@ -137,7 +137,7 @@ export function ParticipantsToolbar({
                       <FilterSubmenu
                         key={option.key}
                         option={option}
-                        onSelect={(value) => onAddFilter(option.key, value)}
+                        onSelect={(value, isSelected) => onAddFilter(option.key, value, isSelected)}
                         activeValues={activeFilters.find(f => f.key === option.key)?.values || []}
                       />
                     ))}

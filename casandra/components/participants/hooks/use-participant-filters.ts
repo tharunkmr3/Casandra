@@ -178,13 +178,28 @@ export function useParticipantFilters({
     return option?.label || value;
   }, [filterOptions, groups, customColumns]);
 
-  const handleAddFilter = useCallback((key: string, value: string) => {
+  const handleAddFilter = useCallback((key: string, value: string, isSelected?: boolean) => {
     const filterOption = filterOptions.find(f => f.key === key);
     const icon = filterOption?.icon || undefined;
+    const isMultiSelect = filterOption?.multiSelect ?? true;
 
     setActiveFilters(prev => {
       const existing = prev.find(f => f.key === key);
       if (existing) {
+        // If isSelected is true, we're toggling off (removing the value)
+        if (isSelected) {
+          const newValues = existing.values.filter(v => v !== value);
+          // If no values left, remove the entire filter
+          if (newValues.length === 0) {
+            return prev.filter(f => f.key !== key);
+          }
+          return prev.map(f =>
+            f.key === key
+              ? { ...f, values: newValues }
+              : f
+          );
+        }
+        // Adding a new value
         if (existing.values.includes(value)) return prev;
         return prev.map(f =>
           f.key === key
@@ -192,6 +207,8 @@ export function useParticipantFilters({
             : f
         );
       }
+      // Create new filter only if we're adding (not removing)
+      if (isSelected) return prev;
       return [...prev, { id: `${key}-${Date.now()}`, key, values: [value], icon }];
     });
 
@@ -199,7 +216,10 @@ export function useParticipantFilters({
       setFilterIcons(prev => ({ ...prev, [key]: icon }));
     }
 
-    setIsFilterOpen(false);
+    // Only close the filter popover for single-select filters
+    if (!isMultiSelect) {
+      setIsFilterOpen(false);
+    }
   }, [filterOptions]);
 
   const handleRemoveFilter = useCallback((filterId: string) => {
