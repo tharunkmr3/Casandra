@@ -20,7 +20,7 @@ interface FilterSubmenuProps {
     options: Array<{ value: string; label: string; color?: string }>;
     multiSelect: boolean;
   };
-  onSelect: (value: string) => void;
+  onSelect: (value: string, isSelected: boolean) => void;
   activeValues: string[];
 }
 
@@ -93,8 +93,9 @@ export function FilterSubmenu({ option, onSelect, activeValues }: FilterSubmenuP
                   <button
                     key={opt.value}
                     onClick={() => {
-                      if (!isSelected) {
-                        onSelect(opt.value);
+                      onSelect(opt.value, isSelected);
+                      // Only close the popover for single-select filters
+                      if (!option.multiSelect) {
                         setIsOpen(false);
                       }
                     }}
