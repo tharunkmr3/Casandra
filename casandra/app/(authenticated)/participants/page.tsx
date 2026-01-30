@@ -28,14 +28,10 @@ export default function ParticipantsPage() {
   const [searchQuery] = useState("");
   const [searchInput] = useState("");
 
-  // Filter hook - initialize with empty data first
-  const initialFilters = useParticipantFilters({
-    groups: [],
-    customColumns: [],
-    participants: [],
-  });
+  // Filter state - owned by the page and shared between hooks
+  const [activeFilters, setActiveFilters] = useState<Array<{ id: string; key: string; values: string[]; icon?: string }>>([]);
 
-  // Participants data hook
+  // Participants data hook - uses the shared filter state
   const {
     participants,
     groups,
@@ -52,13 +48,15 @@ export default function ParticipantsPage() {
     toggleParticipantReward,
     bulkToggleReward,
     refreshParticipants,
-  } = useParticipants({ activeFilters: initialFilters.activeFilters, searchQuery });
+  } = useParticipants({ activeFilters, searchQuery });
 
-  // Update filter hook with real data
+  // Filter hook - uses external state management so filters are shared
   const filters = useParticipantFilters({
     groups,
     customColumns,
     participants,
+    externalFilters: activeFilters,
+    onFiltersChange: setActiveFilters,
   });
 
   // Table preferences
