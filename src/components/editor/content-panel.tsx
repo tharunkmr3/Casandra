@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ArrowDown, ArrowUp, Copy, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -51,12 +51,22 @@ export type ContentNode = {
 
 export type ContentActions = {
   onMove: (selection: Selection, direction: -1 | 1) => void;
+  /** Drop `source` next to `target`. Both are always siblings of one kind. */
+  onDrop: (source: Selection, target: Selection, after: boolean) => void;
   onDuplicate: (selection: Selection) => void;
   onRemove: (selection: Selection) => void;
 };
 
+/** What is being dragged, and the only company it is allowed to keep. */
+type Drag = { key: string; group: string; selection: Selection };
+type Drop = { key: string; after: boolean };
+
 /** A section the resume is not currently showing, offered back by Add. */
 export type AddableSection = { key: string; title: string; onAdd: () => void };
+
+/** Depth-first, in the order the rows are drawn. */
+const flatten = (nodes: ContentNode[]): ContentNode[] =>
+  nodes.flatMap((node) => [node, ...flatten(node.children ?? [])]);
 
 export function ContentPanel({
   nodes,
@@ -78,6 +88,13 @@ export function ContentPanel({
   // window clamps what is on screen, but must not overwrite the preference —
   // a 420px panel should still be 420px back on the big display.
   const [chosen, setChosen] = useState(false);
+  // Row key to what it names, so a drop can say where it landed.
+  const rowSelections = useMemo(
+    () => new Map(
+      flatten(nodes).flatMap((node) => (node.selection ? [[node.key, node.selection] as const] : [])),
+    ),
+    [nodes],
+  );
 
   /* --- stored width ---
      Read on commit, never during render: the server has no localStorage, so
@@ -156,6 +173,62 @@ export function ContentPanel({
     window.addEventListener("pointercancel", end);
   };
 
+  /* --- drag to reorder ---
+     Pointer events rather than HTML5 drag-and-drop: the same shape the canvas
+     uses for its own reordering, and the only one that gives a usable drop
+     indicator. A drop is legal only between siblings — the group key is the
+     parent row's key, so a bullet cannot leave its role and a role cannot
+     become a section. */
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [drop, setDrop] = useState<Drop | null>(null);
+
+  const beginDrag = (node: ContentNode, group: string, event: React.PointerEvent) => {
+    if (event.button !== 0 || !node.selection) return;
+    const source: Drag = { key: node.key, group, selection: node.selection };
+    const startY = event.clientY;
+    let active = false;
+    let target: Drop | null = null;
+
+    const move = (pointer: PointerEvent) => {
+      // A few pixels of slack, so a click to select is never read as a drag.
+      if (!active && Math.abs(pointer.clientY - startY) < 4) return;
+      if (!active) {
+        active = true;
+        setDrag(source);
+        document.body.style.userSelect = "none";
+      }
+      const row = document
+        .elementFromPoint(pointer.clientX, pointer.clientY)
+        ?.closest<HTMLElement>("[data-content-row]");
+      const key = row?.dataset.contentRow;
+      if (!row || !key || key === source.key || row.dataset.dragGroup !== group) {
+        target = null;
+        setDrop(null);
+        return;
+      }
+      const rect = row.getBoundingClientRect();
+      target = { key, after: pointer.clientY > rect.top + rect.height / 2 };
+      setDrop(target);
+    };
+
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      document.body.style.userSelect = "";
+      const landed = target;
+      setDrag(null);
+      setDrop(null);
+      if (!active || !landed) return;
+      const destination = rowSelections.get(landed.key);
+      if (destination) actions.onDrop(source.selection, destination, landed.after);
+    };
+
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  };
+
   const onHandleKeyDown = (event: React.KeyboardEvent) => {
     const step = event.shiftKey ? NUDGE_COARSE : NUDGE;
     if (event.key === "ArrowLeft") {
@@ -195,8 +268,12 @@ export function ContentPanel({
               key={node.key}
               node={node}
               depth={0}
+              group="root"
               selection={selection}
               actions={actions}
+              drag={drag}
+              drop={drop}
+              onDragStart={beginDrag}
               onSelect={onSelect}
             />
           ))
@@ -250,19 +327,29 @@ const isSelected = (node: ContentNode, selection: Selection | null) => {
 function Row({
   node,
   depth,
+  group,
   selection,
   actions,
+  drag,
+  drop,
+  onDragStart,
   onSelect,
 }: {
   node: ContentNode;
   depth: number;
+  /** Siblings share this; a drop is only legal within one group. */
+  group: string;
   selection: Selection | null;
   actions: ContentActions;
+  drag: Drag | null;
+  drop: Drop | null;
+  onDragStart: (node: ContentNode, group: string, event: React.PointerEvent) => void;
   onSelect: (selection: Selection | null) => void;
 }) {
-  // Sections start open; the things inside them start closed, or a full vault
-  // buries the section you were looking for.
   const selected = isSelected(node, selection);
+  const draggable = Boolean(node.selection) && node.movable !== false;
+  const dragging = drag?.key === node.key;
+  const showDrop = drop?.key === node.key;
 
   return (
     // A section and everything in it is one band, ruled off from the next.
@@ -270,15 +357,33 @@ function Row({
     // shape of the document at a glance, and a closed section hides shape.
     <div className={cn(depth === 0 && "border-b border-n92 py-1 last:border-b-0")}>
       <div
+        data-content-row={node.key}
+        data-drag-group={group}
+        onPointerDown={(event) => {
+          if (!draggable) return;
+          if ((event.target as HTMLElement).closest("[data-no-drag]")) return;
+          onDragStart(node, group, event);
+        }}
         className={cn(
-          "group/row flex h-7 items-center gap-0.5 pr-1.5",
+          "group/row relative flex h-7 items-center gap-0.5 pr-1.5",
           selected ? "bg-sel" : "hover:bg-n95",
+          draggable && "cursor-grab active:cursor-grabbing",
+          dragging && "opacity-40",
         )}
         // Just enough of a step to group a role with its bullets. Weight and
         // colour do most of the work, so this only has to hint — a full
         // staircase would spend width a narrow panel does not have.
         style={{ paddingLeft: 8 + depth * 10 }}
       >
+        {showDrop ? (
+          <span
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute inset-x-0 z-10 h-[2px] bg-brand",
+              drop.after ? "bottom-0" : "top-0",
+            )}
+          />
+        ) : null}
         <button
           type="button"
           onClick={() => onSelect(node.selection ?? null)}
@@ -308,8 +413,12 @@ function Row({
           key={child.key}
           node={child}
           depth={depth + 1}
+          group={node.key}
           selection={selection}
           actions={actions}
+          drag={drag}
+          drop={drop}
+          onDragStart={onDragStart}
           onSelect={onSelect}
         />
       ))}

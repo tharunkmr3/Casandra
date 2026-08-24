@@ -769,6 +769,9 @@ export function Editor({
             key: `education:${entry.id}`,
             title: entry.school || "Untitled school",
             selection: { kind: "education", id: entry.id },
+            // The engine keeps no order for schools, so do not offer to change
+            // one. They come out of the vault in the order they are dated.
+            movable: false,
             duplicable: true,
             removable: true,
           })),
@@ -780,6 +783,8 @@ export function Editor({
           children: doc.skills.map((group) => ({
             key: `skillGroup:${group.group}`,
             title: group.group || "Skills",
+            // Groups are derived from the skills themselves, not ordered.
+            movable: false,
             selection: { kind: "skillGroup", id: encodeURIComponent(group.group) },
           })),
         };
@@ -791,6 +796,7 @@ export function Editor({
       title: block.title?.trim() || (block.kind === "image" ? "Image" : block.kind === "list" ? "List" : "Text"),
       meta: block.kind,
       selection: { kind: "custom", id: block.id },
+      movable: false,
       removable: true,
     })),
   ];
@@ -809,6 +815,7 @@ export function Editor({
      than by block id. */
   const contentActions: ContentActions = {
     onMove: (target, direction) => canvas.onReorder(toBlockId(target), direction),
+    onDrop: (source, target, after) => canvas.onMove(toBlockId(source), toBlockId(target), after),
     onDuplicate: (target) => {
       const id = toBlockId(target);
       canvas.onDuplicate?.(id, id);
