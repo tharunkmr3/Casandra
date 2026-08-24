@@ -37,7 +37,7 @@ const widthCeiling = () =>
 export type ContentNode = {
   key: string;
   title: string;
-  /** A company, a date range, a count — whatever tells two rows apart. */
+  /** A quiet second line, where two rows would otherwise read the same. */
   meta?: string;
   /** What this row names, so selecting it aims the rest of the editor. */
   selection?: Selection;

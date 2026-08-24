@@ -727,11 +727,9 @@ export function Editor({
       if (key === "experience") {
         return {
           ...base,
-          meta: `${doc.roles.length}`,
           children: doc.roles.map((role) => ({
             key: `role:${role.id}`,
             title: role.company || "Untitled role",
-            meta: role.dates,
             selection: { kind: "role", id: role.id },
             duplicable: true,
             removable: true,
@@ -748,11 +746,9 @@ export function Editor({
       if (key === "projects") {
         return {
           ...base,
-          meta: `${doc.projects.length}`,
           children: doc.projects.map((project) => ({
             key: `project:${project.id}`,
             title: project.name || "Untitled project",
-            meta: project.dates,
             selection: { kind: "project", id: project.id },
             duplicable: true,
             removable: true,
@@ -772,7 +768,6 @@ export function Editor({
           children: doc.education.map((entry) => ({
             key: `education:${entry.id}`,
             title: entry.school || "Untitled school",
-            meta: entry.dates,
             selection: { kind: "education", id: entry.id },
             duplicable: true,
             removable: true,
@@ -785,7 +780,6 @@ export function Editor({
           children: doc.skills.map((group) => ({
             key: `skillGroup:${group.group}`,
             title: group.group || "Skills",
-            meta: `${group.items.length}`,
             selection: { kind: "skillGroup", id: encodeURIComponent(group.group) },
           })),
         };
