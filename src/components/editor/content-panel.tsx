@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronRight, PanelRight, Type } from "lucide-react";
+import { ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ContentList, type ContentItem } from "./content-fields";
 import type { Selection } from "./selection";
@@ -49,7 +49,7 @@ export function ContentPanel({
   // gives the canvas its width back without losing the way in.
   if (!open) {
     return (
-      <aside className="no-print flex w-9 shrink-0 flex-col items-center border-l border-n92 bg-n100 py-2" aria-label="Content">
+      <aside className="no-print flex w-9 shrink-0 flex-col items-center border-r border-n92 bg-n100 py-2" aria-label="Content">
         <button
           type="button"
           onClick={() => onOpenChange(true)}
@@ -57,7 +57,7 @@ export function ContentPanel({
           title="Content"
           className="grid size-7 place-items-center rounded-[6px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45"
         >
-          <Type className="size-3.5" aria-hidden="true" />
+          <PanelLeftOpen className="size-3.5" aria-hidden="true" />
         </button>
       </aside>
     );
@@ -65,7 +65,7 @@ export function ContentPanel({
 
   return (
     <aside
-      className="no-print flex w-[268px] shrink-0 flex-col border-l border-n92 bg-n100"
+      className="no-print flex w-[268px] shrink-0 flex-col border-r border-n92 bg-n100"
       aria-label="Content"
     >
       <header className="flex h-9 shrink-0 items-center gap-1 border-b border-n92 pl-2.5 pr-1.5">
@@ -77,7 +77,7 @@ export function ContentPanel({
           title="Hide content panel"
           className="grid size-6 place-items-center rounded-[5px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45"
         >
-          <PanelRight className="size-3.5" aria-hidden="true" />
+          <PanelLeftClose className="size-3.5" aria-hidden="true" />
         </button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -137,8 +137,15 @@ function Group({
     <section className={cn("border-b border-n92", depth > 0 && "border-b-0")}>
       <div
         className={cn(
-          "sticky top-0 z-10 flex h-8 items-center gap-1 bg-n100/95 pr-2 backdrop-blur",
-          selected && "bg-sel/60",
+          "flex h-8 items-center gap-1 pr-2",
+          // Only the section a role belongs to is worth pinning. Sticking nested
+          // headers too meant a role slid under its own section at top: 0, and
+          // in a 268px column a stack of pinned rows would outgrow the list.
+          depth === 0
+            ? cn("sticky top-0 z-10 backdrop-blur", selected ? "bg-sel" : "bg-n100/95")
+            : selected
+              ? "bg-sel/60"
+              : "bg-n100",
         )}
         style={{ paddingLeft: 6 + depth * 10 }}
       >
@@ -147,7 +154,12 @@ function Group({
           aria-expanded={open}
           aria-label={`${open ? "Collapse" : "Expand"} ${group.title}`}
           onClick={() => setOpen((current) => !current)}
-          className="grid size-5 shrink-0 place-items-center rounded-[4px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45"
+          className={cn(
+            "grid size-5 shrink-0 place-items-center rounded-[4px] text-n35 outline-none transition-colors hover:text-content focus-visible:ring-2",
+            // A brand-tinted ring disappears into the selection fill, so a
+            // selected row gets the solid ring and a light-on-blue hover.
+            selected ? "hover:bg-white/70 focus-visible:ring-brand" : "hover:bg-n95 focus-visible:ring-brand/45",
+          )}
         >
           <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} aria-hidden="true" />
         </button>
@@ -155,9 +167,12 @@ function Group({
           type="button"
           onClick={() => onSelect(group.selection ?? null)}
           aria-current={selected ? "true" : undefined}
-          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[5px] px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand/45"
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-1.5 rounded-[5px] px-1 py-0.5 text-left outline-none focus-visible:ring-2",
+            selected ? "focus-visible:ring-brand" : "focus-visible:ring-brand/45",
+          )}
         >
-          <span className={cn("truncate text-[11px]", depth === 0 ? "font-medium text-content" : "text-content")}>
+          <span className={cn("truncate text-[11px] text-content", (depth === 0 || selected) && "font-medium")}>
             {group.title}
           </span>
           {group.meta ? <span className="shrink-0 truncate text-[9.5px] text-n35">{group.meta}</span> : null}

@@ -189,6 +189,7 @@ export function Editor({
   // toggle always wins over that default — `null` means "not yet decided".
   const roomForContent = useMediaQuery("(min-width: 1400px)");
   const [contentPinned, setContentPinned] = useState<boolean | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const contentOpen = contentPinned ?? roomForContent;
   const [, startTransition] = useTransition();
   const navigationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -948,7 +949,23 @@ export function Editor({
         onRole={setRole} onDescription={setJd} allView={allView} onShowAll={() => setAllView(true)}
         resumeSort={resumeSort} onResumeSort={(next) => { setResumeOrder(null); setResumeSort(next); }}
         manualOrder={Boolean(resumeOrder)}
+        collapsed={sidebarCollapsed}
+        onCollapsedChange={setSidebarCollapsed}
         onOpenResume={openResume} />
+
+      {allView ? null : (
+        <div className="no-print contents">
+          <ContentPanel
+            groups={contentGroups}
+            selection={selection}
+            open={contentOpen}
+            onOpenChange={setContentPinned}
+            onSelect={(next) => { setSelection(next); setCanvasSelection(next); setCanvasSelectionIds(next ? [toBlockId(next)] : []); }}
+            onChange={(id, value) => setTextValues((current) => ({ ...current, [id]: value }))}
+            onCommit={commitContent}
+          />
+        </div>
+      )}
 
       <Canvas
         doc={doc}
@@ -966,16 +983,7 @@ export function Editor({
         onReorderResumes={setResumeOrder}
       />
 
-      <div className="no-print contents">
-        <ContentPanel
-          groups={contentGroups}
-          selection={selection}
-          open={contentOpen}
-          onOpenChange={setContentPinned}
-          onSelect={(next) => { setSelection(next); setCanvasSelection(next); setCanvasSelectionIds(next ? [toBlockId(next)] : []); }}
-          onChange={(id, value) => setTextValues((current) => ({ ...current, [id]: value }))}
-          onCommit={commitContent}
-        />
+      <div className={allView ? "hidden" : "no-print contents"}>
         <Inspector
           resume={resume}
           doc={doc}

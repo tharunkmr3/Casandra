@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowDownAZ, CalendarDays, Check, ChevronsUpDown, Clock3, CreditCard, GripVertical, Home, ListFilter, LogOut, SquarePen, UserRound, Trash2, X } from "lucide-react";
+import { ArrowDownAZ, CalendarDays, Check, ChevronsUpDown, Clock3, CreditCard, GripVertical, Home, ListFilter, LogOut, PanelLeft, SquarePen, UserRound, Trash2, X } from "lucide-react";
 import type { ScoredAchievement } from "@/lib/engine/compose";
 import type { AccountIdentity, ComposedResume, Profile, ProfileSummary, Resume } from "@/lib/types";
 import { cn, resumeLabel } from "@/lib/utils";
@@ -22,10 +22,14 @@ const TARGET_EDITOR_SECTION = "mt-4 items-start border-t border-n92 pt-4";
 /** Shared shape for every top-level sidebar navigation row. */
 const SIDEBAR_ITEM = "flex h-8 w-full items-center gap-2 rounded-[7px] px-2.5 text-left text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand/45";
 const SIDEBAR_ITEM_IDLE = "text-n25 hover:bg-n95";
+/** Rail equivalents of the two shapes above, matched to the content panel's rail. */
+const RAIL_ITEM = "grid size-7 shrink-0 place-items-center rounded-[6px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand/45";
+const RAIL_ITEM_IDLE = "text-n35 hover:bg-n95 hover:text-content";
+const PANEL_HEADER_BUTTON = "grid size-6 shrink-0 place-items-center rounded-[5px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45";
 
 export type ResumeSort = "alphabetical" | "updated" | "created";
 
-export function TargetPanel({ account, profiles, activeProfile, resume, resumes, company, role, description, doc, ranked, fitScore, onCompany, onRole, onDescription, allView, onShowAll, onOpenResume, resumeSort, onResumeSort, manualOrder }: {
+export function TargetPanel({ account, profiles, activeProfile, resume, resumes, company, role, description, doc, ranked, fitScore, onCompany, onRole, onDescription, allView, onShowAll, onOpenResume, resumeSort, onResumeSort, manualOrder, collapsed, onCollapsedChange }: {
   account: AccountIdentity;
   profiles: ProfileSummary[];
   activeProfile: Profile;
@@ -41,6 +45,8 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
   onResumeSort: (next: ResumeSort) => void;
   /** The canvas has been reordered by hand, so the sidebar mirrors that order. */
   manualOrder?: boolean;
+  collapsed: boolean;
+  onCollapsedChange: (collapsed: boolean) => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -123,24 +129,52 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
     if (item.id === resume.id) router.refresh();
   };
   return (
-    <aside className="no-print flex w-[220px] shrink-0 flex-col border-r border-n92 bg-n100 px-2.5 py-3" aria-label="Resumes">
-      <ProfileMenu account={account} profiles={profiles} activeProfile={activeProfile} />
-      <div className="mt-3 space-y-0.5">
-        <button type="button" onClick={onShowAll} className={cn(SIDEBAR_ITEM, allView ? "bg-sel text-content" : SIDEBAR_ITEM_IDLE)}>
-          <Home className="size-3.5 text-n35" aria-hidden="true" />
-          <span>Home</span>
-          <span className="ml-auto rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] tabular-nums text-n35">{resumes.length}</span>
+    <aside className={cn("no-print flex shrink-0 flex-col border-r border-n92 bg-n100", collapsed ? "w-9 items-center py-2" : "w-[220px] px-2.5 py-3")} aria-label="Resumes">
+      {collapsed ? (
+        <button type="button" onClick={() => onCollapsedChange(false)} aria-label="Show resumes panel" title="Resumes" className={cn(RAIL_ITEM, RAIL_ITEM_IDLE)}>
+          <PanelLeft className="size-3.5" aria-hidden="true" />
         </button>
-        <NewResumeDialog
-          profileId={activeProfile.id}
-          trigger={
-            <button type="button" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
-              <SquarePen className="size-3.5 text-n35" aria-hidden="true" />
-              <span>New resume</span>
-            </button>
-          }
-        />
-      </div>
+      ) : (
+        <div className="flex shrink-0 items-center gap-0.5">
+          <div className="min-w-0 flex-1"><ProfileMenu account={account} profiles={profiles} activeProfile={activeProfile} /></div>
+          <button type="button" onClick={() => onCollapsedChange(true)} aria-label="Hide resumes panel" title="Hide resumes panel" className={PANEL_HEADER_BUTTON}>
+            <PanelLeft className="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {collapsed ? (
+        <div className="mt-1 flex flex-col items-center gap-0.5">
+          <button type="button" onClick={onShowAll} aria-label="Home" title="Home" className={cn(RAIL_ITEM, allView ? "bg-sel text-content" : RAIL_ITEM_IDLE)}>
+            <Home className="size-3.5" aria-hidden="true" />
+          </button>
+          <NewResumeDialog
+            profileId={activeProfile.id}
+            trigger={
+              <button type="button" aria-label="New resume" title="New resume" className={cn(RAIL_ITEM, RAIL_ITEM_IDLE)}>
+                <SquarePen className="size-3.5" aria-hidden="true" />
+              </button>
+            }
+          />
+        </div>
+      ) : (
+        <div className="mt-3 space-y-0.5">
+          <button type="button" onClick={onShowAll} className={cn(SIDEBAR_ITEM, allView ? "bg-sel text-content" : SIDEBAR_ITEM_IDLE)}>
+            <Home className="size-3.5 text-n35" aria-hidden="true" />
+            <span>Home</span>
+            <span className="ml-auto rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] tabular-nums text-n35">{resumes.length}</span>
+          </button>
+          <NewResumeDialog
+            profileId={activeProfile.id}
+            trigger={
+              <button type="button" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
+                <SquarePen className="size-3.5 text-n35" aria-hidden="true" />
+                <span>New resume</span>
+              </button>
+            }
+          />
+        </div>
+      )}
+      {collapsed ? null : (
       <div className="mb-2 mt-4 flex items-center justify-between gap-2">
         <h2 className="text-[12px] font-medium">Resumes</h2>
         <DropdownMenu.Root>
@@ -178,9 +212,13 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       </div>
+      )}
       <div className="-mx-0.5 min-h-0 flex-1 overflow-y-auto overscroll-contain px-0.5">
-      {currentIndex > 0 ? <div className="space-y-0.5">{orderedResumes.slice(0, currentIndex).map(resumeNavigationCard)}</div> : null}
+      {!collapsed && currentIndex > 0 ? <div className="space-y-0.5">{orderedResumes.slice(0, currentIndex).map(resumeNavigationCard)}</div> : null}
+      {/* Stays mounted in the rail: the canvas opens this editor by event, and a
+          collapsed sidebar should not swallow that. */}
       <Dialog.Root open={targetEditorOpen} onOpenChange={(open) => { setTargetEditorOpen(open); if (!open) setEditCompanyOnOpen(false); }}>
+        {collapsed ? null : (
         <div data-target-card className={cn("group relative w-full rounded-[6px] transition-colors", allView ? "hover:bg-n95 focus-within:bg-n95" : "bg-sel/55 hover:bg-sel/75 focus-within:bg-sel/75")}>
           <button type="button" onClick={() => onOpenResume(resume.id)} aria-current="page" aria-label={`Open current resume for ${resumeLabel(resume)}, ${role || "no target role"}`} className="w-full rounded-[6px] px-2 py-1.5 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand/45">
             <span className="flex h-5 items-center gap-2">
@@ -190,6 +228,7 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
           </button>
           {deleteButton({ ...resume, target_company: company, target_role: role })}
         </div>
+        )}
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" />
           <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 flex max-h-[min(760px,calc(100dvh-32px))] w-[min(760px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[16px] border border-n92 bg-white shadow-2xl focus:outline-none">
@@ -225,7 +264,7 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      {currentIndex >= 0 && currentIndex < orderedResumes.length - 1 ? (
+      {!collapsed && currentIndex >= 0 && currentIndex < orderedResumes.length - 1 ? (
         <div className="mt-0.5 space-y-0.5" aria-label="Other resumes">
           {orderedResumes.slice(currentIndex + 1).map(resumeNavigationCard)}
         </div>
@@ -245,6 +284,11 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+      {collapsed ? (
+        <div className="mt-2 flex w-full shrink-0 justify-center border-t border-n92 pt-2">
+          <ProfileMenu account={account} profiles={profiles} activeProfile={activeProfile} collapsed />
+        </div>
+      ) : (
       <nav className="-mx-2.5 mt-2 shrink-0 space-y-0.5 border-t border-n92 px-2.5 pt-2" aria-label="Account">
         <Link href="/account" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
           <UserRound className="size-3.5 text-n35" aria-hidden="true" />
@@ -261,21 +305,27 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
           </button>
         </form>
       </nav>
+      )}
     </aside>
   );
 }
 
 /** Sits at the top of the sidebar so switching profiles is the first move available. */
-function ProfileMenu({ account, profiles, activeProfile }: { account: AccountIdentity; profiles: ProfileSummary[]; activeProfile: Profile }) {
+function ProfileMenu({ account, profiles, activeProfile, collapsed = false }: { account: AccountIdentity; profiles: ProfileSummary[]; activeProfile: Profile; collapsed?: boolean }) {
   const displayName = activeProfile.full_name || account.name;
   const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "A";
+  const avatar = <span className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-n92 text-[10px] font-semibold text-n25" style={account.avatarUrl ? { backgroundImage: `url(${account.avatarUrl})`, backgroundPosition: "center", backgroundSize: "cover" } : undefined}>{account.avatarUrl ? <span className="sr-only">Account avatar</span> : initials}</span>;
   return <DropdownMenu.Root>
     <DropdownMenu.Trigger asChild>
+      {collapsed ? (
+        <button type="button" aria-label={`Switch profile, currently ${displayName}`} title={`${displayName} — switch profile`} className={cn(RAIL_ITEM, "rounded-full hover:opacity-80")}>{avatar}</button>
+      ) : (
       <button type="button" aria-label="Switch profile" className="flex h-10 w-full shrink-0 items-center gap-2 rounded-[8px] border border-transparent px-1.5 text-left outline-none transition-colors hover:border-n92 hover:bg-n95 focus-visible:ring-2 focus-visible:ring-brand/45">
-        <span className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-n92 text-[10px] font-semibold text-n25" style={account.avatarUrl ? { backgroundImage: `url(${account.avatarUrl})`, backgroundPosition: "center", backgroundSize: "cover" } : undefined}>{account.avatarUrl ? <span className="sr-only">Account avatar</span> : initials}</span>
+        {avatar}
         <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-content">{displayName}</span>
         <ChevronsUpDown className="size-3.5 shrink-0 text-n35" aria-hidden="true" />
       </button>
+      )}
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal><DropdownMenu.Content side="bottom" align="start" sideOffset={4} collisionPadding={10} className="z-50 w-[196px] rounded-[8px] border border-n92 bg-white p-1 shadow-[0_10px_30px_rgb(13_17_27/0.14)] outline-none">
       <DropdownMenu.Label className="px-2 py-1.5"><span className="block truncate text-[11px] font-medium text-content">{account.name}</span><span className="block truncate text-[9.5px] text-n35">{account.email}</span></DropdownMenu.Label>

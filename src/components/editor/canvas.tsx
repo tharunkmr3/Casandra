@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { GripVertical, Pencil, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { ResumeDocument, type CanvasApi } from "@/components/resume-document";
 import { usePageFlow } from "./use-page-flow";
 import type { Page } from "@/lib/engine/paginate";
@@ -169,6 +169,9 @@ export function Canvas({
 
   const [scale, setScale] = useState(0.3);
   const [pagesById, setPagesById] = useState<Record<string, Page[]>>({});
+  // Which resume is selected as a whole. Only meaningful zoomed out, where a
+  // row reads as a section rather than as the document you are working in.
+  const [selectedSection, setSelectedSection] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; index: number } | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
 
@@ -480,6 +483,54 @@ export function Canvas({
 
   return (
     <div
+      data-canvas-column
+      style={{ "--canvas-bg": overview ? "#f3f3f5" : "#e8e8ea" } as React.CSSProperties}
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--canvas-bg)] transition-colors duration-500"
+    >
+      {/* --- the canvas header ---
+          A real bar rather than pills floating over the document: it belongs
+          to the canvas, not to the page inside it, so it sits flush against
+          the panels either side with no radius and no border of its own. */}
+      <header
+        data-canvas-chrome
+        data-canvas-header
+        className="no-print order-1 flex h-10 shrink-0 items-center gap-2 px-3"
+      >
+        <button
+          type="button"
+          onClick={() => onAllView?.()}
+          aria-current={overview ? "page" : undefined}
+          className={`flex h-7 items-center rounded-[6px] px-2 text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand/45 ${overview ? "bg-sel text-content" : "text-n35 hover:bg-black/[0.04] hover:text-content"}`}
+        >
+          All resumes
+        </button>
+
+        {overview ? (
+          <span className="text-[11px] text-n35">
+            {documents.length} {documents.length === 1 ? "document" : "documents"}
+          </span>
+        ) : (
+          <>
+            <span aria-hidden="true" className="text-n80">/</span>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("open-target-editor"))}
+              aria-label={`Open target editor for ${doc.target.company || "untitled company"}, ${doc.target.role || "no target role"}. Fit score ${fitScore} out of 100`}
+              title="Open target editor"
+              className="flex h-7 min-w-0 max-w-[460px] items-center gap-1.5 rounded-[6px] px-2 text-left text-n35 outline-none transition-colors hover:bg-black/[0.04] hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45"
+            >
+              <CompanyMark company={doc.target.company} />
+              <span className="min-w-0 truncate text-[11px] font-medium">{[doc.target.company, doc.target.role].filter(Boolean).join(" · ")}</span>
+              <span aria-hidden="true" className="text-[9px] text-n80">·</span>
+              <FitScoreDonut score={fitScore} compact decorative />
+            </button>
+          </>
+        )}
+
+        <span className="ml-auto text-[10.5px] tabular-nums text-n35">{Math.round(scale * 100)}%</span>
+      </header>
+
+    <div
       ref={viewportRef}
       data-resume-canvas
       data-canvas-view={overview ? "overview" : "focus"}
@@ -490,6 +541,10 @@ export function Canvas({
         event.preventDefault();
         // Step out one frame at a time, the way leaving a nested group works in
         // Figma. Only the top level clears the selection entirely.
+        if (selectedSection) {
+          setSelectedSection(null);
+          return;
+        }
         const id = canvas.selected;
         const root = viewportRef.current?.querySelector<HTMLElement>(`[data-canvas-row="${CSS.escape(activeId)}"] .print-doc`);
         canvas.onSelect(id && root ? resolveEscape(root, id) : null);
@@ -497,10 +552,10 @@ export function Canvas({
       onClick={(event) => {
         const target = event.target as HTMLElement;
         if (target.closest(".print-doc, [data-editor-toolbar], [data-canvas-chrome]")) return;
+        setSelectedSection(null);
         canvas.onSelect(null);
       }}
-      style={{ "--canvas-bg": overview ? "#f3f3f5" : "#e8e8ea" } as React.CSSProperties}
-      className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-[var(--canvas-bg)] transition-colors duration-500"
+      className="relative order-2 min-h-0 min-w-0 flex-1 overflow-hidden"
     >
       {/* The measuring bay.
           Each document is rendered once here, unpaginated, at true physical
@@ -538,6 +593,8 @@ export function Canvas({
             }}
             canvas={item.id === activeId ? readOnlyCanvas : undefined}
             pages={pagesById[item.id] ?? null}
+            selected={overview && selectedSection === item.id}
+            onSelectSection={() => setSelectedSection(item.id)}
             onOpen={() => openResume(item.id)}
             onTitle={onResumeTitle}
             onAddPage={onAddPage}
@@ -548,30 +605,6 @@ export function Canvas({
         ))}
       </div>
 
-      {/* --- fixed chrome: never scales with the world --- */}
-      {!overview ? (
-        <div data-canvas-chrome className="no-print pointer-events-none absolute left-4 top-3 z-30 flex items-center gap-2">
-          <button type="button" onClick={() => onAllView?.()} className="pointer-events-auto flex h-[26px] items-center gap-1.5 rounded-full border border-n90 bg-white/85 px-2.5 text-[10.5px] font-medium text-n35 shadow-sm backdrop-blur transition-colors hover:text-content">
-            All resumes
-          </button>
-          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("open-target-editor"))} aria-label={`Open target editor for ${doc.target.company || "untitled company"}, ${doc.target.role || "no target role"}. Fit score ${fitScore} out of 100`} title="Open target editor" className="pointer-events-auto flex h-[26px] min-w-0 max-w-[420px] items-center gap-1.5 rounded-full border border-n90 bg-white/85 px-2 pr-2.5 text-left text-n35 shadow-sm backdrop-blur outline-none transition-colors hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45">
-            <CompanyMark company={doc.target.company} />
-            <span className="min-w-0 truncate text-[10.5px] font-medium">{[doc.target.company, doc.target.role].filter(Boolean).join(" · ")}</span>
-            <span aria-hidden="true" className="text-[9px] text-n80">·</span>
-            <FitScoreDonut score={fitScore} compact decorative />
-          </button>
-        </div>
-      ) : (
-        <div data-canvas-chrome className="no-print pointer-events-none absolute inset-x-0 top-3 z-30 flex items-center justify-center gap-2 text-[10.5px] text-n35">
-          <span className="rounded-full border border-n90 bg-white/85 px-3 py-1 font-medium tracking-[0.08em] uppercase shadow-sm backdrop-blur">All resumes</span>
-          <span className="rounded-full border border-n90 bg-white/85 px-3 py-1 shadow-sm backdrop-blur">{documents.length} {documents.length === 1 ? "document" : "documents"} · hold a title line to reorder</span>
-        </div>
-      )}
-
-      <div data-canvas-chrome className="no-print pointer-events-none absolute right-4 top-3 z-30">
-        <span className="rounded-full border border-n90 bg-white/85 px-2 py-1 text-[10px] tabular-nums text-n35 shadow-sm backdrop-blur">{Math.round(scale * 100)}%</span>
-      </div>
-
       <div data-canvas-chrome className="no-print pointer-events-none absolute inset-x-0 bottom-6 z-40 flex justify-center">
         <Toolbar
           templates={templates}
@@ -580,7 +613,7 @@ export function Canvas({
           onAddPage={() => onAddPage?.(activeId)}
         />
       </div>
-
+    </div>
     </div>
   );
 }
@@ -601,6 +634,8 @@ function ResumeRow({
   registerRow,
   canvas,
   pages,
+  selected,
+  onSelectSection,
   onOpen,
   onTitle,
   onAddPage,
@@ -617,6 +652,9 @@ function ResumeRow({
   canvas?: CanvasApi;
   /** Where this resume's paper breaks, or null while it is being measured. */
   pages: Page[] | null;
+  /** The whole section is selected, so every page in it reads as selected. */
+  selected: boolean;
+  onSelectSection: () => void;
   onOpen: () => void;
   onTitle?: (id: string, title: string) => void;
   onAddPage?: (id: string) => void;
@@ -648,8 +686,8 @@ function ResumeRow({
       {/* divider line, with the title sitting on its left end */}
       <div className="no-print relative" style={{ height: HEADER_BAND }}>
         <div
-          className="pointer-events-none absolute inset-x-0 top-1/2 bg-[#d4d4d9]"
-          style={{ height: "calc(1px * var(--inv-k))" }}
+          className={`pointer-events-none absolute inset-x-0 top-1/2 ${selected ? "bg-brand" : "bg-[#d4d4d9]"}`}
+          style={{ height: `calc(${selected ? 2 : 1}px * var(--inv-k))` }}
         />
         {dropBefore ? (
           <div className="pointer-events-none absolute inset-x-0 top-1/2 z-20 bg-brand" style={{ height: "calc(2px * var(--inv-k))" }} />
@@ -660,8 +698,9 @@ function ResumeRow({
           <div
             role="button"
             tabIndex={-1}
-            aria-label={`Hold to reorder ${title}`}
+            aria-label={`Select ${title}, or hold to reorder`}
             onPointerDown={onHold}
+            onClick={onSelectSection}
             className="absolute inset-x-0 top-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing"
             style={{ height: "calc(26px * var(--inv-k))" }}
           />
@@ -670,11 +709,12 @@ function ResumeRow({
           <RowHeader
             id={item.id}
             title={title}
-            role={item.doc.target.role}
             active={active}
             overview={overview}
+            selected={selected}
             index={index}
             onTitle={onTitle}
+            onSelectSection={onSelectSection}
             onHold={onHold}
           />
         </div>
@@ -688,7 +728,13 @@ function ResumeRow({
             data-page-index={sheet?.index ?? 0}
             aria-label={`Page ${(sheet?.index ?? 0) + 1}`}
             className="relative shrink-0"
-            style={{ width: page.width, ...(sheet ? { height: page.height } : { minHeight: page.height }) }}
+            style={{
+              width: page.width,
+              ...(sheet ? { height: page.height } : { minHeight: page.height }),
+              ...(selected
+                ? { outline: "calc(3px * var(--inv-k)) solid var(--color-brand)", outlineOffset: "calc(1px * var(--inv-k))" }
+                : null),
+            }}
           >
             <ResumeDocument
               doc={item.doc}
@@ -782,20 +828,22 @@ function PageFlowProbe({
 function RowHeader({
   id,
   title,
-  role,
   active,
   overview,
+  selected,
   index,
   onTitle,
+  onSelectSection,
   onHold,
 }: {
   id: string;
   title: string;
-  role: string;
   active: boolean;
   overview: boolean;
+  selected: boolean;
   index: number;
   onTitle?: (id: string, title: string) => void;
+  onSelectSection: () => void;
   onHold: (event: React.PointerEvent) => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -820,13 +868,8 @@ function RowHeader({
         onHold(event);
       }}
     >
-      <div className={`flex h-7 items-center gap-1.5 rounded-[7px] bg-[var(--canvas-bg)] pr-3 ${overview ? "cursor-grab active:cursor-grabbing" : ""}`}>
-        {overview ? (
-          <span aria-hidden="true" title="Hold to reorder" className="grid size-5 shrink-0 place-items-center text-n55">
-            <GripVertical className="size-3.5" />
-          </span>
-        ) : null}
-        <span className={`grid size-4 shrink-0 place-items-center rounded-full text-[8px] font-semibold tabular-nums ${active ? "bg-brand text-white" : "bg-n90 text-n35"}`}>
+      <div className={`flex h-7 items-center gap-1.5 rounded-[7px] pr-3 ${selected ? "bg-brand" : "bg-[var(--canvas-bg)]"} ${overview ? "cursor-grab active:cursor-grabbing" : ""}`}>
+        <span className={`grid size-4 shrink-0 place-items-center rounded-full text-[8px] font-semibold tabular-nums ${selected ? "bg-white/25 text-white" : active ? "bg-brand text-white" : "bg-n90 text-n35"}`}>
           {index + 1}
         </span>
         {editing ? (
@@ -851,20 +894,29 @@ function RowHeader({
             data-no-drag
             type="button"
             onClick={(event) => {
-              // The title is only ever a rename target — the page itself is
-              // what you click to zoom, so the two never race each other.
+              event.stopPropagation();
+              // Zoomed out the label names a section, so clicking it selects
+              // the section — every page in it. Zoomed in there is only one
+              // thing it could mean, so it goes straight to renaming.
+              if (overview) {
+                onSelectSection();
+                return;
+              }
+              setDraft(title);
+              setEditing(true);
+            }}
+            onDoubleClick={(event) => {
               event.stopPropagation();
               setDraft(title);
               setEditing(true);
             }}
-            title="Rename this resume"
-            className="group/title flex h-6 max-w-[42ch] items-center gap-1 rounded-[5px] px-1.5 text-left text-[12.5px] font-semibold tracking-[-0.01em] text-content outline-none transition-colors hover:bg-white focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-brand/40"
+            aria-pressed={overview ? selected : undefined}
+            title={overview ? "Select this resume · double-click to rename" : "Rename this resume"}
+            className={`flex h-6 max-w-[42ch] items-center rounded-[5px] px-1.5 text-left text-[12.5px] font-semibold tracking-[-0.01em] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand/40 ${selected ? "text-white" : "text-content hover:bg-white focus-visible:bg-white"}`}
           >
             <span className="truncate">{title}</span>
-            <Pencil className="size-3 shrink-0 text-n55 opacity-0 transition-opacity group-hover/title:opacity-100" aria-hidden="true" />
           </button>
         )}
-        <span className="ml-0.5 shrink-0 truncate text-[10px] text-n55">{role || "Untargeted"}</span>
       </div>
     </div>
   );
