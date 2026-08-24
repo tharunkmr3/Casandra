@@ -35,6 +35,11 @@ const widthCeiling = () =>
 
 /** One thing in the document: a section, or something inside one. */
 export type ContentNode = {
+  /**
+   * Unique across the whole tree, not just among siblings. A single piece of
+   * evidence can be reachable by more than one path, so this is the path
+   * rather than the thing's own id.
+   */
   key: string;
   title: string;
   /** A quiet second line, where two rows would otherwise read the same. */

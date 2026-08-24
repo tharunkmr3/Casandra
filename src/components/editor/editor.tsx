@@ -185,6 +185,8 @@ export function Editor({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [, startTransition] = useTransition();
   const navigationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const selectionRef = useRef<Selection | null>(null);
+  const removeRef = useRef<(target: Selection) => void>(() => {});
   // State, not a ref: the write-back effects below must not run until the
   // loaded values have actually been committed, or they persist the defaults
   // over what was just read.
@@ -734,7 +736,7 @@ export function Editor({
             duplicable: true,
             removable: true,
             children: role.bullets.map((bullet) => ({
-              key: `point:${bullet.id}`,
+              key: `role:${role.id}/point:${bullet.id}`,
               title: bullet.text,
               selection: { kind: "point", id: bullet.id },
               duplicable: true,
@@ -753,7 +755,7 @@ export function Editor({
             duplicable: true,
             removable: true,
             children: project.bullets.map((bullet) => ({
-              key: `point:${bullet.id}`,
+              key: `project:${project.id}/point:${bullet.id}`,
               title: bullet.text,
               selection: { kind: "point", id: bullet.id },
               duplicable: true,
@@ -832,6 +834,13 @@ export function Editor({
     },
   };
 
+  // The Delete listener is mounted once; this keeps it looking at the current
+  // selection and the current handler rather than the first ones it saw.
+  useEffect(() => {
+    selectionRef.current = selection;
+    removeRef.current = contentActions.onRemove;
+  });
+
   const resetGeometry = (id: string, current: BlockGeometry): BlockGeometry => {
     const preserved = {
       ...(current.itemOrder ? { itemOrder: current.itemOrder } : {}),
@@ -888,6 +897,25 @@ export function Editor({
       });
     }
   };
+
+  /* --- Delete removes whatever is selected ---
+     Bound at the window rather than on a panel, because the selection is
+     shared: a role picked in the content panel is the same role outlined on
+     the canvas, and pressing Delete should mean the same thing either way. */
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Delete" && event.key !== "Backspace") return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      // Backspace belongs to whatever is being typed into.
+      if (target?.closest("input, textarea, select, [contenteditable='true'], [role='textbox'], [role='menu'], [role='dialog']")) return;
+      if (!selectionRef.current) return;
+      event.preventDefault();
+      removeRef.current(selectionRef.current);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   /* --- moving between resumes is a camera move, not a view swap ---
      Picking another resume zooms this canvas out first; the destination route

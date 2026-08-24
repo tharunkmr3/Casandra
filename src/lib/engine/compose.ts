@@ -424,6 +424,13 @@ export function compose(vault: Vault, opts: ComposeOptions): ComposedResume {
     return (b.end_date ?? "9999").localeCompare(a.end_date ?? "9999");
   });
 
+  // A piece of evidence can hang off both a role and a project — the work
+  // happened at that company, on that project. It must still be read once.
+  // The project is the more specific home, so it wins whenever the projects
+  // section is actually on the page; when it is not, the role keeps the
+  // evidence rather than losing it.
+  const showsProjects = spec.layout.showProjects && shows("projects");
+
   const roles: ComposedRole[] = [];
   let included = 0;
 
@@ -436,7 +443,10 @@ export function compose(vault: Vault, opts: ComposeOptions): ComposedResume {
           : spec.layout.maxOlderRoleBullets;
 
     const bullets = scored
-      .filter((s) => s.achievement.role_id === role.id && isIncluded(s.achievement.id))
+      .filter((s) =>
+        s.achievement.role_id === role.id &&
+        !(showsProjects && s.achievement.project_id) &&
+        isIncluded(s.achievement.id))
       .sort(rankBullets)
       .slice(0, cap)
       .map((s) => {
@@ -458,7 +468,7 @@ export function compose(vault: Vault, opts: ComposeOptions): ComposedResume {
 
   /* --- projects ----------------------------------------------------------- */
   let projects: ComposedProject[] = [];
-  if (spec.layout.showProjects && shows("projects")) {
+  if (showsProjects) {
     const projectOrder = opts.sections?.projectOrder ?? [];
     projects = [...vault.projects]
       .map((p) => {
