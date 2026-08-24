@@ -9,11 +9,9 @@ import { Canvas } from "./canvas";
 import { Inspector } from "./inspector";
 import type { Selection } from "./selection";
 import { TargetPanel, type ResumeSort } from "./target-panel";
-import { ContentPanel, type ContentGroup } from "./content-panel";
-import type { ContentItem } from "./content-fields";
+import { ContentPanel, type AddableSection, type ContentActions, type ContentNode } from "./content-panel";
 import type { BlockGeometry, CanvasApi } from "@/components/resume-document";
 import { resumeLabel } from "@/lib/utils";
-import { useMediaQuery } from "@/lib/use-media-query";
 import { updateResume } from "@/app/(app)/compose/actions";
 import { deleteCanvasItem, duplicateCanvasItem, updateLink, updateProfile, updateStructuredText } from "@/app/(app)/vault/actions";
 import type {
@@ -141,7 +139,7 @@ export function Editor({
   const [role, setRole] = useState(resume.target_role);
   const [jd, setJd] = useState(resume.target_jd);
   const [order, setOrder] = useState<SectionKey[]>(resume.sections?.order ?? []);
-  const hidden = useMemo(() => resume.sections?.hidden ?? [], [resume.sections?.hidden]);
+  const [hidden, setHidden] = useState<SectionKey[]>(resume.sections?.hidden ?? []);
   const [roleOrder, setRoleOrder] = useState<string[]>(resume.sections?.roleOrder ?? []);
   const [projectOrder, setProjectOrder] = useState<string[]>(
     resume.sections?.projectOrder ?? [],
@@ -184,13 +182,7 @@ export function Editor({
   const [resumeOrder, setResumeOrder] = useState<string[] | null>(null);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [resumeSort, setResumeSort] = useState<ResumeSort>("created");
-  // Four fixed columns leave the canvas nothing on a laptop, so the content
-  // panel claims its width only when there is width to claim. An explicit
-  // toggle always wins over that default — `null` means "not yet decided".
-  const roomForContent = useMediaQuery("(min-width: 1400px)");
-  const [contentPinned, setContentPinned] = useState<boolean | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const contentOpen = contentPinned ?? roomForContent;
   const [, startTransition] = useTransition();
   const navigationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // State, not a ref: the write-back effects below must not run until the
@@ -707,157 +699,136 @@ export function Editor({
     order: ["profile", ...visibleOrder],
   };
 
-  const item = (id: string, label: string, value: string, multiline = false): ContentItem => ({
-    id, label, value: textValues[id] ?? value, multiline,
-  });
-  const heading = (key: SectionKey) => item(`heading:${key}`, "Heading", blocks[`text:heading:${key}`]?.textValue ?? ({ summary: "Summary", experience: "Experience", projects: "Selected work", skills: "Skills", education: "Education" } as Record<SectionKey, string>)[key]);
-  const bulletItems = (bullets: typeof doc.roles[number]["bullets"]) => bullets.map((bullet) => item(`achievement:${bullet.id}:headline`, "Bullet", bullet.text, true));
-  const roleItems = (role: typeof doc.roles[number]): ContentItem[] => [
-    item(`role:${role.id}:company`, "Company", role.company), item(`role:${role.id}:title`, "Role", role.title),
-    ...(role.location ? [item(`role:${role.id}:location`, "Location", role.location)] : []),
-    item(`role:${role.id}:dates`, "Dates", role.dates), ...bulletItems(role.bullets),
-  ];
-  const projectItems = (project: typeof doc.projects[number]): ContentItem[] => [
-    item(`project:${project.id}:name`, "Project", project.name),
-    ...(project.yourRole ? [item(`project:${project.id}:your_role`, "Role", project.yourRole)] : []),
-    ...(project.summary ? [item(`project:${project.id}:summary`, "Summary", project.summary, true)] : []),
-    ...(project.dates ? [item(`project:${project.id}:dates`, "Dates", project.dates)] : []), ...bulletItems(project.bullets),
-  ];
-  const educationItems = (education: typeof doc.education[number]): ContentItem[] => [
-    item(`education:${education.id}:school`, "School", education.school),
-    ...(education.degree ? [item(`education:${education.id}:degree`, "Degree", education.degree)] : []),
-    ...(education.field ? [item(`education:${education.id}:field`, "Field", education.field)] : []),
-    ...(education.dates ? [item(`education:${education.id}:dates`, "Dates", education.dates)] : []),
-  ];
   const SECTION_TITLES: Record<SectionKey, string> = {
     summary: "Summary", experience: "Experience", projects: "Selected work",
     skills: "Skills", education: "Education",
   };
 
   /**
-   * Every word in the resume, in the order the document says it. The canvas is
-   * a read-only rendering of exactly this, so this tree is the resume's single
-   * authoring surface — and each group carries the selection that aims the
-   * inspector at the same block.
+   * The shape of the resume, for the Content panel. Names and order only —
+   * the words themselves are edited on the canvas, where you can see what
+   * they do to the page.
    */
-  const contentGroups: ContentGroup[] = [
+  const contentNodes: ContentNode[] = [
     {
       key: "profile",
       title: "Profile",
       meta: doc.header.name,
       selection: { kind: "profile" },
-      items: [
-        item("name", "Name", doc.header.name),
-        item("headline", "Headline", doc.header.headline),
-        ...(doc.header.location ? [item("profileContact:location", "Location", doc.header.location)] : []),
-        ...(doc.header.email ? [item("profileLink:email", "Email", doc.header.email)] : []),
-        ...(doc.header.phone ? [item("profileContact:phone", "Phone", doc.header.phone)] : []),
-        ...(doc.header.website ? [item("profileLink:website", "Website", doc.header.website)] : []),
-        ...doc.header.links.map((link) => item(`profileLink:${link.id}`, "Link", link.label)),
-      ],
+      movable: false,
     },
-    ...visibleOrder.map((key): ContentGroup => {
-      const base = { key, title: SECTION_TITLES[key], selection: { kind: "section" as const, key }, items: [heading(key)] };
-      if (key === "summary") {
-        return { ...base, items: [...base.items, item("summary", "Summary", doc.summary, true)] };
-      }
+    ...visibleOrder.map((key): ContentNode => {
+      const base: ContentNode = {
+        key,
+        title: SECTION_TITLES[key],
+        selection: { kind: "section", key },
+        removable: true,
+      };
       if (key === "experience") {
         return {
           ...base,
-          meta: `${doc.roles.length} ${doc.roles.length === 1 ? "role" : "roles"}`,
-          groups: doc.roles.map((role) => ({
+          meta: `${doc.roles.length}`,
+          children: doc.roles.map((role) => ({
             key: `role:${role.id}`,
             title: role.company || "Untitled role",
             meta: role.dates,
             selection: { kind: "role", id: role.id },
-            items: roleItems(role),
+            duplicable: true,
+            removable: true,
+            children: role.bullets.map((bullet) => ({
+              key: `point:${bullet.id}`,
+              title: bullet.text,
+              selection: { kind: "point", id: bullet.id },
+              duplicable: true,
+              removable: true,
+            })),
           })),
         };
       }
       if (key === "projects") {
         return {
           ...base,
-          meta: `${doc.projects.length} ${doc.projects.length === 1 ? "project" : "projects"}`,
-          groups: doc.projects.map((project) => ({
+          meta: `${doc.projects.length}`,
+          children: doc.projects.map((project) => ({
             key: `project:${project.id}`,
             title: project.name || "Untitled project",
             meta: project.dates,
             selection: { kind: "project", id: project.id },
-            items: projectItems(project),
+            duplicable: true,
+            removable: true,
+            children: project.bullets.map((bullet) => ({
+              key: `point:${bullet.id}`,
+              title: bullet.text,
+              selection: { kind: "point", id: bullet.id },
+              duplicable: true,
+              removable: true,
+            })),
           })),
         };
       }
       if (key === "education") {
         return {
           ...base,
-          groups: doc.education.map((entry) => ({
+          children: doc.education.map((entry) => ({
             key: `education:${entry.id}`,
             title: entry.school || "Untitled school",
             meta: entry.dates,
             selection: { kind: "education", id: entry.id },
-            items: educationItems(entry),
+            duplicable: true,
+            removable: true,
           })),
         };
       }
       if (key === "skills") {
         return {
           ...base,
-          groups: doc.skills.map((group) => ({
+          children: doc.skills.map((group) => ({
             key: `skillGroup:${group.group}`,
             title: group.group || "Skills",
             meta: `${group.items.length}`,
             selection: { kind: "skillGroup", id: encodeURIComponent(group.group) },
-            items: group.items.map((skill) => item(`skillName:${encodeURIComponent(skill)}:name`, "Skill", skill)),
           })),
         };
       }
       return base;
     }),
-    ...(customBlocks.length ? [{
-      key: "custom",
-      title: "Added blocks",
-      meta: `${customBlocks.length}`,
-      items: [],
-      groups: customBlocks.map((block): ContentGroup => ({
-        key: `custom:${block.id}`,
-        title: block.title?.trim() || (block.kind === "image" ? "Image" : block.kind === "list" ? "List" : "Text"),
-        meta: block.kind,
-        selection: { kind: "custom", id: block.id },
-        items: block.kind === "image"
-          ? []
-          : block.kind === "section"
-            ? [item(`custom:${block.id}:title`, "Title", block.title ?? "", true)]
-            : block.kind === "list"
-              ? (block.items ?? []).map((text, index) => item(`custom:${block.id}:item:${index}`, "Bullet", text, true))
-              : [item(`custom:${block.id}:text`, "Text", block.text ?? "", true)],
-      })),
-    }] : []),
+    ...customBlocks.map((block): ContentNode => ({
+      key: `custom:${block.id}`,
+      title: block.title?.trim() || (block.kind === "image" ? "Image" : block.kind === "list" ? "List" : "Text"),
+      meta: block.kind,
+      selection: { kind: "custom", id: block.id },
+      removable: true,
+    })),
   ];
 
-  const commitContent = (id: string, value: string) => {
-    setTextValues((current) => ({ ...current, [id]: value }));
-    if (id === "name" || id === "headline" || id === "summary") {
-      saveProfileField(id === "name" ? "full_name" : id, value);
-    } else if (id.startsWith("profileContact:")) {
-      canvas.onEditContact(id.slice(15) as "location" | "phone", value);
-    } else if (id.startsWith("profileLink:")) {
-      const linkId = id.slice(12);
-      if (linkId === "email" || linkId === "website") canvas.onEditContact(linkId, value);
-      else canvas.onEditLinkLabel(linkId, value);
-    } else if (id.startsWith("heading:")) {
-      const blockId = `text:${id}`;
-      setBlocks((current) => ({
-        ...current,
-        [blockId]: { ...(current[blockId] ?? { width: 100, spaceAfter: 0 }), textValue: value },
-      }));
-    } else if (id.startsWith("custom:")) {
-      const [, blockId, field, index] = id.split(":");
-      const block = customBlocks.find((entry) => entry.id === blockId);
-      if (field === "text") canvas.onEditCustom?.(blockId, { text: value });
-      else if (field === "item" && block) canvas.onEditCustom?.(blockId, { items: (block.items ?? []).map((item, itemIndex) => itemIndex === Number(index) ? value : item) });
-    } else {
-      canvas.onEditText(id, value);
-    }
+  /* Sections the resume is not currently showing, offered back by Add. */
+  const addableSections: AddableSection[] = BEHAVIORS[behavior].layout.order
+    .filter((key) => hidden.includes(key))
+    .map((key) => ({
+      key,
+      title: SECTION_TITLES[key],
+      onAdd: () => setHidden(hidden.filter((entry) => entry !== key)),
+    }));
+
+  /* Management, in the panel's vocabulary. Every one of these already exists
+     on the canvas API — the panel just names its target by selection rather
+     than by block id. */
+  const contentActions: ContentActions = {
+    onMove: (target, direction) => canvas.onReorder(toBlockId(target), direction),
+    onDuplicate: (target) => {
+      const id = toBlockId(target);
+      canvas.onDuplicate?.(id, id);
+    },
+    onRemove: (target) => {
+      if (target.kind === "section") {
+        setHidden([...hidden, target.key]);
+        setSelection(null);
+        return;
+      }
+      const label = target.kind === "point" ? "bullet" : target.kind;
+      if (!window.confirm(`Remove this ${label}?`)) return;
+      canvas.onDelete?.(toBlockId(target));
+    },
   };
 
   const resetGeometry = (id: string, current: BlockGeometry): BlockGeometry => {
@@ -893,7 +864,9 @@ export function Editor({
     if (!canvas.selected) return;
     const selectedId = canvas.selected;
     const root = document.querySelector<HTMLElement>(
-      `[data-resume-canvas] [data-canvas-id="${CSS.escape(selectedId)}"]`,
+      // Not `[data-resume-canvas]`: that also contains the off-screen copy the
+      // paginator measures, which carries the very same ids.
+      `[data-canvas-stage] [data-canvas-id="${CSS.escape(selectedId)}"]`,
     );
     const ids = new Set([selectedId]);
     root?.querySelectorAll<HTMLElement>("[data-canvas-id]").forEach((element) => {
@@ -956,13 +929,11 @@ export function Editor({
       {allView ? null : (
         <div className="no-print contents">
           <ContentPanel
-            groups={contentGroups}
+            nodes={contentNodes}
             selection={selection}
-            open={contentOpen}
-            onOpenChange={setContentPinned}
+            addable={addableSections}
+            actions={contentActions}
             onSelect={(next) => { setSelection(next); setCanvasSelection(next); setCanvasSelectionIds(next ? [toBlockId(next)] : []); }}
-            onChange={(id, value) => setTextValues((current) => ({ ...current, [id]: value }))}
-            onCommit={commitContent}
           />
         </div>
       )}

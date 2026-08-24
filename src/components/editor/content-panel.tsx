@@ -1,207 +1,403 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { ArrowDown, ArrowUp, Copy, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ContentList, type ContentItem } from "./content-fields";
 import { PANEL_HEADER } from "./editor-ui";
 import type { Selection } from "./selection";
 
 /* ==========================================================================
    Content panel
 
-   Everything the resume says, in the order it says it. The canvas is a
-   read-only presentation of this panel's contents, so this is the one place
-   words are written — and selecting a group here is what tells the inspector
-   which part of the document its style controls apply to.
+   The shape of the resume, not its words. Words are written where they are
+   read, on the canvas, so nothing in here is a text field. This is where the
+   document is put in order: what it contains, in what sequence, and what
+   comes out of it.
    ========================================================================== */
 
-export type ContentGroup = {
-  /** Stable key for open/closed state. */
+const MIN_WIDTH = 220;
+const DEFAULT_WIDTH = 268;
+/** Past this the panel is wider than anything in it needs to be. */
+const MAX_WIDTH = 480;
+const NUDGE = 16;
+const NUDGE_COARSE = 48;
+const WIDTH_KEY = "folio:content-width";
+
+const clampWidth = (value: number, max: number) =>
+  Math.round(Math.min(max, Math.max(MIN_WIDTH, value)));
+
+/** Never more than a third of the window, or the canvas has nowhere to be. */
+const widthCeiling = () =>
+  typeof window === "undefined"
+    ? MAX_WIDTH
+    : Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(window.innerWidth / 3)));
+
+/** One thing in the document: a section, or something inside one. */
+export type ContentNode = {
   key: string;
   title: string;
-  /** Shown next to the title — a company, a school, a count. */
+  /** A company, a date range, a count — whatever tells two rows apart. */
   meta?: string;
-  /** Selecting the group aims the inspector at the same block. */
+  /** What this row names, so selecting it aims the rest of the editor. */
   selection?: Selection;
-  items: ContentItem[];
-  /** Nested groups, e.g. the roles inside Experience. */
-  groups?: ContentGroup[];
+  /** The profile is the document's spine; it does not move and cannot leave. */
+  movable?: boolean;
+  /** Duplicating is how another one of something gets added. */
+  duplicable?: boolean;
+  removable?: boolean;
+  children?: ContentNode[];
 };
 
+export type ContentActions = {
+  onMove: (selection: Selection, direction: -1 | 1) => void;
+  onDuplicate: (selection: Selection) => void;
+  onRemove: (selection: Selection) => void;
+};
+
+/** A section the resume is not currently showing, offered back by Add. */
+export type AddableSection = { key: string; title: string; onAdd: () => void };
+
 export function ContentPanel({
-  groups,
+  nodes,
   selection,
-  open,
-  onOpenChange,
+  addable,
+  actions,
   onSelect,
-  onChange,
-  onCommit,
 }: {
-  groups: ContentGroup[];
+  nodes: ContentNode[];
   selection: Selection | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  addable: AddableSection[];
+  actions: ContentActions;
   onSelect: (selection: Selection | null) => void;
-  onChange: (id: string, value: string) => void;
-  onCommit: (id: string, value: string) => void;
 }) {
-  // Four columns is a lot of chrome for one document. Collapsing to a rail
-  // gives the canvas its width back without losing the way in.
-  if (!open) {
-    return (
-      <aside className="no-print flex w-9 shrink-0 flex-col items-center border-r border-n92 bg-n100" aria-label="Content">
-        {/* The rail's only control stands in for the panel header, so it sits
-            in a band of the same height and lands on the neighbours' centreline. */}
-        <div className="flex h-10 shrink-0 items-center">
-          <button
-            type="button"
-            onClick={() => onOpenChange(true)}
-            aria-label="Show content panel"
-            title="Content"
-            className="grid size-7 place-items-center rounded-[6px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45"
-          >
-            <PanelLeftOpen className="size-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      </aside>
-    );
-  }
+  const [width, setWidth] = useState(DEFAULT_WIDTH);
+  const [ceiling, setCeiling] = useState(MAX_WIDTH);
+  const [dragging, setDragging] = useState(false);
+  // Only a width the reader actually chose is worth storing. Narrowing the
+  // window clamps what is on screen, but must not overwrite the preference —
+  // a 420px panel should still be 420px back on the big display.
+  const [chosen, setChosen] = useState(false);
+
+  /* --- stored width ---
+     Read on commit, never during render: the server has no localStorage, so
+     seeding state from it would hydrate to different markup. It is also an
+     unconditional effect body rather than a deferred callback — a background
+     tab gets no animation frames, and the width would never load. */
+  useEffect(() => {
+    const max = widthCeiling();
+    let stored: number | null = null;
+    try {
+      const raw = window.localStorage.getItem(WIDTH_KEY);
+      const parsed = raw === null ? NaN : Number(JSON.parse(raw));
+      if (Number.isFinite(parsed)) stored = parsed;
+    } catch {
+      // A blocked or corrupt store only costs us the preference.
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydration-safe preference load
+    setCeiling(max);
+    if (stored !== null) setWidth(clampWidth(stored, max));
+  }, []);
+
+  /* A width chosen on a wide display must not survive onto a narrow one. */
+  useEffect(() => {
+    const onResize = () => {
+      const max = widthCeiling();
+      setCeiling(max);
+      setWidth((current) => clampWidth(current, max));
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const resize = useCallback(
+    (next: number) => {
+      setWidth(clampWidth(next, ceiling));
+      setChosen(true);
+    },
+    [ceiling],
+  );
+
+  /* Written on release rather than on every frame of the drag: the reader is
+     choosing one width, not the hundred it passes through. */
+  useEffect(() => {
+    if (!chosen || dragging) return;
+    try {
+      window.localStorage.setItem(WIDTH_KEY, JSON.stringify(width));
+    } catch {
+      // As above — losing the preference is the whole cost.
+    }
+  }, [chosen, dragging, width]);
+
+  const beginResize = (event: React.PointerEvent) => {
+    if (event.button !== 0) return;
+    // Without this the drag starts a text selection in whatever it passes over.
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = width;
+    setDragging(true);
+    const previousSelect = document.body.style.userSelect;
+    const previousCursor = document.body.style.cursor;
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+
+    const move = (pointer: PointerEvent) => resize(startWidth + pointer.clientX - startX);
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      document.body.style.userSelect = previousSelect;
+      document.body.style.cursor = previousCursor;
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    // The pointer can leave the window mid-drag; cancel has to land the same way.
+    window.addEventListener("pointercancel", end);
+  };
+
+  const onHandleKeyDown = (event: React.KeyboardEvent) => {
+    const step = event.shiftKey ? NUDGE_COARSE : NUDGE;
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      resize(width - step);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      resize(width + step);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      resize(MIN_WIDTH);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      resize(ceiling);
+    }
+  };
 
   return (
     <aside
-      className="no-print flex w-[268px] shrink-0 flex-col border-r border-n92 bg-n100"
       aria-label="Content"
+      style={{ width }}
+      className={cn(
+        "no-print relative flex shrink-0 flex-col border-r border-n92 bg-n100",
+        // A transition here would fight the pointer, one frame behind it.
+        dragging ? null : "transition-[width] duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+      )}
     >
       <header className={cn(PANEL_HEADER, "gap-1 pl-2.5 pr-1.5")}>
         <h2 className="flex-1 text-[12px] font-medium text-content">Content</h2>
-        <button
-          type="button"
-          onClick={() => onOpenChange(false)}
-          aria-label="Hide content panel"
-          title="Hide content panel"
-          className="grid size-6 place-items-center rounded-[5px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45"
-        >
-          <PanelLeftClose className="size-3.5" aria-hidden="true" />
-        </button>
+        <AddMenu addable={addable} />
       </header>
+
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {groups.length ? (
-          groups.map((group) => (
-            <Group
-              key={group.key}
-              group={group}
+        {nodes.length ? (
+          nodes.map((node) => (
+            <Row
+              key={node.key}
+              node={node}
               depth={0}
               selection={selection}
+              actions={actions}
               onSelect={onSelect}
-              onChange={onChange}
-              onCommit={onCommit}
             />
           ))
         ) : (
           <p className="px-2.5 py-3 text-[11px] leading-relaxed text-n35">
-            Nothing to write yet. Add evidence to your vault and it will appear here.
+            Nothing here yet. Add evidence to your vault and it will appear.
           </p>
         )}
+      </div>
+
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize content panel"
+        aria-valuenow={width}
+        aria-valuemin={MIN_WIDTH}
+        aria-valuemax={ceiling}
+        tabIndex={0}
+        onPointerDown={beginResize}
+        onDoubleClick={() => resize(DEFAULT_WIDTH)}
+        onKeyDown={onHandleKeyDown}
+        title="Drag to resize · double-click to reset"
+        className="group absolute inset-y-0 -right-[3px] z-20 w-[7px] cursor-col-resize outline-none"
+      >
+        {/* Sits on the border itself, so what lights up is the seam between
+            the panel and the canvas rather than a bar beside it. */}
+        <span
+          aria-hidden="true"
+          className={cn(
+            "absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-brand transition-opacity",
+            dragging
+              ? "opacity-100"
+              : "opacity-0 group-hover:opacity-50 group-focus-visible:opacity-100",
+          )}
+        />
       </div>
     </aside>
   );
 }
 
-/** True when `selection` names exactly this group. */
-const isSelected = (group: ContentGroup, selection: Selection | null) => {
-  if (!group.selection || !selection) return false;
-  if (group.selection.kind !== selection.kind) return false;
-  if (group.selection.kind === "section" && selection.kind === "section") {
-    return group.selection.key === selection.key;
+/** True when `selection` names exactly this row. */
+const isSelected = (node: ContentNode, selection: Selection | null) => {
+  if (!node.selection || !selection) return false;
+  if (node.selection.kind !== selection.kind) return false;
+  if (node.selection.kind === "section" && selection.kind === "section") {
+    return node.selection.key === selection.key;
   }
-  return "id" in group.selection && "id" in selection && group.selection.id === selection.id;
+  return "id" in node.selection && "id" in selection && node.selection.id === selection.id;
 };
 
-function Group({
-  group,
+function Row({
+  node,
   depth,
   selection,
+  actions,
   onSelect,
-  onChange,
-  onCommit,
 }: {
-  group: ContentGroup;
+  node: ContentNode;
   depth: number;
   selection: Selection | null;
+  actions: ContentActions;
   onSelect: (selection: Selection | null) => void;
-  onChange: (id: string, value: string) => void;
-  onCommit: (id: string, value: string) => void;
 }) {
-  // Top level starts open; nested roles and projects start collapsed, or a
-  // full vault buries the section you were looking for.
-  const [open, setOpen] = useState(depth === 0);
-  const selected = isSelected(group, selection);
+  // Sections start open; the things inside them start closed, or a full vault
+  // buries the section you were looking for.
+  const selected = isSelected(node, selection);
 
   return (
-    <section className={cn("border-b border-n92", depth > 0 && "border-b-0")}>
+    // A section and everything in it is one band, ruled off from the next.
+    // Nothing here folds away: the whole point of the panel is to see the
+    // shape of the document at a glance, and a closed section hides shape.
+    <div className={cn(depth === 0 && "border-b border-n92 py-1 last:border-b-0")}>
       <div
         className={cn(
-          "flex h-8 items-center gap-1 pr-2",
-          // Only the section a role belongs to is worth pinning. Sticking nested
-          // headers too meant a role slid under its own section at top: 0, and
-          // in a 268px column a stack of pinned rows would outgrow the list.
-          depth === 0
-            ? cn("sticky top-0 z-10 backdrop-blur", selected ? "bg-sel" : "bg-n100/95")
-            : selected
-              ? "bg-sel/60"
-              : "bg-n100",
+          "group/row flex h-7 items-center gap-0.5 pr-1.5",
+          selected ? "bg-sel" : "hover:bg-n95",
         )}
-        style={{ paddingLeft: 6 + depth * 10 }}
+        style={{ paddingLeft: 8 + depth * 14 }}
       >
         <button
           type="button"
-          aria-expanded={open}
-          aria-label={`${open ? "Collapse" : "Expand"} ${group.title}`}
-          onClick={() => setOpen((current) => !current)}
-          className={cn(
-            "grid size-5 shrink-0 place-items-center rounded-[4px] text-n35 outline-none transition-colors hover:text-content focus-visible:ring-2",
-            // A brand-tinted ring disappears into the selection fill, so a
-            // selected row gets the solid ring and a light-on-blue hover.
-            selected ? "hover:bg-white/70 focus-visible:ring-brand" : "hover:bg-n95 focus-visible:ring-brand/45",
-          )}
-        >
-          <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => onSelect(group.selection ?? null)}
+          onClick={() => onSelect(node.selection ?? null)}
           aria-current={selected ? "true" : undefined}
-          className={cn(
-            "flex min-w-0 flex-1 items-center gap-1.5 rounded-[5px] px-1 py-0.5 text-left outline-none focus-visible:ring-2",
-            selected ? "focus-visible:ring-brand" : "focus-visible:ring-brand/45",
-          )}
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[5px] px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
-          <span className={cn("truncate text-[11px] text-content", (depth === 0 || selected) && "font-medium")}>
-            {group.title}
+          <span className={cn("truncate text-[11px] text-content", depth === 0 && "font-medium")}>
+            {node.title}
           </span>
-          {group.meta ? <span className="shrink-0 truncate text-[9.5px] text-n35">{group.meta}</span> : null}
+          {node.meta ? <span className="shrink-0 truncate text-[9.5px] text-n35">{node.meta}</span> : null}
         </button>
+
+        {node.selection ? <RowMenu node={node} selection={node.selection} actions={actions} /> : null}
       </div>
 
-      {open ? (
-        <>
-          {group.items.length ? (
-            <ContentList items={group.items} onChange={onChange} onCommit={onCommit} />
-          ) : null}
-          {group.groups?.map((child) => (
-            <Group
-              key={child.key}
-              group={child}
-              depth={depth + 1}
-              selection={selection}
-              onSelect={onSelect}
-              onChange={onChange}
-              onCommit={onCommit}
-            />
+      {node.children?.map((child) => (
+        <Row
+          key={child.key}
+          node={child}
+          depth={depth + 1}
+          selection={selection}
+          actions={actions}
+          onSelect={onSelect}
+        />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Move, duplicate and remove.
+ *
+ * These used to be grips and a right-click on the canvas. They belong here
+ * now, but they are not what the eye is scanning this list for, so they stay
+ * out of the way until the row is hovered or something in it has focus.
+ */
+function RowMenu({
+  node,
+  selection,
+  actions,
+}: {
+  node: ContentNode;
+  selection: Selection;
+  actions: ContentActions;
+}) {
+  const entries = [
+    ...(node.movable === false ? [] : [
+      { key: "up", label: "Move up", Icon: ArrowUp, run: () => actions.onMove(selection, -1) },
+      { key: "down", label: "Move down", Icon: ArrowDown, run: () => actions.onMove(selection, 1) },
+    ]),
+    ...(node.duplicable ? [{ key: "duplicate", label: "Duplicate", Icon: Copy, run: () => actions.onDuplicate(selection) }] : []),
+    ...(node.removable ? [{ key: "remove", label: "Remove", Icon: Trash2, run: () => actions.onRemove(selection), danger: true }] : []),
+  ];
+  if (!entries.length) return null;
+
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button
+          type="button"
+          aria-label={`Manage ${node.title}`}
+          className="grid size-5 shrink-0 place-items-center rounded-[4px] text-n35 opacity-0 outline-none transition-opacity hover:bg-white/70 hover:text-content focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-brand group-hover/row:opacity-100 group-focus-within/row:opacity-100 data-[state=open]:opacity-100"
+        >
+          <MoreHorizontal className="size-3.5" aria-hidden="true" />
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={4}
+          className="z-[80] w-36 rounded-[8px] border border-n92 bg-white p-1 shadow-[0_10px_28px_rgb(13_17_27/0.14)] outline-none"
+        >
+          {entries.map((entry) => (
+            <DropdownMenu.Item
+              key={entry.key}
+              onSelect={entry.run}
+              className={cn(
+                "flex h-8 cursor-default items-center gap-2 rounded-[6px] px-2 text-[10.5px] outline-none hover:bg-n95 focus:bg-n95",
+                "danger" in entry ? "text-red-600" : "text-content",
+              )}
+            >
+              <entry.Icon className="size-3.5 shrink-0 text-current" aria-hidden="true" />
+              {entry.label}
+            </DropdownMenu.Item>
           ))}
-        </>
-      ) : null}
-    </section>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+function AddMenu({ addable }: { addable: AddableSection[] }) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button
+          type="button"
+          aria-label="Add a section"
+          title="Add a section"
+          disabled={!addable.length}
+          className="grid size-6 place-items-center rounded-[5px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45 disabled:pointer-events-none disabled:opacity-35"
+        >
+          <Plus className="size-3.5" aria-hidden="true" />
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={4}
+          className="z-[80] w-44 rounded-[8px] border border-n92 bg-white p-1 shadow-[0_10px_28px_rgb(13_17_27/0.14)] outline-none"
+        >
+          {addable.map((entry) => (
+            <DropdownMenu.Item
+              key={entry.key}
+              onSelect={entry.onAdd}
+              className="flex h-8 cursor-default items-center rounded-[6px] px-2 text-[10.5px] text-content outline-none hover:bg-n95 focus:bg-n95"
+            >
+              {entry.title}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }

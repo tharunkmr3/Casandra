@@ -186,10 +186,11 @@ export function Canvas({
     ?? doc.target.company
     ?? "Untitled resume";
 
-  /* The canvas is a presentation surface: it resolves selection so the panels
-     know what to show, and mutates nothing. Authoring lives in the Content
-     panel, which is also the only thing keeping a designed template intact. */
-  const readOnlyCanvas: CanvasApi = { ...canvas, readOnly: true };
+  /* Text is written where it is read, so the document stays editable in place.
+     What the canvas will not do is reshape itself — no grips, no handles, no
+     insertion points — because structure and geometry are managed in the
+     panels, and that is what keeps a designed template in shape. */
+  const editableCanvas: CanvasApi = { ...canvas, layoutLocked: true };
 
   /* ---------------------------------------------------------------- camera */
 
@@ -550,9 +551,23 @@ export function Canvas({
       data-resume-canvas
       data-canvas-view={overview ? "overview" : "focus"}
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
         const target = event.target as HTMLElement;
         if (target.closest("input, textarea, select, [role='menu']")) return;
+
+        // Enter on a selected leaf starts typing, the way it does in every
+        // canvas tool. The document owns the caret, so it is told rather than
+        // driven: it knows which of its leaves is editable and which is not.
+        if ((event.key === "Enter" || event.key === "F2") && !event.metaKey && !event.ctrlKey) {
+          const id = canvas.selected;
+          if (!id) return;
+          const node = stageRef.current?.querySelector<HTMLElement>(`[data-canvas-id="${CSS.escape(id)}"]`);
+          if (node?.dataset.canvasLeaf !== "editable") return;
+          event.preventDefault();
+          node.dispatchEvent(new CustomEvent("canvas-edit-request"));
+          return;
+        }
+
+        if (event.key !== "Escape") return;
         event.preventDefault();
         // Step out one frame at a time, the way leaving a nested group works in
         // Figma. Only the top level clears the selection entirely.
@@ -561,7 +576,7 @@ export function Canvas({
           return;
         }
         const id = canvas.selected;
-        const root = viewportRef.current?.querySelector<HTMLElement>(`[data-canvas-row="${CSS.escape(activeId)}"] .print-doc`);
+        const root = stageRef.current?.querySelector<HTMLElement>(`[data-canvas-row="${CSS.escape(activeId)}"] .print-doc`);
         canvas.onSelect(id && root ? resolveEscape(root, id) : null);
       }}
       onClick={(event) => {
@@ -577,12 +592,12 @@ export function Canvas({
           size. It has to live outside the stage: `position: fixed` does not
           escape a transformed ancestor, so anything inside the stage would be
           measured at the current zoom instead of at 1:1. */}
-      <div aria-hidden className="pointer-events-none absolute left-[-20000px] top-0 -z-10 opacity-0">
+      <div data-measuring-bay aria-hidden className="pointer-events-none absolute left-[-20000px] top-0 -z-10 opacity-0">
         {documents.map((item) => (
           <PageFlowProbe
             key={item.id}
             item={item}
-            canvas={readOnlyCanvas}
+            canvas={editableCanvas}
             onPages={(next) => setPagesById((current) => ({ ...current, [item.id]: next }))}
           />
         ))}
@@ -605,7 +620,7 @@ export function Canvas({
               if (element) rowsRef.current.set(item.id, element);
               else rowsRef.current.delete(item.id);
             }}
-            canvas={item.id === activeId ? readOnlyCanvas : undefined}
+            canvas={item.id === activeId ? editableCanvas : undefined}
             pages={pagesById[item.id] ?? null}
             selected={overview && selectedSection === item.id}
             onSelectSection={() => setSelectedSection(item.id)}

@@ -81,12 +81,13 @@ function useFragment(id: string) {
 
 export type CanvasApi = {
   /**
-   * A read-only canvas still resolves selection — clicking a block tells the
-   * panels what to show — but nothing on the page mutates the document. All
-   * authoring happens in the Content panel, so the canvas cannot be used to
-   * knock a designed template out of shape.
+   * Words are written where they are read, so text is edited in place on the
+   * canvas. Layout is not: structure, order and geometry are managed in the
+   * panels, which is what keeps a designed template in shape. This flag draws
+   * that line — it hides every handle, grip and insertion point without
+   * touching the text.
    */
-  readOnly?: boolean;
+  layoutLocked?: boolean;
   selected: string | null;
   selectedIds?: string[];
   onSelect: (id: string | null) => void;
@@ -140,7 +141,7 @@ function InsertionPoint({ afterId, canvas }: { afterId: string; canvas?: CanvasA
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<CanvasCustomBlock["kind"]>("text");
   const [value, setValue] = useState("");
-  if (!canvas?.onInsert || canvas.readOnly) return null;
+  if (!canvas?.onInsert || canvas.layoutLocked) return null;
   const isBulletDestination = afterId.startsWith("point:");
   const isCustomDestination = afterId.startsWith("custom:");
   const isSectionStart = afterId.endsWith(":start");
@@ -582,7 +583,7 @@ function Block({
         </>
       ) : null}
 
-      {selected && !canvas.readOnly ? (
+      {selected && !canvas.layoutLocked ? (
         <>
           <DragGrip id={id} canvas={canvas} outlineOffset={0} />
           {/* width handle */}
@@ -722,7 +723,7 @@ function CanvasItem({
       )}
     >
       {children}
-      {selected && reorderable && !canvas.readOnly ? <DragGrip id={id} canvas={canvas} outlineOffset={0} /> : null}
+      {selected && reorderable && !canvas.layoutLocked ? <DragGrip id={id} canvas={canvas} outlineOffset={0} /> : null}
     </As>
   );
 }
@@ -778,18 +779,6 @@ function Editable({
   // refresh the vault behind that, so rendering the source here would make
   // every edit appear to do nothing until the round-trip landed.
   if (!canvas || !onCommit) return <As className={className} style={style}>{displayValue}</As>;
-  if (canvas.readOnly) {
-    return (
-      <As
-        data-canvas-id={blockId}
-        data-canvas-leaf="text"
-        style={style}
-        className={cn("relative", className)}
-      >
-        {displayValue}
-      </As>
-    );
-  }
   const editing = selected && editingRequested;
 
   return (
@@ -857,7 +846,9 @@ function Editable({
           requestAnimationFrame(() => focusCaretAtEnd(node));
           return;
         }
-        if (e.key === "Enter") {
+        // Both commit: there is no draft to throw away, since every keystroke
+        // has already been pushed to the panels as an optimistic value.
+        if (e.key === "Enter" || e.key === "Escape") {
           e.preventDefault();
           (e.currentTarget as HTMLElement).blur();
         }
@@ -961,8 +952,7 @@ function ContactLeaf({
 }) {
   const [editRequested, setEditRequested] = useState(false);
   const ref = useRef<HTMLElement>(null);
-  // A read-only canvas can still be clicked to select; it just never types.
-  const editing = editRequested && !canvas?.readOnly;
+  const editing = editRequested;
   const selected = canvas?.selected === selectionId;
   const displayValue = canvas?.textValues?.[selectionId] ?? value;
   const effectiveHref = selectionId === "profileLink:email"
@@ -977,7 +967,6 @@ function ContactLeaf({
     if (target) focusCaretAtEnd(target);
   };
   const enterEditor = () => {
-    if (canvas?.readOnly) return;
     flushSync(() => setEditRequested(true));
     focusEditor();
   };
@@ -1036,7 +1025,7 @@ function ContactLeaf({
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (!editing && event.key === "F2" && !canvas?.readOnly) {
+        if (!editing && event.key === "F2") {
           event.preventDefault();
           flushSync(() => {
             canvas?.onSelect(selectionId);
@@ -1720,9 +1709,9 @@ export function ResumeDocument({
     });
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    // Every branch below mutates geometry or order, so a read-only canvas has
-    // nothing to answer here; arrow keys fall through to the browser.
-    if (!canvas || !canvas.selected || canvas.readOnly) return;
+    // Every branch below moves or resizes something, which is the panels' job
+    // now; arrow keys fall through to the browser.
+    if (!canvas || !canvas.selected || canvas.layoutLocked) return;
 
     const target = e.target as HTMLElement;
     if (

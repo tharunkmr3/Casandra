@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowDownAZ, CalendarDays, Check, ChevronsUpDown, Clock3, CreditCard, GripVertical, Home, ListFilter, LogOut, PanelLeft, SquarePen, UserRound, Trash2, X } from "lucide-react";
+import { ArrowDownAZ, CalendarDays, Check, ChevronsUpDown, Clock3, CreditCard, GripVertical, Home, ListFilter, LogOut, PanelLeft, Search, SquarePen, UserRound, Trash2, X } from "lucide-react";
 import type { ScoredAchievement } from "@/lib/engine/compose";
 import type { AccountIdentity, ComposedResume, Profile, ProfileSummary, Resume } from "@/lib/types";
 import { cn, resumeLabel } from "@/lib/utils";
@@ -30,6 +30,16 @@ const RAIL_ITEM_IDLE = "text-n35 hover:bg-n95 hover:text-content";
 const PANEL_HEADER_BUTTON = "grid size-6 shrink-0 place-items-center rounded-[5px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45";
 /** Matches the inspector's compact tooltip so the rail reads as the same tool. */
 const RAIL_TOOLTIP = "max-w-none rounded-[5px] px-1.5 py-1 text-[10px] leading-none shadow-none";
+/** The canvas zoom's curve, borrowed so the sidebar collapses with the same hand. */
+const PANEL_EASE = "ease-[cubic-bezier(0.32,0.72,0,1)]";
+/**
+ * Both states are always mounted and stacked, so the aside's width can animate
+ * while the contents cross-fade. Each layer keeps its own fixed width, which is
+ * what stops the text inside from re-wrapping as the panel travels.
+ */
+const PANEL_LAYER = cn("absolute inset-y-0 left-0 flex flex-col transition-opacity duration-200 motion-reduce:transition-none", PANEL_EASE);
+const RAIL_WIDTH = "w-9";
+const PANEL_WIDTH = "w-[220px]";
 
 export type ResumeSort = "alphabetical" | "updated" | "created";
 
@@ -87,6 +97,22 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
     return () => window.removeEventListener("open-target-editor", open);
   }, []);
   const currentIndex = orderedResumes.findIndex((item) => item.id === resume.id);
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const matchesQuery = (name: string, targetRole: string) =>
+    !needle || name.toLowerCase().includes(needle) || targetRole.toLowerCase().includes(needle);
+  // The slices stay anchored to the unfiltered indices — the current resume's
+  // card sits physically between them — so filtering only ever thins each side
+  // out. Dropping the current resume from view can therefore never make the
+  // resumes above it fall below it.
+  const beforeCurrent = (currentIndex > 0 ? orderedResumes.slice(0, currentIndex) : [])
+    .filter((item) => matchesQuery(resumeLabel(item), item.target_role));
+  const afterCurrent = (currentIndex >= 0 && currentIndex < orderedResumes.length - 1 ? orderedResumes.slice(currentIndex + 1) : [])
+    .filter((item) => matchesQuery(resumeLabel(item), item.target_role));
+  // The current card renders the live, still-uncommitted role, so it is matched
+  // against what the user can actually read rather than the saved row.
+  const currentMatches = matchesQuery(resumeLabel(resume), role);
+  const noMatches = Boolean(needle) && !currentMatches && !beforeCurrent.length && !afterCurrent.length;
   const deleteButton = (item: Resume) => {
     const name = resumeLabel(item);
     return <button type="button" aria-label={`Delete resume for ${name}`} title={`Delete ${name}`} onClick={(event) => { event.preventDefault(); event.stopPropagation(); if (navigationTimer.current) clearTimeout(navigationTimer.current); setDeleteError(null); setResumeToDelete(item); }} className="absolute right-1 top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-[5px] text-n35 opacity-0 outline-none transition-colors hover:bg-white/70 hover:text-content focus-visible:bg-white/70 focus-visible:text-content focus-visible:ring-2 focus-visible:ring-brand/35 group-hover:opacity-100 group-focus-within:opacity-100">
@@ -147,120 +173,163 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
     if (item.id === resume.id) router.refresh();
   };
   return (
-    <aside className={cn("no-print flex shrink-0 flex-col border-r border-n92 bg-n100", collapsed ? "w-9" : "w-[220px]")} aria-label="Resumes">
-      {/* The profile control is this panel's header band, so it lines up with the
-          canvas and the other panels instead of floating in the aside's padding. */}
-      {collapsed ? (
-        <div className={cn(PANEL_HEADER, "justify-center px-1")}>
-          <ProfileMenu account={account} profiles={profiles} activeProfile={activeProfile} collapsed />
-        </div>
-      ) : (
-        <div className={cn(PANEL_HEADER, "gap-0.5 px-2.5")}>
-          <div className="min-w-0 flex-1"><ProfileMenu account={account} profiles={profiles} activeProfile={activeProfile} /></div>
-          <button type="button" onClick={() => onCollapsedChange(true)} aria-label="Hide resumes panel" title="Hide resumes panel" className={PANEL_HEADER_BUTTON}>
-            <PanelLeft className="size-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      )}
-      <div className={cn("flex min-h-0 flex-1 flex-col", collapsed ? "items-center px-1 pb-2 pt-2" : "px-2.5 pb-3 pt-3")}>
-      {collapsed ? (
-        <div className="flex shrink-0 flex-col items-center gap-0.5">
-          <button type="button" onClick={() => onCollapsedChange(false)} aria-label="Show resumes panel" title="Resumes" className={cn(RAIL_ITEM, RAIL_ITEM_IDLE)}>
-            <PanelLeft className="size-3.5" aria-hidden="true" />
-          </button>
-          <button type="button" onClick={onShowAll} aria-label="Home" title="Home" className={cn(RAIL_ITEM, allView ? "bg-sel text-content" : RAIL_ITEM_IDLE)}>
-            <Home className="size-3.5" aria-hidden="true" />
-          </button>
-          <NewResumeDialog
-            profileId={activeProfile.id}
-            trigger={
-              <button type="button" aria-label="New resume" title="New resume" className={cn(RAIL_ITEM, RAIL_ITEM_IDLE)}>
-                <SquarePen className="size-3.5" aria-hidden="true" />
-              </button>
-            }
-          />
-          <span className="my-1 h-px w-5 shrink-0 bg-n92" aria-hidden="true" />
-        </div>
-      ) : (
-        <div className="shrink-0 space-y-0.5">
-          <button type="button" onClick={onShowAll} className={cn(SIDEBAR_ITEM, allView ? "bg-sel text-content" : SIDEBAR_ITEM_IDLE)}>
-            <Home className="size-3.5 text-n35" aria-hidden="true" />
-            <span>Home</span>
-            <span className="ml-auto rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] tabular-nums text-n35">{resumes.length}</span>
-          </button>
-          <NewResumeDialog
-            profileId={activeProfile.id}
-            trigger={
-              <button type="button" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
-                <SquarePen className="size-3.5 text-n35" aria-hidden="true" />
-                <span>New resume</span>
-              </button>
-            }
-          />
-        </div>
-      )}
-      {collapsed ? null : (
-      <div className="mb-2 mt-4 flex shrink-0 items-center justify-between gap-2">
-        <h2 className="text-[12px] font-medium">Resumes</h2>
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger asChild>
-            <button type="button" aria-label="Sort resumes" title="Sort resumes" className="grid size-7 place-items-center rounded-[6px] border-0 bg-transparent text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:bg-n95 focus-visible:ring-2 focus-visible:ring-brand/45">
-              <ListFilter className="size-3.5" aria-hidden="true" />
-            </button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content align="end" sideOffset={4} className="z-[80] w-36 rounded-[8px] border border-n92 bg-white p-1 shadow-[0_10px_28px_rgb(13_17_27/0.14)] outline-none">
-              <DropdownMenu.RadioGroup value={manualOrder ? "manual" : resumeSort} onValueChange={(value) => onResumeSort(value as ResumeSort)}>
-                {([
-                  ["alphabetical", "Alphabetical", ArrowDownAZ],
-                  ["updated", "Last updated", Clock3],
-                  ["created", "Date created", CalendarDays],
-                ] as const).map(([value, label, OptionIcon]) => (
-                  <DropdownMenu.RadioItem key={value} value={value} className="flex h-8 cursor-default items-center gap-2 rounded-[6px] px-2 text-[10.5px] text-content outline-none hover:bg-n95 focus:bg-n95">
-                    <OptionIcon className="size-3.5 shrink-0 text-n35" aria-hidden="true" />
-                    <span className="flex-1">{label}</span>
-                    <Check className={cn("size-3.5 shrink-0", !manualOrder && resumeSort === value ? "opacity-100" : "opacity-0")} aria-hidden="true" />
-                  </DropdownMenu.RadioItem>
-                ))}
-              </DropdownMenu.RadioGroup>
-              {manualOrder ? (
-                <>
-                  <DropdownMenu.Separator className="my-1 h-px bg-n92" />
-                  <div className="flex h-8 items-center gap-2 rounded-[6px] px-2 text-[10.5px] text-content">
-                    <GripVertical className="size-3.5 shrink-0 text-n35" aria-hidden="true" />
-                    <span className="flex-1">Canvas order</span>
-                    <Check className="size-3.5 shrink-0" aria-hidden="true" />
-                  </div>
-                </>
-              ) : null}
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
-      </div>
-      )}
-      <div className="-mx-0.5 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain px-0.5">
-      {collapsed ? (
-        <TooltipProvider>
-          <div className="flex flex-col items-center gap-0.5" aria-label="Resumes">
-            {orderedResumes.map(railResumeButton)}
-          </div>
-        </TooltipProvider>
-      ) : null}
-      {!collapsed && currentIndex > 0 ? <div className="space-y-0.5">{orderedResumes.slice(0, currentIndex).map(resumeNavigationCard)}</div> : null}
-      {/* Stays mounted in the rail: the canvas opens this editor by event, and a
-          collapsed sidebar should not swallow that. */}
+    <aside className={cn("no-print relative h-full shrink-0 overflow-hidden border-r border-n92 bg-n100 transition-[width] duration-[240ms] motion-reduce:transition-none", PANEL_EASE, collapsed ? RAIL_WIDTH : PANEL_WIDTH)} aria-label="Resumes">
+      {/* One root for the target editor across both layers: the canvas opens it by
+          event, and a collapsed sidebar should not swallow that. */}
       <Dialog.Root open={targetEditorOpen} onOpenChange={(open) => { setTargetEditorOpen(open); if (!open) setEditCompanyOnOpen(false); }}>
-        {collapsed ? null : (
-        <div data-target-card className={cn("group relative w-full rounded-[6px] transition-colors", allView ? "hover:bg-n95 focus-within:bg-n95" : "bg-sel/55 hover:bg-sel/75 focus-within:bg-sel/75")}>
-          <button type="button" onClick={() => onOpenResume(resume.id)} aria-current="page" aria-label={`Open current resume for ${resumeLabel(resume)}, ${role || "no target role"}`} className="w-full rounded-[6px] px-2 py-1.5 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand/45">
-            <span className="flex h-5 items-center gap-2">
-              <CompanyMark company={company} />
-              <span className="flex min-w-0 flex-1 items-center gap-1.5"><span onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); openCompanyEditor(resume.id); }} className="min-w-0 truncate text-[11px] font-medium leading-tight text-content">{resumeLabel(resume)}</span><span title={role || "No target role"} aria-hidden="true" className="hidden max-w-[72px] shrink truncate text-[9px] leading-tight text-n35 group-hover:block group-focus-within:block">{role || "No target role"}</span></span>
-            </span>
-          </button>
-          {deleteButton({ ...resume, target_company: company, target_role: role })}
+        {/* --- rail ------------------------------------------------------- */}
+        <div inert={!collapsed} aria-hidden={!collapsed} className={cn(PANEL_LAYER, RAIL_WIDTH, collapsed ? "opacity-100" : "opacity-0")}>
+          {/* The profile control is this panel's header band, so it lines up with
+              the canvas and the other panels instead of floating in the padding. */}
+          <div className={cn(PANEL_HEADER, "justify-center px-1")}>
+            <ProfileMenu account={account} profiles={profiles} activeProfile={activeProfile} collapsed />
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col items-center px-1 pb-2 pt-2">
+            <div className="flex shrink-0 flex-col items-center gap-0.5">
+              <button type="button" onClick={() => onCollapsedChange(false)} aria-label="Show resumes panel" title="Resumes" className={cn(RAIL_ITEM, RAIL_ITEM_IDLE)}>
+                <PanelLeft className="size-3.5" aria-hidden="true" />
+              </button>
+              <button type="button" onClick={onShowAll} aria-label="Home" title="Home" className={cn(RAIL_ITEM, allView ? "bg-sel text-content" : RAIL_ITEM_IDLE)}>
+                <Home className="size-3.5" aria-hidden="true" />
+              </button>
+              <NewResumeDialog
+                profileId={activeProfile.id}
+                trigger={
+                  <button type="button" aria-label="New resume" title="New resume" className={cn(RAIL_ITEM, RAIL_ITEM_IDLE)}>
+                    <SquarePen className="size-3.5" aria-hidden="true" />
+                  </button>
+                }
+              />
+              <span className="my-1 h-px w-5 shrink-0 bg-n92" aria-hidden="true" />
+            </div>
+            <div className="-mx-0.5 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain px-0.5">
+              <TooltipProvider>
+                <div className="flex flex-col items-center gap-0.5" aria-label="Resumes">
+                  {orderedResumes.map(railResumeButton)}
+                </div>
+              </TooltipProvider>
+            </div>
+          </div>
         </div>
-        )}
+        {/* --- expanded ---------------------------------------------------- */}
+        <div inert={collapsed} aria-hidden={collapsed} className={cn(PANEL_LAYER, PANEL_WIDTH, collapsed ? "opacity-0" : "opacity-100")}>
+          <div className={cn(PANEL_HEADER, "gap-0.5 px-2.5")}>
+            <div className="min-w-0 flex-1"><ProfileMenu account={account} profiles={profiles} activeProfile={activeProfile} /></div>
+            <button type="button" onClick={() => onCollapsedChange(true)} aria-label="Hide resumes panel" title="Hide resumes panel" className={PANEL_HEADER_BUTTON}>
+              <PanelLeft className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col px-2.5 pb-3 pt-3">
+            <div className="shrink-0 space-y-0.5">
+              <button type="button" onClick={onShowAll} className={cn(SIDEBAR_ITEM, allView ? "bg-sel text-content" : SIDEBAR_ITEM_IDLE)}>
+                <Home className="size-3.5 text-n35" aria-hidden="true" />
+                <span>Home</span>
+                <span className="ml-auto rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] tabular-nums text-n35">{resumes.length}</span>
+              </button>
+              <NewResumeDialog
+                profileId={activeProfile.id}
+                trigger={
+                  <button type="button" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
+                    <SquarePen className="size-3.5 text-n35" aria-hidden="true" />
+                    <span>New resume</span>
+                  </button>
+                }
+              />
+            </div>
+            <div className="relative mt-2 shrink-0">
+              <Search className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-n35" aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setQuery(""); } }}
+                aria-label="Search resumes"
+                placeholder="Search resumes"
+                className="h-7 w-full rounded-[6px] border border-n92 bg-n98 pl-[26px] pr-[26px] text-[11px] text-content outline-none transition-colors placeholder:text-n80 hover:bg-n95 focus-visible:border-brand focus-visible:bg-n100 focus-visible:ring-2 focus-visible:ring-brand/45 [&::-webkit-search-cancel-button]:appearance-none"
+              />
+              {query ? (
+                <button type="button" onClick={() => setQuery("")} aria-label="Clear resume search" title="Clear search" className="absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-[5px] text-n35 outline-none transition-colors hover:bg-n92 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45">
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+            <div className="mb-2 mt-4 flex shrink-0 items-center justify-between gap-2">
+              <h2 className="text-[12px] font-medium">Resumes</h2>
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <button type="button" aria-label="Sort resumes" title="Sort resumes" className="grid size-7 place-items-center rounded-[6px] border-0 bg-transparent text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:bg-n95 focus-visible:ring-2 focus-visible:ring-brand/45">
+                    <ListFilter className="size-3.5" aria-hidden="true" />
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content align="end" sideOffset={4} className="z-[80] w-36 rounded-[8px] border border-n92 bg-white p-1 shadow-[0_10px_28px_rgb(13_17_27/0.14)] outline-none">
+                    <DropdownMenu.RadioGroup value={manualOrder ? "manual" : resumeSort} onValueChange={(value) => onResumeSort(value as ResumeSort)}>
+                      {([
+                        ["alphabetical", "Alphabetical", ArrowDownAZ],
+                        ["updated", "Last updated", Clock3],
+                        ["created", "Date created", CalendarDays],
+                      ] as const).map(([value, label, OptionIcon]) => (
+                        <DropdownMenu.RadioItem key={value} value={value} className="flex h-8 cursor-default items-center gap-2 rounded-[6px] px-2 text-[10.5px] text-content outline-none hover:bg-n95 focus:bg-n95">
+                          <OptionIcon className="size-3.5 shrink-0 text-n35" aria-hidden="true" />
+                          <span className="flex-1">{label}</span>
+                          <Check className={cn("size-3.5 shrink-0", !manualOrder && resumeSort === value ? "opacity-100" : "opacity-0")} aria-hidden="true" />
+                        </DropdownMenu.RadioItem>
+                      ))}
+                    </DropdownMenu.RadioGroup>
+                    {manualOrder ? (
+                      <>
+                        <DropdownMenu.Separator className="my-1 h-px bg-n92" />
+                        <div className="flex h-8 items-center gap-2 rounded-[6px] px-2 text-[10.5px] text-content">
+                          <GripVertical className="size-3.5 shrink-0 text-n35" aria-hidden="true" />
+                          <span className="flex-1">Canvas order</span>
+                          <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                        </div>
+                      </>
+                    ) : null}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+            </div>
+            <div className="-mx-0.5 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain px-0.5">
+              {noMatches ? (
+                <p role="status" className="px-2 py-3 text-[11px] leading-snug text-n35">No resumes match “{query.trim()}”.</p>
+              ) : null}
+              {beforeCurrent.length ? <div className="space-y-0.5">{beforeCurrent.map(resumeNavigationCard)}</div> : null}
+              {currentMatches ? (
+                <div data-target-card className={cn("group relative w-full rounded-[6px] transition-colors", allView ? "hover:bg-n95 focus-within:bg-n95" : "bg-sel/55 hover:bg-sel/75 focus-within:bg-sel/75")}>
+                  <button type="button" onClick={() => onOpenResume(resume.id)} aria-current="page" aria-label={`Open current resume for ${resumeLabel(resume)}, ${role || "no target role"}`} className="w-full rounded-[6px] px-2 py-1.5 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand/45">
+                    <span className="flex h-5 items-center gap-2">
+                      <CompanyMark company={company} />
+                      <span className="flex min-w-0 flex-1 items-center gap-1.5"><span onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); openCompanyEditor(resume.id); }} className="min-w-0 truncate text-[11px] font-medium leading-tight text-content">{resumeLabel(resume)}</span><span title={role || "No target role"} aria-hidden="true" className="hidden max-w-[72px] shrink truncate text-[9px] leading-tight text-n35 group-hover:block group-focus-within:block">{role || "No target role"}</span></span>
+                    </span>
+                  </button>
+                  {deleteButton({ ...resume, target_company: company, target_role: role })}
+                </div>
+              ) : null}
+              {afterCurrent.length ? (
+                <div className="mt-0.5 space-y-0.5" aria-label="Other resumes">
+                  {afterCurrent.map(resumeNavigationCard)}
+                </div>
+              ) : null}
+            </div>
+            <nav className="-mx-2.5 mt-2 shrink-0 space-y-0.5 border-t border-n92 px-2.5 pt-2" aria-label="Account">
+              <Link href="/account" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
+                <UserRound className="size-3.5 text-n35" aria-hidden="true" />
+                <span>Account</span>
+              </Link>
+              <Link href="/billing" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
+                <CreditCard className="size-3.5 text-n35" aria-hidden="true" />
+                <span>Billing</span>
+              </Link>
+              <form action={signOut}>
+                <button type="submit" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
+                  <LogOut className="size-3.5 text-n35" aria-hidden="true" />
+                  <span>Sign out</span>
+                </button>
+              </form>
+            </nav>
+          </div>
+        </div>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" />
           <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 flex max-h-[min(760px,calc(100dvh-32px))] w-[min(760px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[16px] border border-n92 bg-white shadow-2xl focus:outline-none">
@@ -296,12 +365,6 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      {!collapsed && currentIndex >= 0 && currentIndex < orderedResumes.length - 1 ? (
-        <div className="mt-0.5 space-y-0.5" aria-label="Other resumes">
-          {orderedResumes.slice(currentIndex + 1).map(resumeNavigationCard)}
-        </div>
-      ) : null}
-      </div>
       <Dialog.Root open={Boolean(resumeToDelete)} onOpenChange={(open) => { if (!open && !deletingResume) { setResumeToDelete(null); setDeleteError(null); } }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/45 backdrop-blur-[2px]" />
@@ -316,25 +379,6 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      {collapsed ? null : (
-      <nav className="-mx-2.5 mt-2 shrink-0 space-y-0.5 border-t border-n92 px-2.5 pt-2" aria-label="Account">
-        <Link href="/account" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
-          <UserRound className="size-3.5 text-n35" aria-hidden="true" />
-          <span>Account</span>
-        </Link>
-        <Link href="/billing" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
-          <CreditCard className="size-3.5 text-n35" aria-hidden="true" />
-          <span>Billing</span>
-        </Link>
-        <form action={signOut}>
-          <button type="submit" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
-            <LogOut className="size-3.5 text-n35" aria-hidden="true" />
-            <span>Sign out</span>
-          </button>
-        </form>
-      </nav>
-      )}
-      </div>
     </aside>
   );
 }
