@@ -274,7 +274,10 @@ function Row({
           "group/row flex h-7 items-center gap-0.5 pr-1.5",
           selected ? "bg-sel" : "hover:bg-n95",
         )}
-        style={{ paddingLeft: 8 + depth * 14 }}
+        // Flush left at every level. The rules between sections and the weight
+        // of a section's own name carry the hierarchy, and a narrow panel has
+        // better uses for its width than a staircase of empty space.
+        style={{ paddingLeft: 8 }}
       >
         <button
           type="button"
