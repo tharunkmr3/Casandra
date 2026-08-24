@@ -187,6 +187,18 @@ export type Evidence = {
   sort_index: number;
 };
 
+/**
+ * The words on a cover page, and nothing else. Its arrangement, art and accent
+ * are a template concern (`CoverTreatment`), so switching template restyles an
+ * existing cover rather than orphaning it.
+ */
+export type ResumeCover = {
+  enabled: boolean;
+  greeting?: string;
+  body?: string;
+  signoff?: string;
+};
+
 export type Resume = {
   id: string;
   profile_id: string;
@@ -213,6 +225,8 @@ export type Resume = {
   templates: { doc: string; sections: Record<string, string> };
   /** Per-block canvas geometry, keyed by block id. */
   blocks: Record<string, BlockGeometry>;
+  /** Cover page copy. Absent on rows created before the column existed. */
+  cover: ResumeCover | null;
   composed: ComposedResume | null;
   created_at: string;
   updated_at: string;

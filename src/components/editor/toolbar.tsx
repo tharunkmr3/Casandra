@@ -3,6 +3,7 @@
 import { FilePlus2, LayoutTemplate } from "lucide-react";
 import { DOC_TEMPLATES, resolveDocTemplate, type Templates } from "@/lib/templates";
 import type { ComposedResume } from "@/lib/types";
+import { TemplatePagePreview } from "./template-page-preview";
 import {
   PanelHeader,
   PanelSection,
@@ -61,7 +62,14 @@ export function Toolbar({
                     meta={template.category}
                     selected={template.id === active.id}
                     onClick={() => onTemplates({ doc: template.id, sections: {} })}
-                    thumb={<TemplateThumbnail template={template} doc={doc} />}
+                    thumb={
+                      <TemplatePagePreview
+                        template={template}
+                        page="one"
+                        name={doc.header.name}
+                        role={doc.header.headline}
+                      />
+                    }
                   />
                 ))}
               </div>
@@ -70,24 +78,5 @@ export function Toolbar({
         </Popover>
       </div>
     </div>
-  );
-}
-
-/** A true miniature of the current document rendered with this template. */
-function TemplateThumbnail({ template, doc }: { template: (typeof DOC_TEMPLATES)[number]; doc: ComposedResume }) {
-  const firstRole = doc.roles[0];
-  return (
-    <span data-template-preview={template.id} className="relative block size-full overflow-hidden bg-white" aria-hidden="true">
-      <span className="absolute left-0 top-0 block min-h-[60px] w-[82px] origin-top-left scale-50 bg-white px-4 py-3 text-[#20252b]">
-        <span className="block truncate font-serif text-[5px] font-semibold leading-none">{doc.header.name}</span>
-        <span className="mt-1 block truncate text-[2.5px] text-[#718096]">{doc.header.headline}</span>
-        <span className="mt-1 block h-px bg-[#d8dee5]" />
-        <span className="mt-1.5 block truncate font-serif text-[2.5px] font-semibold uppercase tracking-[0.12em] text-[#718096]">Experience</span>
-        <span className="mt-0.5 flex items-baseline justify-between gap-1 text-[2.5px]"><span className="truncate font-medium">{firstRole?.company ?? "Company"}</span><span className="shrink-0 text-[2px] text-[#718096]">{firstRole?.dates}</span></span>
-        <span className="mt-0.5 block truncate text-[2px] leading-tight text-[#5f6872]">{firstRole?.title}</span>
-        <span className="mt-1 block h-px bg-[#e5e9ee]" />
-        <span className="mt-1 block line-clamp-2 text-[2px] leading-[1.35] text-[#5f6872]">{doc.summary}</span>
-      </span>
-    </span>
   );
 }

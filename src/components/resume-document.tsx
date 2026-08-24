@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import { FileText, GripVertical, Image as ImageIcon, List, Plus } from "lucide-react";
@@ -14,6 +14,7 @@ import {
   resolveClick,
   resolveDoubleClick,
 } from "@/components/editor/canvas-selection";
+import type { Fragment as PageFragment, PlacedUnit } from "@/lib/engine/paginate";
 import type { BlockGeometry, CanvasCustomBlock, ComposedBullet, ComposedResume, SectionKey } from "@/lib/types";
 
 /**
@@ -28,7 +29,64 @@ import type { BlockGeometry, CanvasCustomBlock, ComposedBullet, ComposedResume, 
 
 export type { BlockGeometry } from "@/lib/types";
 
+/* ==========================================================================
+   Page flow
+
+   A resume is one continuous document that happens to be shown on sheets of
+   paper. The engine in `@/lib/engine/paginate` decides where the sheets break;
+   this context is how that decision reaches the blocks. Each rendered page
+   gets the same document and a different slice of it, which is why every page
+   is guaranteed to carry the template's full styling — background, band,
+   fonts, spacing — rather than only the first one.
+
+   With no context the document renders whole, which is what the published
+   share page, the marketing preview and the measurement pass all want.
+   ========================================================================== */
+
+type PageSlice = {
+  /** Ids allowed on this page. */
+  visible: Set<string>;
+  /** Which piece of a split block this page carries. */
+  fragments: Map<string, PageFragment>;
+};
+
+const PageSliceContext = createContext<PageSlice | null>(null);
+
+/** Collapse a page's placed units into the flat lookups the blocks need. */
+export function pageSlice(units: PlacedUnit[]): PageSlice {
+  const visible = new Set<string>();
+  const fragments = new Map<string, PageFragment>();
+  const walk = (list: PlacedUnit[]) => {
+    for (const unit of list) {
+      visible.add(unit.id);
+      fragments.set(unit.id, unit.fragment);
+      if (unit.children) walk(unit.children);
+    }
+  };
+  walk(units);
+  return { visible, fragments };
+}
+
+/**
+ * How a block should draw given the page it landed on: `null` means it is not
+ * on this page at all. `continued` blocks drop their leading spacing and their
+ * heading, so a role carried over does not reintroduce itself.
+ */
+function useFragment(id: string) {
+  const slice = useContext(PageSliceContext);
+  if (!slice) return { render: true, fragment: undefined as PageFragment | undefined };
+  if (!slice.visible.has(id)) return { render: false, fragment: undefined };
+  return { render: true, fragment: slice.fragments.get(id) };
+}
+
 export type CanvasApi = {
+  /**
+   * A read-only canvas still resolves selection — clicking a block tells the
+   * panels what to show — but nothing on the page mutates the document. All
+   * authoring happens in the Content panel, so the canvas cannot be used to
+   * knock a designed template out of shape.
+   */
+  readOnly?: boolean;
   selected: string | null;
   selectedIds?: string[];
   onSelect: (id: string | null) => void;
@@ -53,6 +111,23 @@ export type CanvasApi = {
   order: string[];
 };
 
+/**
+ * A block's own spacing renders inside its box, so a block split across two
+ * pages would otherwise draw its top padding twice. Only the piece that starts
+ * the block pays for the leading space, and only the piece that ends it pays
+ * for the trailing space — which is also the contract the paginator assumes.
+ */
+function fragmentSpacing(
+  spacing: { before: number; after: number },
+  fragment?: PageFragment,
+) {
+  if (!fragment || fragment === "only") return spacing;
+  return {
+    before: fragment === "first" ? spacing.before : 0,
+    after: fragment === "last" ? spacing.after : 0,
+  };
+}
+
 const DEFAULT_GEOMETRY: BlockGeometry = {
   width: 100,
   spaceAfter: 0,
@@ -65,7 +140,7 @@ function InsertionPoint({ afterId, canvas }: { afterId: string; canvas?: CanvasA
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<CanvasCustomBlock["kind"]>("text");
   const [value, setValue] = useState("");
-  if (!canvas?.onInsert) return null;
+  if (!canvas?.onInsert || canvas.readOnly) return null;
   const isBulletDestination = afterId.startsWith("point:");
   const isCustomDestination = afterId.startsWith("custom:");
   const isSectionStart = afterId.endsWith(":start");
@@ -312,7 +387,11 @@ const LEGACY_BG: Record<string, string> = {
 const bgColor = (v: string | undefined) =>
   !v ? "#ffffff" : (LEGACY_BG[v] ?? v);
 
-/** A decorative accent band. Purely visual — it carries no text to parse. */
+/**
+ * A decorative accent band. Purely visual — it carries no text to parse, but
+ * it is part of the template's design, so it prints along with everything
+ * else. Print and screen are the same document.
+ */
 function Band({ where, color }: { where: string; color: string }) {
   if (!where || where === "none") return null;
 
@@ -327,7 +406,8 @@ function Band({ where, color }: { where: string; color: string }) {
   return (
     <span
       aria-hidden
-      className={cn("no-print pointer-events-none absolute", pos)}
+      data-resume-band
+      className={cn("pointer-events-none absolute", pos)}
       style={{ background: color }}
     />
   );
@@ -352,12 +432,14 @@ function Block({
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const { render, fragment } = useFragment(id);
 
   // Geometry is part of the document, not of the editor: the share link and
   // the printed page have to honour it even though neither can change it.
+  if (!render) return null;
   if (!canvas) {
     const g = geometry ?? DEFAULT_GEOMETRY;
-    const spacing = outerSpacing(g);
+    const spacing = fragmentSpacing(outerSpacing(g), fragment);
     if (
       g.width === 100 &&
       !g.spaceBefore &&
@@ -365,11 +447,13 @@ function Block({
       !g.childGap &&
       (!g.alignment || g.alignment === "left")
     ) {
-      return <div data-group-layout={g.layout ?? "single"} className={className}>{children}</div>;
+      return <div data-block={id} data-group-layout={g.layout ?? "single"} data-fragment={fragment} className={className}>{children}</div>;
     }
     return (
       <div
+        data-block={id}
         data-group-layout={g.layout ?? "single"}
+        data-fragment={fragment}
         className={className}
         style={{
           width: `${g.width}%`,
@@ -385,7 +469,7 @@ function Block({
   }
 
   const geo = canvas.geometry[id] ?? geometry ?? DEFAULT_GEOMETRY;
-  const spacing = outerSpacing(geo);
+  const spacing = fragmentSpacing(outerSpacing(geo), fragment);
   const selected = canvas.selectedIds?.includes(id) ?? canvas.selected === id;
 
   const startResize = (e: React.PointerEvent, axis: "x" | "y") => {
@@ -430,6 +514,7 @@ function Block({
       ref={ref}
       data-block={id}
       data-group-layout={geo.layout ?? "single"}
+      data-fragment={fragment}
       data-canvas-id={id}
       onClick={(e) => {
         e.stopPropagation();
@@ -494,6 +579,11 @@ function Block({
             data-selection-outline
             className="no-print pointer-events-none absolute inset-0 border border-[#3b82f6]"
           />
+        </>
+      ) : null}
+
+      {selected && !canvas.readOnly ? (
+        <>
           <DragGrip id={id} canvas={canvas} outlineOffset={0} />
           {/* width handle */}
           <button
@@ -583,20 +673,23 @@ function CanvasItem({
   reorderable?: boolean;
   as?: "div" | "article" | "li";
 }) {
+  const { render, fragment } = useFragment(id);
   const groupGeometry = canvas?.geometry[id] ?? geometry;
-  const groupSpacing = outerSpacing(groupGeometry);
+  const groupSpacing = fragmentSpacing(outerSpacing(groupGeometry), fragment);
   const style = {
     paddingTop: groupSpacing.before || undefined,
     paddingBottom: groupSpacing.after || undefined,
     "--canvas-child-gap": `${groupGeometry?.childGap ?? 0}px`,
   } as React.CSSProperties;
-  if (!canvas) return <As className={className} style={style}>{children}</As>;
+  if (!render) return null;
+  if (!canvas) return <As data-canvas-item={id} data-fragment={fragment} className={className} style={style}>{children}</As>;
   const selected = canvas.selectedIds?.includes(id) ?? canvas.selected === id;
 
   return (
     <As
       data-canvas-item={id}
       data-canvas-node="group"
+      data-fragment={fragment}
       data-group-layout={groupGeometry?.layout ?? "single"}
       style={style}
       data-canvas-id={id}
@@ -629,7 +722,7 @@ function CanvasItem({
       )}
     >
       {children}
-      {selected && reorderable ? <DragGrip id={id} canvas={canvas} outlineOffset={0} /> : null}
+      {selected && reorderable && !canvas.readOnly ? <DragGrip id={id} canvas={canvas} outlineOffset={0} /> : null}
     </As>
   );
 }
@@ -681,7 +774,22 @@ function Editable({
     element.addEventListener("canvas-edit-request", edit);
     return () => element.removeEventListener("canvas-edit-request", edit);
   }, [blockId, canvas, onCommit]);
-  if (!canvas || !onCommit) return <As className={className} style={style}>{value}</As>;
+  // `displayValue`, not `value`: the panels commit optimistically and only
+  // refresh the vault behind that, so rendering the source here would make
+  // every edit appear to do nothing until the round-trip landed.
+  if (!canvas || !onCommit) return <As className={className} style={style}>{displayValue}</As>;
+  if (canvas.readOnly) {
+    return (
+      <As
+        data-canvas-id={blockId}
+        data-canvas-leaf="text"
+        style={style}
+        className={cn("relative", className)}
+      >
+        {displayValue}
+      </As>
+    );
+  }
   const editing = selected && editingRequested;
 
   return (
@@ -775,7 +883,7 @@ function SectionHeading({ id, children, canvas, geometry }: { id: SectionKey; ch
   const blockId = `text:heading:${id}`;
   const resolved = canvas?.geometry[blockId] ?? geometry ?? DEFAULT_GEOMETRY;
   return (
-    <h2 className="resume-secondary mb-3 border-b border-[#e5e9ee] pb-1.5 text-[calc(10.5px*var(--resume-type-scale))] font-semibold uppercase tracking-[0.11em] text-[#6b7686] print:text-black">
+    <h2 data-section-head className="resume-secondary mb-3 border-b border-[#e5e9ee] pb-1.5 text-[calc(10.5px*var(--resume-type-scale))] font-semibold uppercase tracking-[0.11em] text-[#6b7686] print:text-black">
       <Editable id={`heading:${id}`} value={resolved.textValue ?? children} canvas={canvas} geometry={resolved}
         onCommit={(textValue) => canvas?.onGeometry(blockId, { ...resolved, textValue })} />
     </h2>
@@ -851,8 +959,10 @@ function ContactLeaf({
   canvas?: CanvasApi;
   onCommit: (value: string) => void;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [editRequested, setEditRequested] = useState(false);
   const ref = useRef<HTMLElement>(null);
+  // A read-only canvas can still be clicked to select; it just never types.
+  const editing = editRequested && !canvas?.readOnly;
   const selected = canvas?.selected === selectionId;
   const displayValue = canvas?.textValues?.[selectionId] ?? value;
   const effectiveHref = selectionId === "profileLink:email"
@@ -867,7 +977,8 @@ function ContactLeaf({
     if (target) focusCaretAtEnd(target);
   };
   const enterEditor = () => {
-    flushSync(() => setEditing(true));
+    if (canvas?.readOnly) return;
+    flushSync(() => setEditRequested(true));
     focusEditor();
   };
 
@@ -917,7 +1028,7 @@ function ContactLeaf({
       onBlur={(event) => {
         if (!editing) return;
         const next = event.currentTarget.textContent?.trim() ?? "";
-        setEditing(false);
+        setEditRequested(false);
         onCommit(next);
       }}
       onInput={(event) => {
@@ -925,11 +1036,11 @@ function ContactLeaf({
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (!editing && event.key === "F2") {
+        if (!editing && event.key === "F2" && !canvas?.readOnly) {
           event.preventDefault();
           flushSync(() => {
             canvas?.onSelect(selectionId);
-            setEditing(true);
+            setEditRequested(true);
           });
           focusEditor();
           return;
@@ -946,7 +1057,7 @@ function ContactLeaf({
         if (editing && event.key === "Escape") {
           event.preventDefault();
           event.currentTarget.textContent = displayValue;
-          setEditing(false);
+          setEditRequested(false);
           event.currentTarget.blur();
         }
       }}
@@ -1539,6 +1650,7 @@ function EducationBlock({ doc, variant, canvas }: { doc: ComposedResume; variant
 /* ========================================================================== */
 
 export function ResumeDocument({
+  page,
   doc,
   className,
   templates = DEFAULT_TEMPLATES,
@@ -1548,6 +1660,12 @@ export function ResumeDocument({
   className?: string;
   templates?: Templates;
   canvas?: CanvasApi;
+  /**
+   * One page's worth of the document. Omit it and the whole document renders
+   * as a single, growing sheet — which is what the share page wants, and what
+   * the editor measures against before it knows where the breaks fall.
+   */
+  page?: PlacedUnit[];
 }) {
   const spec = BEHAVIORS[doc.behavior];
   const t = (k: Parameters<typeof sectionTemplate>[1]) => sectionTemplate(templates, k);
@@ -1570,9 +1688,14 @@ export function ResumeDocument({
   const pageGap = doc.style?.sectionGap ?? 12;
   const pagePadding = doc.style?.pagePadding ?? 48;
   const pageSize = doc.style?.pageSize ?? "a4";
-  const pageDimensions = pageSize === "letter"
-    ? { width: "8.5in", minHeight: "11in" }
-    : { width: "210mm", minHeight: "297mm" };
+  // A paginated page is exactly one sheet; an unpaginated one grows.
+  const sheet = pageSize === "letter"
+    ? { width: "8.5in", height: "11in" }
+    : { width: "210mm", height: "297mm" };
+  const pageDimensions: React.CSSProperties = page
+    ? sheet
+    : { width: sheet.width, minHeight: sheet.height };
+  const slice = useMemo(() => (page ? pageSlice(page) : null), [page]);
   const primaryFont = doc.style?.primaryFont ?? doc.style?.font ?? "sans";
   const secondaryFont = doc.style?.secondaryFont ?? primaryFont;
   const baseFontSize = doc.style?.baseFontSize ?? 12.5;
@@ -1597,7 +1720,9 @@ export function ResumeDocument({
     });
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!canvas || !canvas.selected) return;
+    // Every branch below mutates geometry or order, so a read-only canvas has
+    // nothing to answer here; arrow keys fall through to the browser.
+    if (!canvas || !canvas.selected || canvas.readOnly) return;
 
     const target = e.target as HTMLElement;
     if (
@@ -1733,6 +1858,7 @@ export function ResumeDocument({
         color={doc.style?.bandColor ?? "#0d111b"}
       />
 
+      <PageSliceContext.Provider value={slice}>
       <div className="flex flex-col" style={{ gap: pageGap }}>
         <Block id="profile" canvas={canvas} geometry={doc.blocks?.profile}>
           <Header doc={doc} variant={t("profile")} canvas={canvas} />
@@ -1750,6 +1876,7 @@ export function ResumeDocument({
           ) : null,
         )}
       </div>
+      </PageSliceContext.Provider>
       </article>
     </>
   );

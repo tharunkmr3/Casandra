@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Clipboard, Copy, Edit3, Files, GripVertical, Pencil, Plus, Trash2 } from "lucide-react";
+import { GripVertical, Pencil, Plus } from "lucide-react";
 import { ResumeDocument, type CanvasApi } from "@/components/resume-document";
+import { usePageFlow } from "./use-page-flow";
+import type { Page } from "@/lib/engine/paginate";
 import { Toolbar } from "./toolbar";
 import { resolveEscape } from "./canvas-selection";
 import type { Templates } from "@/lib/templates";
@@ -50,8 +52,17 @@ const HOLD_MS = 190;
 type Camera = { x: number; y: number; k: number };
 /** What the camera is aimed at, and whether the reader has taken the wheel. */
 type Intent = { mode: "overview" | "focus"; id: string; panned: boolean };
-type RowMetrics = { top: number; height: number; pageLeft: number; pageWidth: number };
+type RowMetrics = {
+  top: number;
+  height: number;
+  pageLeft: number;
+  pageWidth: number;
+  /** Right edge of the last real page, excluding the add-page placeholder. */
+  pagesRight: number;
+};
 type Metrics = { worldW: number; worldH: number; rows: Record<string, RowMetrics> };
+/** The rectangle of world the camera is allowed to show, in world px. */
+type Bounds = { left: number; top: number; right: number; bottom: number };
 
 type CanvasDoc = {
   id: string;
@@ -79,16 +90,42 @@ const offsetIn = (element: HTMLElement, root: HTMLElement) => {
   return { left, top };
 };
 
-const clampCamera = (camera: Camera, metrics: Metrics, vw: number, vh: number): Camera => {
+const worldBounds = (metrics: Metrics): Bounds =>
+  ({ left: 0, top: 0, right: metrics.worldW, bottom: metrics.worldH });
+
+/** The one resume a focused camera is allowed to roam over, and nothing past it. */
+const rowBounds = (metrics: Metrics, id: string): Bounds | null => {
+  const row = metrics.rows[id];
+  return row
+    ? { left: 0, top: row.top, right: row.pagesRight, bottom: row.top + row.height }
+    : null;
+};
+
+/**
+ * Keeps the camera over `bounds` and no further. Along an axis where the
+ * bounded region is smaller than the viewport there is nothing to pan, so the
+ * region is pinned instead — centred vertically, and to the leading edge
+ * horizontally, because a left-aligned wall of documents reads as a shelf
+ * while a centred one drifts as you add resumes.
+ */
+const clampCamera = (
+  camera: Camera,
+  bounds: Bounds,
+  vw: number,
+  vh: number,
+  pad = VIEWPORT_PAD,
+): Camera => {
   const k = Math.min(MAX_SCALE, Math.max(MIN_SCALE, camera.k));
-  const w = metrics.worldW * k;
-  const h = metrics.worldH * k;
-  const x = w + VIEWPORT_PAD * 2 <= vw
-    ? (vw - w) / 2
-    : Math.min(VIEWPORT_PAD, Math.max(vw - w - VIEWPORT_PAD, camera.x));
-  const y = h + VIEWPORT_PAD * 2 <= vh
-    ? (vh - h) / 2
-    : Math.min(VIEWPORT_PAD, Math.max(vh - h - VIEWPORT_PAD, camera.y));
+  const w = (bounds.right - bounds.left) * k;
+  const h = (bounds.bottom - bounds.top) * k;
+  const originX = -bounds.left * k;
+  const originY = -bounds.top * k;
+  const x = w + pad * 2 <= vw
+    ? originX + pad
+    : Math.min(originX + pad, Math.max(originX + vw - w - pad, camera.x));
+  const y = h + pad * 2 <= vh
+    ? originY + (vh - h) / 2
+    : Math.min(originY + pad, Math.max(originY + vh - h - pad, camera.y));
   return { x, y, k };
 };
 
@@ -131,9 +168,7 @@ export function Canvas({
   const animatingRef = useRef(false);
 
   const [scale, setScale] = useState(0.3);
-  const [isApple, setIsApple] = useState(false);
-  const [menu, setMenu] = useState<{ x: number; y: number; id: string; editable: boolean; kind: string | null; parent: string | null } | null>(null);
-  const [clipboardItem, setClipboardItem] = useState<{ id: string; kind: string; parent: string | null } | null>(null);
+  const [pagesById, setPagesById] = useState<Record<string, Page[]>>({});
   const [drag, setDrag] = useState<{ id: string; index: number } | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
 
@@ -142,6 +177,11 @@ export function Canvas({
     : [{ id: resumeId ?? "current", title: doc.target.company, doc, templates, pageCount: 1 }];
   const activeId = resumeId ?? documents[0].id;
   const overview = allView;
+
+  /* The canvas is a presentation surface: it resolves selection so the panels
+     know what to show, and mutates nothing. Authoring lives in the Content
+     panel, which is also the only thing keeping a designed template intact. */
+  const readOnlyCanvas: CanvasApi = { ...canvas, readOnly: true };
 
   /* ---------------------------------------------------------------- camera */
 
@@ -159,12 +199,15 @@ export function Canvas({
     if (!stage) return metricsRef.current;
     const rows: Record<string, RowMetrics> = {};
     rowsRef.current.forEach((element, id) => {
-      const page = element.querySelector<HTMLElement>("[data-canvas-page]") ?? element;
+      const pages = [...element.querySelectorAll<HTMLElement>("[data-canvas-page]")];
+      const first = pages[0] ?? element;
+      const last = pages.at(-1) ?? element;
       rows[id] = {
         top: offsetIn(element, stage).top,
         height: element.offsetHeight,
-        pageLeft: offsetIn(page, stage).left,
-        pageWidth: page.offsetWidth,
+        pageLeft: offsetIn(first, stage).left,
+        pageWidth: first.offsetWidth,
+        pagesRight: offsetIn(last, stage).left + last.offsetWidth + ROW_PAD_X,
       };
     });
     metricsRef.current = { worldW: stage.offsetWidth, worldH: stage.offsetHeight, rows };
@@ -176,22 +219,19 @@ export function Canvas({
     return { vw: element?.clientWidth ?? 0, vh: element?.clientHeight ?? 0 };
   };
 
+  /** Home: the whole shelf, using the full width of the column. */
   const overviewCamera = useCallback((metrics: Metrics): Camera => {
     const { vw, vh } = viewportSize();
-    // Try to hold every resume on screen at once; past a handful of documents
-    // stop shrinking and let the canvas scroll instead.
-    const fit = Math.min(
-      (vw - OVERVIEW_MARGIN * 2) / metrics.worldW,
-      (vh - OVERVIEW_MARGIN * 2) / metrics.worldH,
-    );
-    const k = Math.min(0.62, Math.max(0.16, fit));
-    return clampCamera({ x: 0, y: VIEWPORT_PAD, k }, metrics, vw, vh);
+    const fit = (vw - OVERVIEW_MARGIN * 2) / metrics.worldW;
+    const k = Math.min(0.62, Math.max(0.08, fit));
+    return clampCamera({ x: 0, y: OVERVIEW_MARGIN, k }, worldBounds(metrics), vw, vh, OVERVIEW_MARGIN);
   }, []);
 
   const focusCamera = useCallback((metrics: Metrics, id: string): Camera => {
     const { vw, vh } = viewportSize();
     const row = metrics.rows[id];
-    if (!row) return overviewCamera(metrics);
+    const bounds = rowBounds(metrics, id);
+    if (!row || !bounds) return overviewCamera(metrics);
     // Never past 1:1 — at 100% the page measures exactly what it prints.
     const k = Math.min(1, Math.max(0.2, (vw - FOCUS_MARGIN * 2) / row.pageWidth));
     return clampCamera(
@@ -200,15 +240,22 @@ export function Canvas({
         y: VIEWPORT_PAD - row.top * k,
         k,
       },
-      metrics,
+      bounds,
       vw,
       vh,
     );
   }, [overviewCamera]);
 
+  /** Panning and zooming are confined to whatever the camera is aimed at. */
+  const activeBounds = useCallback((metrics: Metrics) => {
+    const intent = intentRef.current;
+    return (intent.mode === "focus" ? rowBounds(metrics, intent.id) : null) ?? worldBounds(metrics);
+  }, []);
+
   const moveCamera = useCallback((next: Camera, animated: boolean, ms = ZOOM_MS) => {
     const { vw, vh } = viewportSize();
-    cameraRef.current = clampCamera(next, metricsRef.current, vw, vh);
+    const overviewPad = intentRef.current.mode === "overview" ? OVERVIEW_MARGIN : VIEWPORT_PAD;
+    cameraRef.current = clampCamera(next, activeBounds(metricsRef.current), vw, vh, overviewPad);
     applyCamera(animated, ms);
     setScale(cameraRef.current.k);
     if (animationTimer.current) clearTimeout(animationTimer.current);
@@ -219,7 +266,7 @@ export function Canvas({
         if (stageRef.current) stageRef.current.style.transition = "none";
       }, ms + 40);
     }
-  }, [applyCamera]);
+  }, [applyCamera, activeBounds]);
 
   const cameraFor = useCallback((intent: Intent, metrics: Metrics) =>
     intent.mode === "overview" ? overviewCamera(metrics) : focusCamera(metrics, intent.id),
@@ -273,13 +320,14 @@ export function Canvas({
     const { vw, vh } = viewportSize();
     cameraRef.current = clampCamera(
       intentRef.current.panned ? { ...cameraRef.current } : cameraFor(intentRef.current, metrics),
-      metrics,
+      activeBounds(metrics),
       vw,
       vh,
+      intentRef.current.mode === "overview" ? OVERVIEW_MARGIN : VIEWPORT_PAD,
     );
     applyCamera(false);
     setScale(cameraRef.current.k);
-  }, [measure, cameraFor, applyCamera]);
+  }, [measure, cameraFor, applyCamera, activeBounds]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -362,22 +410,6 @@ export function Canvas({
     if (animationTimer.current) clearTimeout(animationTimer.current);
   }, []);
 
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setIsApple(/Mac|iPhone|iPad/.test(navigator.platform)));
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
-    window.addEventListener("pointerdown", close);
-    window.addEventListener("blur", close);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("blur", close);
-    };
-  }, [menu]);
-
   /* -------------------------------------------------------------- reorder */
 
   const beginReorder = (id: string, index: number, event: React.PointerEvent) => {
@@ -437,51 +469,6 @@ export function Canvas({
     window.addEventListener("pointercancel", up);
   };
 
-  /* ------------------------------------------------------- context menu */
-
-  const logicalKind = (id: string) => id.startsWith("role:") ? "role"
-    : id.startsWith("project:") ? "project"
-      : id.startsWith("point:") ? "achievement"
-        : id.startsWith("education:") ? "education"
-          : id.startsWith("skillGroup:") ? "skillGroup"
-          : id.startsWith("text:skillName:") ? "skill"
-            : id.startsWith("custom:") ? "custom"
-          : null;
-
-  const nearestLogicalTarget = (start: HTMLElement) => {
-    let current: HTMLElement | null = start.closest<HTMLElement>("[data-canvas-id]");
-    const fallback = current;
-    while (current && current.closest(".print-doc")) {
-      if (current.dataset.canvasId && logicalKind(current.dataset.canvasId)) return current;
-      current = current.parentElement?.closest<HTMLElement>("[data-canvas-id]") ?? null;
-    }
-    return fallback;
-  };
-
-  const editMenuTarget = (target: NonNullable<typeof menu>) => {
-    const node = viewportRef.current?.querySelector<HTMLElement>(`[data-canvas-id="${CSS.escape(target.id)}"]`);
-    if (target.editable) node?.dispatchEvent(new CustomEvent("canvas-edit-request"));
-    else node?.focus({ preventScroll: true });
-  };
-  const copyMenuTarget = (target: NonNullable<typeof menu>) => {
-    if (!target.kind) return;
-    const copied = { id: target.id, kind: target.kind, parent: target.parent };
-    setClipboardItem(copied);
-    void navigator.clipboard?.writeText(JSON.stringify({ type: "folio-canvas-item", ...copied })).catch(() => undefined);
-  };
-  const runMenuCommand = (command: "Edit" | "Copy" | "Paste" | "Duplicate" | "Delete", target: NonNullable<typeof menu>) => {
-    if (command === "Edit") editMenuTarget(target);
-    else if (command === "Copy") copyMenuTarget(target);
-    else if (command === "Paste" && clipboardItem) canvas.onDuplicate?.(clipboardItem.id, target.id);
-    else if (command === "Duplicate") canvas.onDuplicate?.(target.id, target.id);
-    else if (command === "Delete") {
-      if (["role", "project", "education"].includes(target.kind ?? "") &&
-          !window.confirm(`Delete this ${target.kind} and its associated content?`)) return;
-      canvas.onDelete?.(target.id);
-    }
-    setMenu(null);
-  };
-
   const openResume = (id: string) => {
     // Coming from the overview, the view change below drives the zoom. Already
     // focused, nothing changes — so re-centre here after the reader has panned.
@@ -496,80 +483,41 @@ export function Canvas({
       ref={viewportRef}
       data-resume-canvas
       data-canvas-view={overview ? "overview" : "focus"}
-      onContextMenu={(event) => {
-        if (overview) return;
-        const target = event.target as HTMLElement;
-        if (target.closest('[contenteditable="true"]:focus')) return;
-        const item = nearestLogicalTarget(target);
-        if (!item || !item.closest(".print-doc") || !viewportRef.current) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const id = item.dataset.canvasId!;
-        canvas.onSelect(id);
-        const rect = viewportRef.current.getBoundingClientRect();
-        const width = 156;
-        const height = 174;
-        const x = Math.max(8, Math.min(event.clientX - rect.left, rect.width - width - 8));
-        const y = Math.max(8, Math.min(event.clientY - rect.top, rect.height - height - 8));
-        const parentElement = item.parentElement?.closest<HTMLElement>("[data-canvas-id]");
-        setMenu({ x, y, id, editable: item.dataset.canvasLeaf === "editable", kind: logicalKind(id), parent: parentElement?.dataset.canvasId ?? null });
-      }}
       onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
         const target = event.target as HTMLElement;
-        if (target.closest('input, textarea, select, button, a, [contenteditable="true"], [role="textbox"], [role="menu"]')) return;
-        if (event.key === "Escape" && overview) {
-          event.preventDefault();
-          setMenu(null);
-          return;
-        }
+        if (target.closest("input, textarea, select, [role='menu']")) return;
+        event.preventDefault();
+        // Step out one frame at a time, the way leaving a nested group works in
+        // Figma. Only the top level clears the selection entirely.
         const id = canvas.selected;
-        if (!id || overview) return;
-        const kind = logicalKind(id);
-        const modifier = event.metaKey || event.ctrlKey;
-        if ((event.key === "Enter" || event.key === "F2") && !modifier) {
-          event.preventDefault();
-          const node = viewportRef.current?.querySelector<HTMLElement>(`[data-canvas-id="${CSS.escape(id)}"]`);
-          if (node?.dataset.canvasLeaf === "editable") node.dispatchEvent(new CustomEvent("canvas-edit-request"));
-          else node?.focus({ preventScroll: true });
-        } else if (modifier && event.key.toLowerCase() === "c" && kind) {
-          event.preventDefault();
-          const node = viewportRef.current?.querySelector<HTMLElement>(`[data-canvas-id="${CSS.escape(id)}"]`);
-          const parent = node?.parentElement?.closest<HTMLElement>("[data-canvas-id]")?.dataset.canvasId ?? null;
-          const copied = { id, kind, parent };
-          setClipboardItem(copied);
-          void navigator.clipboard?.writeText(JSON.stringify({ type: "folio-canvas-item", ...copied })).catch(() => undefined);
-        } else if (modifier && event.key.toLowerCase() === "v" && kind) {
-          const copied = clipboardItem;
-          const node = viewportRef.current?.querySelector<HTMLElement>(`[data-canvas-id="${CSS.escape(id)}"]`);
-          const parent = node?.parentElement?.closest<HTMLElement>("[data-canvas-id]")?.dataset.canvasId ?? null;
-          if (copied?.kind === kind && copied.parent === parent) {
-            event.preventDefault();
-            canvas.onDuplicate?.(copied.id, id);
-          }
-        } else if (modifier && event.key.toLowerCase() === "d" && kind) {
-          event.preventDefault();
-          canvas.onDuplicate?.(id, id);
-        } else if (!modifier && (event.key === "Backspace" || event.key === "Delete") && kind) {
-          event.preventDefault();
-          if (!["role", "project", "education"].includes(kind) ||
-              window.confirm(`Delete this ${kind} and its associated content?`)) canvas.onDelete?.(id);
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          setMenu(null);
-          // Step out one frame at a time, the way leaving a nested group works
-          // in Figma. Only the top level clears the selection entirely.
-          const root = viewportRef.current?.querySelector<HTMLElement>(`[data-canvas-row="${CSS.escape(activeId)}"] .print-doc`);
-          canvas.onSelect(root ? resolveEscape(root, id) : null);
-        }
+        const root = viewportRef.current?.querySelector<HTMLElement>(`[data-canvas-row="${CSS.escape(activeId)}"] .print-doc`);
+        canvas.onSelect(id && root ? resolveEscape(root, id) : null);
       }}
       onClick={(event) => {
-        if (overview) return;
         const target = event.target as HTMLElement;
         if (target.closest(".print-doc, [data-editor-toolbar], [data-canvas-chrome]")) return;
         canvas.onSelect(null);
       }}
-      className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-[#ececee]"
+      style={{ "--canvas-bg": overview ? "#f3f3f5" : "#e8e8ea" } as React.CSSProperties}
+      className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-[var(--canvas-bg)] transition-colors duration-500"
     >
+      {/* The measuring bay.
+          Each document is rendered once here, unpaginated, at true physical
+          size. It has to live outside the stage: `position: fixed` does not
+          escape a transformed ancestor, so anything inside the stage would be
+          measured at the current zoom instead of at 1:1. */}
+      <div aria-hidden className="pointer-events-none absolute left-[-20000px] top-0 -z-10 opacity-0">
+        {documents.map((item) => (
+          <PageFlowProbe
+            key={item.id}
+            item={item}
+            canvas={readOnlyCanvas}
+            onPages={(next) => setPagesById((current) => ({ ...current, [item.id]: next }))}
+          />
+        ))}
+      </div>
+
       <div
         ref={stageRef}
         data-canvas-stage
@@ -588,7 +536,8 @@ export function Canvas({
               if (element) rowsRef.current.set(item.id, element);
               else rowsRef.current.delete(item.id);
             }}
-            canvas={item.id === activeId ? canvas : undefined}
+            canvas={item.id === activeId ? readOnlyCanvas : undefined}
+            pages={pagesById[item.id] ?? null}
             onOpen={() => openResume(item.id)}
             onTitle={onResumeTitle}
             onAddPage={onAddPage}
@@ -632,39 +581,6 @@ export function Canvas({
         />
       </div>
 
-      {menu ? (
-        <div
-          role="menu"
-          aria-label="Canvas item actions"
-          style={{ left: menu.x, top: menu.y }}
-          onPointerDown={(event) => event.stopPropagation()}
-          onKeyDown={(event) => { if (event.key === "Escape") setMenu(null); }}
-          className="no-print absolute z-[80] w-[156px] rounded-[8px] border border-n92 bg-white p-1 shadow-[0_10px_28px_rgb(13_17_27/0.14)]"
-        >
-          {([
-            { label: "Edit", Icon: Edit3, disabled: false },
-            { label: "Copy", Icon: Copy, disabled: !menu.kind },
-            { label: "Paste", Icon: Clipboard, disabled: !menu.kind || !clipboardItem || clipboardItem.kind !== menu.kind || clipboardItem.parent !== menu.parent },
-            { label: "Duplicate", Icon: Files, disabled: !menu.kind },
-            { label: "Delete", Icon: Trash2, disabled: !menu.kind, danger: true },
-          ] as const).map(({ label, Icon, disabled, ...item }) => (
-            <button key={label} type="button" role="menuitem" disabled={disabled}
-              autoFocus={label === "Edit"}
-              onClick={() => runMenuCommand(label, menu)}
-              className={`flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-left text-[11.5px] outline-none hover:bg-n95 focus-visible:bg-n95 disabled:pointer-events-none disabled:opacity-35 ${"danger" in item ? "text-red-600" : "text-content"}`}>
-              <Icon className="size-3.5 text-current" aria-hidden="true" />
-              <span className="flex-1">{label}</span>
-              <span className="text-[9.5px] text-n35">{{
-                Edit: "Enter",
-                Copy: `${isApple ? "⌘" : "Ctrl+"}C`,
-                Paste: `${isApple ? "⌘" : "Ctrl+"}V`,
-                Duplicate: `${isApple ? "⌘" : "Ctrl+"}D`,
-                Delete: "⌫",
-              }[label]}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -684,6 +600,7 @@ function ResumeRow({
   dropAfter,
   registerRow,
   canvas,
+  pages,
   onOpen,
   onTitle,
   onAddPage,
@@ -698,14 +615,17 @@ function ResumeRow({
   dropAfter: boolean;
   registerRow: (element: HTMLElement | null) => void;
   canvas?: CanvasApi;
+  /** Where this resume's paper breaks, or null while it is being measured. */
+  pages: Page[] | null;
   onOpen: () => void;
   onTitle?: (id: string, title: string) => void;
   onAddPage?: (id: string) => void;
   onHold: (event: React.PointerEvent) => void;
 }) {
   const page = PAGE[item.doc.style?.pageSize ?? "a4"];
-  const extraPages = Math.max(0, (item.pageCount ?? 1) - 1);
   const title = item.title || item.doc.target.company || "Untitled resume";
+  // `null` until measured: render one growing sheet rather than a blank one.
+  const sheets: (Page | null)[] = pages ?? [null];
 
   return (
     <section
@@ -717,8 +637,12 @@ function ResumeRow({
         paddingLeft: ROW_PAD_X,
         paddingRight: ROW_PAD_X,
         paddingBottom: ROW_PAD_BOTTOM,
-        opacity: dragging ? 0.45 : 1,
-        transition: "opacity 180ms ease",
+        // Zoomed in you are looking at one document, not at a shelf. The other
+        // resumes fade on the same curve as the zoom, so they read as receding
+        // rather than as being switched off.
+        opacity: dragging ? 0.45 : overview || active ? 1 : 0,
+        pointerEvents: !overview && !active ? "none" : undefined,
+        transition: dragging ? "opacity 180ms ease" : `opacity ${ZOOM_MS}ms ${EASE}`,
       }}
     >
       {/* divider line, with the title sitting on its left end */}
@@ -756,29 +680,40 @@ function ResumeRow({
         </div>
       </div>
 
-      <div className="flex items-start" style={{ gap: PAGE_GAP, marginTop: HEADER_TO_PAGE }}>
-        <div data-canvas-page className="relative shrink-0" style={{ width: page.width, minHeight: page.height }}>
-          <ResumeDocument
-            doc={item.doc}
-            templates={item.templates}
-            canvas={canvas}
-            className="rounded-[2px] shadow-page"
-          />
-          {overview ? (
-            <button
-              type="button"
-              onClick={onOpen}
-              aria-label={`Open ${title}`}
-              className="absolute inset-0 z-30 cursor-zoom-in rounded-[2px] outline-none ring-brand/50 transition-shadow hover:ring-2 focus-visible:ring-2"
-            />
-          ) : null}
-        </div>
-
-        {Array.from({ length: extraPages }).map((_, pageIndex) => (
+      <div data-canvas-pages className="flex items-start" style={{ gap: PAGE_GAP, marginTop: HEADER_TO_PAGE }}>
+        {sheets.map((sheet, sheetIndex) => (
           <div
-            key={`page-${pageIndex}`}
-            aria-label={`Page ${pageIndex + 2}`}
-            className="no-print shrink-0 rounded-[2px] border border-white bg-white shadow-page"
+            key={sheet?.index ?? "unpaginated"}
+            data-canvas-page
+            data-page-index={sheet?.index ?? 0}
+            aria-label={`Page ${(sheet?.index ?? 0) + 1}`}
+            className="relative shrink-0"
+            style={{ width: page.width, ...(sheet ? { height: page.height } : { minHeight: page.height }) }}
+          >
+            <ResumeDocument
+              doc={item.doc}
+              templates={item.templates}
+              canvas={canvas}
+              page={sheet?.units}
+              className="rounded-[2px] shadow-page"
+            />
+            {overview ? (
+              <button
+                type="button"
+                onClick={onOpen}
+                aria-label={sheetIndex === 0 ? `Open ${title}` : `Open ${title}, page ${sheetIndex + 1}`}
+                className="absolute inset-0 z-30 cursor-zoom-in rounded-[2px] outline-none ring-brand/50 transition-shadow hover:ring-2 focus-visible:ring-2"
+              />
+            ) : null}
+          </div>
+        ))}
+
+        {/* Deliberately blank sheets, for an appendix or a references page. */}
+        {Array.from({ length: Math.max(0, (item.pageCount ?? 1) - 1) }).map((_, blankIndex) => (
+          <div
+            key={`blank-${blankIndex}`}
+            aria-label={`Blank page ${blankIndex + 1}`}
+            className="no-print shrink-0 rounded-[2px] bg-white shadow-page"
             style={{ width: page.width, height: page.height }}
           />
         ))}
@@ -786,7 +721,9 @@ function ResumeRow({
         <button
           type="button"
           onClick={() => onAddPage?.(item.id)}
-          className="group/add no-print flex shrink-0 flex-col items-center justify-center rounded-[2px] border-dashed border-[#b6b6bc] bg-white/25 text-n45 outline-none transition-colors hover:border-brand hover:bg-white/55 hover:text-brand focus-visible:border-brand"
+          aria-hidden={!overview}
+          tabIndex={overview ? 0 : -1}
+          className={`no-print flex shrink-0 flex-col items-center justify-center rounded-[2px] border-dashed border-[#b6b6bc] bg-white/25 text-n45 outline-none transition-[opacity,border-color,background-color,color] duration-300 hover:border-brand hover:bg-white/55 hover:text-brand focus-visible:border-brand ${overview ? "opacity-100" : "pointer-events-none opacity-0"}`}
           style={{ width: page.width, height: page.height, borderWidth: "calc(1.5px * var(--inv-k))", gap: "calc(12px * var(--inv-k))" }}
         >
           <span className="grid place-items-center rounded-full border border-current" style={{ width: "calc(44px * var(--inv-k))", height: "calc(44px * var(--inv-k))", borderWidth: "calc(1px * var(--inv-k))" }}>
@@ -800,6 +737,40 @@ function ResumeRow({
         <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-brand" style={{ height: "calc(2px * var(--inv-k))" }} />
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Renders one document at true size, off-screen, purely so it can be measured.
+ * Selection is cleared so the measured copy carries none of the editor's
+ * outlines — what is measured is exactly what will be printed.
+ */
+function PageFlowProbe({
+  item,
+  canvas,
+  onPages,
+}: {
+  item: CanvasDoc;
+  canvas: CanvasApi;
+  onPages: (pages: Page[]) => void;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const page = PAGE[item.doc.style?.pageSize ?? "a4"];
+  usePageFlow({
+    hostRef,
+    usableHeight: page.height - (item.doc.style?.pagePadding ?? 48) * 2,
+    gap: item.doc.style?.sectionGap ?? 12,
+    signature: JSON.stringify([item.doc, item.templates]),
+    onPages,
+  });
+  return (
+    <div ref={hostRef} style={{ width: page.width }}>
+      <ResumeDocument
+        doc={item.doc}
+        templates={item.templates}
+        canvas={{ ...canvas, selected: null, selectedIds: [] }}
+      />
+    </div>
   );
 }
 
@@ -849,7 +820,7 @@ function RowHeader({
         onHold(event);
       }}
     >
-      <div className={`flex h-7 items-center gap-1.5 rounded-[7px] bg-[#ececee] pr-3 ${overview ? "cursor-grab active:cursor-grabbing" : ""}`}>
+      <div className={`flex h-7 items-center gap-1.5 rounded-[7px] bg-[var(--canvas-bg)] pr-3 ${overview ? "cursor-grab active:cursor-grabbing" : ""}`}>
         {overview ? (
           <span aria-hidden="true" title="Hold to reorder" className="grid size-5 shrink-0 place-items-center text-n55">
             <GripVertical className="size-3.5" />

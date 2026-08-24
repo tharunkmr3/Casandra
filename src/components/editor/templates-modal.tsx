@@ -9,11 +9,13 @@ import {
   categoriesFor,
   type Templates,
 } from "@/lib/templates";
+import { TemplatePagePreview } from "./template-page-preview";
 
 /**
  * The template browser is deliberately document-level: one template choice
- * owns every section layout. Previews use the same section variants that the
- * renderer uses, so the gallery is a faithful miniature of the selected page.
+ * owns every section layout. Previews come from TemplatePagePreview, the one
+ * preview implementation, so the gallery, the toolbar swatches and the new
+ * resume dialog can never drift apart.
  */
 
 export function TemplatesModal({
@@ -124,11 +126,12 @@ export function TemplatesModal({
                         : "border-white/8 bg-white/[0.03] hover:border-white/20",
                     )}
                   >
-                    <div className="aspect-[16/10] overflow-hidden rounded-[8px] bg-white p-3">
-                      <Wireframe
-                        kind="doc"
-                        docId={i.id}
-                      />
+                    <div className="flex items-stretch justify-center gap-2 overflow-hidden rounded-[8px] bg-white/95 p-2">
+                      {(["cover", "one", "two"] as const).map((p) => (
+                        <span key={p} className="block w-1/3 overflow-hidden rounded-[3px] border border-black/8 shadow-[0_1px_3px_rgba(0,0,0,0.08)]">
+                          <TemplatePagePreview template={i} page={p} />
+                        </span>
+                      ))}
                     </div>
 
                     <div className="mt-3 flex items-start gap-2">
@@ -151,140 +154,4 @@ export function TemplatesModal({
       </Dialog.Portal>
     </Dialog.Root>
   );
-}
-
-/* -------------------------------------------------------------------------- */
-
-const Line = ({ w, dark }: { w: string; dark?: boolean }) => (
-  <div
-    className={cn("h-[3px] rounded-full", dark ? "bg-[#c9cbcf]" : "bg-[#e9eef3]")}
-    style={{ width: w }}
-  />
-);
-
-const Rule = () => <div className="my-[5px] h-px w-full bg-[#eaeaec]" />;
-
-/** A small, honest wireframe of what each variant actually produces. */
-function Wireframe({
-  kind,
-  docId,
-}: {
-  kind: "doc";
-  docId?: string;
-}) {
-  const header = (v: string) => {
-    if (v === "split") {
-      return (
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex-1 space-y-1">
-            <div className="h-[6px] w-3/5 rounded-full bg-[#3d3f43]" />
-            <Line w="45%" dark />
-          </div>
-          <div className="w-1/3 space-y-1">
-            <Line w="100%" />
-            <Line w="80%" />
-          </div>
-        </div>
-      );
-    }
-    if (v === "centered") {
-      return (
-        <div className="flex flex-col items-center space-y-1">
-          <div className="h-[6px] w-3/5 rounded-full bg-[#3d3f43]" />
-          <Line w="40%" dark />
-          <Line w="55%" />
-        </div>
-      );
-    }
-    if (v === "minimal") {
-      return (
-        <div className="space-y-1">
-          <div className="h-[6px] w-1/2 rounded-full bg-[#3d3f43]" />
-          <Line w="65%" />
-        </div>
-      );
-    }
-    return (
-      <div className="space-y-1">
-        <div className="h-[6px] w-3/5 rounded-full bg-[#3d3f43]" />
-        <Line w="42%" dark />
-        <Line w="70%" />
-      </div>
-    );
-  };
-
-  const experience = (v: string) => (
-    <div className="space-y-[7px]">
-      {[0, 1].map((i) => (
-        <div key={i} className="space-y-[3px]">
-          {v === "dates-led" ? (
-            <>
-              <Line w="26%" />
-              <Line w="62%" dark />
-            </>
-          ) : (
-            <div className="flex items-center justify-between gap-2">
-              <Line w={v === "title-led" ? "58%" : "52%"} dark />
-              <Line w="22%" />
-            </div>
-          )}
-          <div className={cn("space-y-[3px]", v === "compact" ? "pt-0" : "pt-[2px]")}>
-            <Line w="94%" />
-            <Line w="86%" />
-            {v !== "compact" && <Line w="90%" />}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-
-  const skills = (v: string) => {
-    if (v === "columns") {
-      return (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-[4px]">
-          {[0, 1, 2, 3].map((i) => (
-            <Line key={i} w="100%" />
-          ))}
-        </div>
-      );
-    }
-    if (v === "flat") return <Line w="96%" />;
-    return (
-      <div className="space-y-[4px]">
-        <Line w="92%" />
-        <Line w="84%" />
-      </div>
-    );
-  };
-
-  const summary = (v: string) => (
-    <div className="space-y-[4px]">
-      {v === "labelled" && <Line w="22%" dark />}
-      <div
-        className={cn("space-y-[4px]", v === "lede" && "[&>div]:h-[4px]")}
-      >
-        <Line w="96%" />
-        <Line w="90%" />
-        <Line w="72%" />
-      </div>
-    </div>
-  );
-
-  if (kind === "doc") {
-    const doc = DOC_TEMPLATES.find((d) => d.id === docId);
-    const s = doc?.sections ?? {};
-    return (
-      <div className="flex h-full flex-col">
-        {header(s.profile ?? "stacked")}
-        <Rule />
-        {summary(s.summary ?? "paragraph")}
-        <Rule />
-        {experience(s.experience ?? "standard")}
-        <Rule />
-        {skills(s.skills ?? "inline")}
-      </div>
-    );
-  }
-
-  return null;
 }

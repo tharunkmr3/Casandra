@@ -5,12 +5,13 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowDownAZ, CalendarDays, Check, ChevronsUpDown, Clock3, Grid2X2, GripVertical, ListFilter, LogOut, Plus, Trash2, X } from "lucide-react";
+import { ArrowDownAZ, CalendarDays, Check, ChevronsUpDown, Clock3, CreditCard, GripVertical, Home, ListFilter, LogOut, SquarePen, UserRound, Trash2, X } from "lucide-react";
 import type { ScoredAchievement } from "@/lib/engine/compose";
 import type { AccountIdentity, ComposedResume, Profile, ProfileSummary, Resume } from "@/lib/types";
 import { cn, resumeLabel } from "@/lib/utils";
 import { signOut, switchProfile } from "@/app/(auth)/actions";
-import { createResume, deleteResume } from "@/app/(app)/compose/actions";
+import { deleteResume } from "@/app/(app)/compose/actions";
+import { NewResumeDialog } from "./new-resume-dialog";
 import { CompanyMark } from "./company-mark";
 import { FitScoreDonut } from "./fit-score-donut";
 
@@ -18,6 +19,9 @@ const TARGET_EDITOR_COLUMNS = "grid grid-cols-[120px_minmax(0,1fr)] items-start 
 const TARGET_EDITOR_VALUE_PADDING = "px-2.5";
 const TARGET_EDITOR_LABEL = "pt-1.5 text-[11px] font-medium text-content";
 const TARGET_EDITOR_SECTION = "mt-4 items-start border-t border-n92 pt-4";
+/** Shared shape for every top-level sidebar navigation row. */
+const SIDEBAR_ITEM = "flex h-8 w-full items-center gap-2 rounded-[7px] px-2.5 text-left text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand/45";
+const SIDEBAR_ITEM_IDLE = "text-n25 hover:bg-n95";
 
 export type ResumeSort = "alphabetical" | "updated" | "created";
 
@@ -120,13 +124,24 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
   };
   return (
     <aside className="no-print flex w-[220px] shrink-0 flex-col border-r border-n92 bg-n100 px-2.5 py-3" aria-label="Resumes">
-      <NewResumeDialog profileId={activeProfile.id} />
-      <button type="button" onClick={onShowAll} className={cn("mb-3 flex h-8 w-full items-center gap-2 rounded-[7px] px-2.5 text-left text-[11px] font-medium transition-colors", allView ? "bg-sel text-content" : "text-n25 hover:bg-n95")}>
-        <Grid2X2 className="size-3.5 text-n35" aria-hidden="true" />
-        <span>All resumes</span>
-        <span className="ml-auto rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] tabular-nums text-n35">{resumes.length}</span>
-      </button>
-      <div className="mb-2 flex items-center justify-between gap-2">
+      <ProfileMenu account={account} profiles={profiles} activeProfile={activeProfile} />
+      <div className="mt-3 space-y-0.5">
+        <button type="button" onClick={onShowAll} className={cn(SIDEBAR_ITEM, allView ? "bg-sel text-content" : SIDEBAR_ITEM_IDLE)}>
+          <Home className="size-3.5 text-n35" aria-hidden="true" />
+          <span>Home</span>
+          <span className="ml-auto rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] tabular-nums text-n35">{resumes.length}</span>
+        </button>
+        <NewResumeDialog
+          profileId={activeProfile.id}
+          trigger={
+            <button type="button" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
+              <SquarePen className="size-3.5 text-n35" aria-hidden="true" />
+              <span>New resume</span>
+            </button>
+          }
+        />
+      </div>
+      <div className="mb-2 mt-4 flex items-center justify-between gap-2">
         <h2 className="text-[12px] font-medium">Resumes</h2>
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
@@ -163,6 +178,7 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       </div>
+      <div className="-mx-0.5 min-h-0 flex-1 overflow-y-auto overscroll-contain px-0.5">
       {currentIndex > 0 ? <div className="space-y-0.5">{orderedResumes.slice(0, currentIndex).map(resumeNavigationCard)}</div> : null}
       <Dialog.Root open={targetEditorOpen} onOpenChange={(open) => { setTargetEditorOpen(open); if (!open) setEditCompanyOnOpen(false); }}>
         <div data-target-card className={cn("group relative w-full rounded-[6px] transition-colors", allView ? "hover:bg-n95 focus-within:bg-n95" : "bg-sel/55 hover:bg-sel/75 focus-within:bg-sel/75")}>
@@ -214,6 +230,7 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
           {orderedResumes.slice(currentIndex + 1).map(resumeNavigationCard)}
         </div>
       ) : null}
+      </div>
       <Dialog.Root open={Boolean(resumeToDelete)} onOpenChange={(open) => { if (!open && !deletingResume) { setResumeToDelete(null); setDeleteError(null); } }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/45 backdrop-blur-[2px]" />
@@ -228,81 +245,43 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      <div className="mt-auto -mx-2.5 border-t border-n92 px-2.5 pt-2" aria-label="Account area">
-        <AccountMenu account={account} profiles={profiles} activeProfile={activeProfile} />
-      </div>
+      <nav className="-mx-2.5 mt-2 shrink-0 space-y-0.5 border-t border-n92 px-2.5 pt-2" aria-label="Account">
+        <Link href="/account" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
+          <UserRound className="size-3.5 text-n35" aria-hidden="true" />
+          <span>Account</span>
+        </Link>
+        <Link href="/billing" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
+          <CreditCard className="size-3.5 text-n35" aria-hidden="true" />
+          <span>Billing</span>
+        </Link>
+        <form action={signOut}>
+          <button type="submit" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
+            <LogOut className="size-3.5 text-n35" aria-hidden="true" />
+            <span>Sign out</span>
+          </button>
+        </form>
+      </nav>
     </aside>
   );
 }
 
-function NewResumeDialog({ profileId }: { profileId: string }) {
-  const [open, setOpen] = useState(false);
-  const [company, setCompany] = useState("");
-  const [role, setRole] = useState("");
-  const [description, setDescription] = useState("");
-  const valid = Boolean(company.trim() && role.trim() && description.trim());
-  const changeOpen = (next: boolean) => {
-    setOpen(next);
-    if (!next) {
-      setCompany("");
-      setRole("");
-      setDescription("");
-    }
-  };
-  return <Dialog.Root open={open} onOpenChange={changeOpen}>
-    <Dialog.Trigger asChild>
-      <button type="button" className="mb-4 flex h-9 w-full items-center justify-center gap-2 rounded-[7px] bg-brand px-3 text-[11.5px] font-medium text-white outline-none transition-colors hover:bg-[#2563eb] focus-visible:ring-2 focus-visible:ring-brand/45 focus-visible:ring-offset-2">
-        <Plus className="size-3.5" aria-hidden="true" />New resume
-      </button>
-    </Dialog.Trigger>
-    <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" />
-      <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(520px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-[16px] border border-n92 bg-white shadow-2xl focus:outline-none">
-        <header className="flex items-start justify-between border-b border-n92 px-5 py-4">
-          <div>
-            <Dialog.Title className="text-[18px] font-semibold">New resume</Dialog.Title>
-            <Dialog.Description className="mt-1 text-[11px] text-n35">Add a target to create a separate resume in this profile.</Dialog.Description>
-          </div>
-          <Dialog.Close aria-label="Close new resume" className="grid size-8 place-items-center rounded-[7px] text-n35 hover:bg-n95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/45"><X className="size-4" /></Dialog.Close>
-        </header>
-        <form action={createResume} className="p-5">
-          <input type="hidden" name="profile_id" value={profileId} />
-          <div className="grid grid-cols-2 gap-3">
-            <label className="text-[11px] font-medium">Company<input name="target_company" required autoFocus value={company} onChange={(event) => setCompany(event.target.value)} placeholder="Stripe" className="mt-1 h-9 w-full rounded-[7px] border border-n92 px-2.5 text-[12px] font-normal outline-none focus:border-brand focus:ring-2 focus:ring-brand/15" /></label>
-            <label className="text-[11px] font-medium">Role<input name="target_role" required value={role} onChange={(event) => setRole(event.target.value)} placeholder="Product Designer" className="mt-1 h-9 w-full rounded-[7px] border border-n92 px-2.5 text-[12px] font-normal outline-none focus:border-brand focus:ring-2 focus:ring-brand/15" /></label>
-            <label className="col-span-2 text-[11px] font-medium">Job description<textarea name="target_jd" required value={description} onChange={(event) => setDescription(event.target.value)} rows={6} placeholder="Paste the job description" className="mt-1 w-full resize-y rounded-[7px] border border-n92 px-2.5 py-2 text-[12px] font-normal leading-relaxed outline-none focus:border-brand focus:ring-2 focus:ring-brand/15" /></label>
-          </div>
-          <div className="mt-5 flex justify-end gap-2">
-            <Dialog.Close asChild><button type="button" className="h-8 rounded-[7px] px-3 text-[11px] font-medium text-n35 outline-none hover:bg-n95 focus-visible:ring-2 focus-visible:ring-brand/45">Cancel</button></Dialog.Close>
-            <button type="submit" disabled={!valid} className="h-8 rounded-[7px] bg-brand px-3 text-[11px] font-medium text-white outline-none transition-colors hover:bg-[#2563eb] focus-visible:ring-2 focus-visible:ring-brand/45 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40">Create resume</button>
-          </div>
-        </form>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
-}
-
-function AccountMenu({ account, profiles, activeProfile }: { account: AccountIdentity; profiles: ProfileSummary[]; activeProfile: Profile }) {
+/** Sits at the top of the sidebar so switching profiles is the first move available. */
+function ProfileMenu({ account, profiles, activeProfile }: { account: AccountIdentity; profiles: ProfileSummary[]; activeProfile: Profile }) {
   const displayName = activeProfile.full_name || account.name;
   const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "A";
   return <DropdownMenu.Root>
     <DropdownMenu.Trigger asChild>
-      <button type="button" aria-label="Open account menu" className="flex h-10 w-full items-center gap-2 rounded-[8px] border border-transparent px-1.5 text-left outline-none transition-colors hover:border-n92 hover:bg-n95 focus-visible:ring-2 focus-visible:ring-brand/45">
+      <button type="button" aria-label="Switch profile" className="flex h-10 w-full shrink-0 items-center gap-2 rounded-[8px] border border-transparent px-1.5 text-left outline-none transition-colors hover:border-n92 hover:bg-n95 focus-visible:ring-2 focus-visible:ring-brand/45">
         <span className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-n92 text-[10px] font-semibold text-n25" style={account.avatarUrl ? { backgroundImage: `url(${account.avatarUrl})`, backgroundPosition: "center", backgroundSize: "cover" } : undefined}>{account.avatarUrl ? <span className="sr-only">Account avatar</span> : initials}</span>
         <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-content">{displayName}</span>
         <ChevronsUpDown className="size-3.5 shrink-0 text-n35" aria-hidden="true" />
       </button>
     </DropdownMenu.Trigger>
-    <DropdownMenu.Portal><DropdownMenu.Content side="top" align="start" sideOffset={4} collisionPadding={10} className="z-50 w-[196px] rounded-[8px] border border-n92 bg-white p-1 shadow-[0_10px_30px_rgb(13_17_27/0.14)] outline-none">
-      <DropdownMenu.Label className="px-2 py-1.5"><span className="block truncate text-[11px] font-medium text-content">{displayName}</span><span className="block truncate text-[9.5px] text-n35">{account.email}</span></DropdownMenu.Label>
+    <DropdownMenu.Portal><DropdownMenu.Content side="bottom" align="start" sideOffset={4} collisionPadding={10} className="z-50 w-[196px] rounded-[8px] border border-n92 bg-white p-1 shadow-[0_10px_30px_rgb(13_17_27/0.14)] outline-none">
+      <DropdownMenu.Label className="px-2 py-1.5"><span className="block truncate text-[11px] font-medium text-content">{account.name}</span><span className="block truncate text-[9.5px] text-n35">{account.email}</span></DropdownMenu.Label>
       <DropdownMenu.Separator className="my-1 h-px bg-n92" />
       <DropdownMenu.Label className="px-2 py-1 text-[9px] font-medium uppercase tracking-wide text-n35">Profiles</DropdownMenu.Label>
       {profiles.map((profile) => <form key={profile.id} action={switchProfile}><input type="hidden" name="profile_id" value={profile.id} /><DropdownMenu.Item asChild><button type="submit" className="flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-left outline-none hover:bg-n95 focus:bg-n95"><span className="min-w-0 flex-1 truncate text-[11px] text-content">{profile.full_name || profile.handle}</span><Check className={cn("size-3.5", profile.id === activeProfile.id ? "opacity-100" : "opacity-0")} aria-hidden="true" /><span className="sr-only">{profile.id === activeProfile.id ? "Current profile" : "Switch profile"}</span></button></DropdownMenu.Item></form>)}
-      <DropdownMenu.Separator className="my-1 h-px bg-n92" />
-      <DropdownMenu.Item asChild><Link href="/account" className="flex h-8 items-center rounded-[6px] px-2 text-[11px] text-content outline-none hover:bg-n95 focus:bg-n95">Account</Link></DropdownMenu.Item>
-      <DropdownMenu.Item asChild><Link href="/billing" className="flex h-8 items-center rounded-[6px] px-2 text-[11px] text-content outline-none hover:bg-n95 focus:bg-n95">Billing</Link></DropdownMenu.Item>
-      <DropdownMenu.Separator className="my-1 h-px bg-n92" />
-      <form action={signOut}><DropdownMenu.Item asChild><button type="submit" className="flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[11px] text-content outline-none hover:bg-n95 focus:bg-n95"><LogOut className="size-3.5 text-n35" aria-hidden="true" />Sign out</button></DropdownMenu.Item></form>
     </DropdownMenu.Content></DropdownMenu.Portal>
   </DropdownMenu.Root>;
 }

@@ -19,12 +19,37 @@ export type SectionTemplate = {
   category: string;
 };
 
+/**
+ * A cover page is layout, exactly like every other template decision: the
+ * words live on the resume row, the treatment lives here. `variant` picks the
+ * arrangement; `art` describes the one decorative element it is allowed, so a
+ * cover can never drift into a free-form canvas.
+ */
+export type CoverArtKind = "none" | "rule" | "block" | "column" | "corner" | "frame";
+export type CoverArtPlacement = "top" | "bottom" | "left" | "right" | "full";
+
+export type CoverTreatment = {
+  variant: "centered" | "stacked" | "split" | "editorial";
+  art: {
+    kind: CoverArtKind;
+    color: string;
+    placement: CoverArtPlacement;
+  };
+};
+
+export const DEFAULT_COVER_TREATMENT: CoverTreatment = {
+  variant: "stacked",
+  art: { kind: "rule", color: "#0d111b", placement: "top" },
+};
+
 export type DocTemplate = {
   id: string;
   name: string;
   description: string;
   category: string;
   sections: Partial<Record<BlockKey, string>>;
+  /** How this template lays out an optional cover page. */
+  cover: CoverTreatment;
   presentation?: {
     page?: Partial<DocStyle>;
     group?: Partial<GroupPresentationDefaults>;
@@ -201,6 +226,13 @@ export const SECTION_TEMPLATES: Record<BlockKey, SectionTemplate[]> = {
   ],
 };
 
+/**
+ * Every template here is differentiated only by things that survive a printer:
+ * type pairing, size, tracking, negative space, and one accent colour. None of
+ * them need hover, animation or a screen-only affordance to read as themselves,
+ * because the product promise is that the PDF and the share link are the same
+ * document.
+ */
 export const DOC_TEMPLATES: DocTemplate[] = [
   {
     id: "minimal",
@@ -215,6 +247,10 @@ export const DOC_TEMPLATES: DocTemplate[] = [
       projects: "standard",
       skills: "inline",
       education: "compact",
+    },
+    cover: {
+      variant: "stacked",
+      art: { kind: "rule", color: "#718096", placement: "top" },
     },
     presentation: {
       page: {
@@ -235,6 +271,176 @@ export const DOC_TEMPLATES: DocTemplate[] = [
       groups: {
         profile: { spaceAfter: 2 },
         summary: { spaceAfter: 2 },
+      },
+    },
+  },
+
+  {
+    // The id the `templates` column has defaulted to since the very first
+    // migration. It had no definition, so every untouched row silently fell
+    // back to Minimal — this is that default, made real.
+    id: "classic",
+    name: "Classic",
+    description:
+      "Georgia throughout, centred masthead, wide margins. The formal letter of resumes.",
+    category: "Formal",
+    sections: {
+      profile: "centered",
+      summary: "labelled",
+      experience: "standard",
+      projects: "standard",
+      skills: "inline",
+      education: "standard",
+    },
+    cover: {
+      variant: "centered",
+      art: { kind: "frame", color: "#1f2a44", placement: "full" },
+    },
+    presentation: {
+      page: {
+        font: "serif",
+        primaryFont: "serif",
+        secondaryFont: "serif",
+        baseFontSize: 11.5,
+        letterSpacing: 0,
+        displayLetterSpacing: 0.2,
+        background: "#ffffff",
+        band: "none",
+        bandColor: "#1f2a44",
+        sectionGap: 19,
+        pagePadding: 62,
+        pageSize: "a4",
+      },
+      group: { layout: "single", childGap: 0, alignment: "left" },
+      groups: {
+        profile: { spaceAfter: 10, alignment: "center" },
+        summary: { spaceAfter: 6 },
+      },
+    },
+  },
+
+  {
+    id: "atlas",
+    name: "Atlas",
+    description:
+      "A dated spine down the left, tight display tracking, and a cobalt accent edge.",
+    category: "Modern",
+    sections: {
+      profile: "split",
+      summary: "paragraph",
+      experience: "dates-led",
+      projects: "standard",
+      skills: "columns",
+      education: "compact",
+    },
+    cover: {
+      variant: "split",
+      art: { kind: "column", color: "#1d4ed8", placement: "left" },
+    },
+    presentation: {
+      page: {
+        font: "sans",
+        primaryFont: "sans",
+        secondaryFont: "open-runde",
+        baseFontSize: 11.25,
+        letterSpacing: 0,
+        displayLetterSpacing: -0.45,
+        background: "#ffffff",
+        band: "left",
+        bandColor: "#1d4ed8",
+        sectionGap: 16,
+        pagePadding: 54,
+        pageSize: "a4",
+      },
+      group: { layout: "single", childGap: 2 },
+      groups: {
+        profile: { spaceAfter: 8 },
+        summary: { spaceAfter: 4, width: 78 },
+        skills: { childGap: 4 },
+      },
+    },
+  },
+
+  {
+    id: "studio",
+    name: "Studio",
+    description:
+      "Warm paper, monospaced labels, project links up front. Built for portfolios.",
+    category: "Studio",
+    sections: {
+      profile: "stacked",
+      summary: "lede",
+      experience: "title-led",
+      projects: "linked",
+      skills: "flat",
+      education: "compact",
+    },
+    cover: {
+      variant: "editorial",
+      art: { kind: "block", color: "#c2410c", placement: "bottom" },
+    },
+    presentation: {
+      page: {
+        font: "open-runde",
+        primaryFont: "open-runde",
+        secondaryFont: "mono",
+        baseFontSize: 11.5,
+        letterSpacing: 0.05,
+        displayLetterSpacing: -0.2,
+        background: "#fdfbf7",
+        band: "top",
+        bandColor: "#c2410c",
+        sectionGap: 22,
+        pagePadding: 46,
+        pageSize: "a4",
+      },
+      group: { layout: "single", childGap: 2 },
+      groups: {
+        profile: { spaceAfter: 12 },
+        summary: { spaceAfter: 8, width: 82 },
+        projects: { childGap: 6 },
+      },
+    },
+  },
+
+  {
+    id: "ledger",
+    name: "Ledger",
+    description:
+      "Dense two-column skills and compact entries. Fits a long career on one page.",
+    category: "Technical",
+    sections: {
+      profile: "split",
+      summary: "labelled",
+      experience: "compact",
+      projects: "compact",
+      skills: "columns",
+      education: "compact",
+    },
+    cover: {
+      variant: "stacked",
+      art: { kind: "corner", color: "#0f766e", placement: "bottom" },
+    },
+    presentation: {
+      page: {
+        font: "sans",
+        primaryFont: "sans",
+        secondaryFont: "mono",
+        baseFontSize: 10.75,
+        letterSpacing: 0,
+        displayLetterSpacing: 0.1,
+        background: "#ffffff",
+        band: "bottom",
+        bandColor: "#0f766e",
+        sectionGap: 11,
+        pagePadding: 40,
+        pageSize: "letter",
+      },
+      group: { layout: "single", childGap: 0 },
+      groups: {
+        profile: { spaceAfter: 4 },
+        summary: { spaceAfter: 2 },
+        skills: { childGap: 2 },
       },
     },
   },
@@ -263,6 +469,8 @@ export type TemplateCustomization = {
 export type Templates = {
   doc: string;
   sections: Partial<Record<BlockKey, string>>;
+  /** Overrides the doc template's cover treatment. Never holds cover copy. */
+  cover?: Partial<CoverTreatment>;
   /** Per-resume presentation memory. Content and ordering never live here. */
   customizations?: Record<string, TemplateCustomization>;
 };
@@ -299,6 +507,25 @@ export function sectionTemplate(t: Templates | undefined, key: BlockKey): string
 
   const doc = resolveDocTemplate(templates.doc);
   return doc.sections[key] ?? SECTION_TEMPLATES[key][0].id;
+}
+
+/**
+ * The cover treatment a resume actually renders with, after doc + override.
+ * Mirrors `sectionTemplate`: an override only wins when the doc template it was
+ * recorded against still exists, so a stale id can never strand a cover in a
+ * half-applied state.
+ */
+export function coverTemplate(t: Templates | undefined): CoverTreatment {
+  const templates = t ?? DEFAULT_TEMPLATES;
+  const doc = resolveDocTemplate(templates.doc);
+  const base = doc.cover ?? DEFAULT_COVER_TREATMENT;
+  const knownTemplate = DOC_TEMPLATES.some((item) => item.id === templates.doc);
+  if (!knownTemplate || !templates.cover) return base;
+  return {
+    ...base,
+    ...templates.cover,
+    art: { ...base.art, ...templates.cover.art },
+  };
 }
 
 /** Every category across a template set, for the modal's filter chips. */

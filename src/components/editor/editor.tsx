@@ -9,8 +9,11 @@ import { Canvas } from "./canvas";
 import { Inspector } from "./inspector";
 import type { Selection } from "./selection";
 import { TargetPanel, type ResumeSort } from "./target-panel";
+import { ContentPanel, type ContentGroup } from "./content-panel";
+import type { ContentItem } from "./content-fields";
 import type { BlockGeometry, CanvasApi } from "@/components/resume-document";
 import { resumeLabel } from "@/lib/utils";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { updateResume } from "@/app/(app)/compose/actions";
 import { deleteCanvasItem, duplicateCanvasItem, updateLink, updateProfile, updateStructuredText } from "@/app/(app)/vault/actions";
 import type {
@@ -181,6 +184,12 @@ export function Editor({
   const [resumeOrder, setResumeOrder] = useState<string[] | null>(null);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [resumeSort, setResumeSort] = useState<ResumeSort>("created");
+  // Four fixed columns leave the canvas nothing on a laptop, so the content
+  // panel claims its width only when there is width to claim. An explicit
+  // toggle always wins over that default — `null` means "not yet decided".
+  const roomForContent = useMediaQuery("(min-width: 1400px)");
+  const [contentPinned, setContentPinned] = useState<boolean | null>(null);
+  const contentOpen = contentPinned ?? roomForContent;
   const [, startTransition] = useTransition();
   const navigationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // State, not a ref: the write-back effects below must not run until the
@@ -697,58 +706,6 @@ export function Editor({
     order: ["profile", ...visibleOrder],
   };
 
-  const selectedContent = (() => {
-    if (!selection) return null;
-    if (selection.kind === "profileContact" && selection.id !== "row") {
-      const id = `profileContact:${selection.id}`;
-      return { id, label: selection.id === "phone" ? "Phone" : "Location", value: textValues[id] ?? doc.header[selection.id], multiline: false };
-    }
-    if (selection.kind === "profileLink") {
-      const id = `profileLink:${selection.id}`;
-      const value = selection.id === "email"
-        ? doc.header.email
-        : selection.id === "website"
-          ? doc.header.website
-          : doc.header.links.find((link) => link.id === selection.id)?.label;
-      return value === undefined ? null : { id, label: selection.id === "email" ? "Email" : selection.id === "website" ? "Website" : "Link", value: textValues[id] ?? value, multiline: false };
-    }
-    if (selection.kind !== "text") return null;
-    const id = selection.id;
-    let value: string | undefined;
-    if (id === "name") value = doc.header.name;
-    else if (id === "headline") value = doc.header.headline;
-    else if (id === "summary") value = doc.summary;
-    else if (id.startsWith("heading:")) {
-      const key = id.slice(8) as SectionKey;
-      const labels: Record<SectionKey, string> = {
-        summary: "Summary", experience: "Experience", projects: "Selected work",
-        skills: "Skills", education: "Education",
-      };
-      value = blocks[`text:${id}`]?.textValue ?? labels[key];
-    } else {
-      const [kind, recordId, field] = id.split(":");
-      if (kind === "role") value = doc.roles.find((item) => item.id === recordId)?.[field as "company" | "title" | "location" | "dates"];
-      else if (kind === "project") {
-        const project = doc.projects.find((item) => item.id === recordId);
-        const map = { name: project?.name, your_role: project?.yourRole, summary: project?.summary, dates: project?.dates };
-        value = map[field as keyof typeof map];
-      } else if (kind === "achievement") value = [...doc.roles, ...doc.projects].flatMap((item) => item.bullets).find((item) => item.id === recordId)?.text;
-      else if (kind === "education") value = doc.education.find((item) => item.id === recordId)?.[field as "school" | "degree" | "field" | "dates"];
-      else if (kind === "skillName") value = decodeURIComponent(recordId);
-      else if (kind === "custom") {
-        const block = customBlocks.find((entry) => entry.id === recordId);
-        value = field === "text" ? block?.text : field === "item" ? block?.items?.[Number(id.split(":")[3])] : undefined;
-      }
-    }
-    return value === undefined ? null : {
-      id,
-      label: id === "name" ? "Name" : id === "headline" ? "Headline" : id === "summary" ? "Summary" : id.startsWith("heading:") ? "Heading" : ({ company: "Company", title: "Role", location: "Location", dates: "Dates", name: "Project", your_role: "Role", summary: "Summary", headline: "Bullet", school: "School", degree: "Degree", field: "Field" } as Record<string, string>)[id.split(":").at(-1) ?? ""] ?? (id.startsWith("skillName:") ? "Skill" : "Content"),
-      value: textValues[id] ?? value,
-      multiline: id === "summary" || id.includes(":summary") || id.startsWith("achievement:"),
-    };
-  })();
-
-  type ContentItem = { id: string; label: string; value: string; multiline?: boolean };
   const item = (id: string, label: string, value: string, multiline = false): ContentItem => ({
     id, label, value: textValues[id] ?? value, multiline,
   });
@@ -771,59 +728,110 @@ export function Editor({
     ...(education.field ? [item(`education:${education.id}:field`, "Field", education.field)] : []),
     ...(education.dates ? [item(`education:${education.id}:dates`, "Dates", education.dates)] : []),
   ];
-  const groupContentItems: ContentItem[] = (() => {
-    if (!selection || selection.kind === "text" || selection.kind === "profileLink" || (selection.kind === "profileContact" && selection.id !== "row")) return [];
-    if (selection.kind === "profile") return [
-      item("name", "Name", doc.header.name), item("headline", "Headline", doc.header.headline),
-      ...(doc.header.location ? [item("profileContact:location", "Location", doc.header.location)] : []),
-      ...(doc.header.email ? [item("profileLink:email", "Email", doc.header.email)] : []),
-      ...(doc.header.phone ? [item("profileContact:phone", "Phone", doc.header.phone)] : []),
-      ...(doc.header.website ? [item("profileLink:website", "Website", doc.header.website)] : []),
-      ...doc.header.links.map((link) => item(`profileLink:${link.id}`, "Link", link.label)),
-    ];
-    if (selection.kind === "profileContact") return [
-      ...(doc.header.location ? [item("profileContact:location", "Location", doc.header.location)] : []),
-      ...(doc.header.email ? [item("profileLink:email", "Email", doc.header.email)] : []),
-      ...(doc.header.phone ? [item("profileContact:phone", "Phone", doc.header.phone)] : []),
-      ...(doc.header.website ? [item("profileLink:website", "Website", doc.header.website)] : []),
-      ...doc.header.links.map((link) => item(`profileLink:${link.id}`, "Link", link.label)),
-    ];
-    if (selection.kind === "role") {
-      const entry = doc.roles.find((candidate) => candidate.id === selection.id);
-      return entry ? roleItems(entry) : [];
-    }
-    if (selection.kind === "project") {
-      const entry = doc.projects.find((candidate) => candidate.id === selection.id);
-      return entry ? projectItems(entry) : [];
-    }
-    if (selection.kind === "education") {
-      const entry = doc.education.find((candidate) => candidate.id === selection.id);
-      return entry ? educationItems(entry) : [];
-    }
-    if (selection.kind === "skillGroup") {
-      const group = doc.skills.find((entry) => encodeURIComponent(entry.group) === selection.id);
-      return group?.items.map((text) => item(`skillName:${encodeURIComponent(text)}:name`, "Skill", text)) ?? [];
-    }
-    if (selection.kind === "point") {
-      const bullet = [...doc.roles, ...doc.projects].flatMap((entry) => entry.bullets).find((entry) => entry.id === selection.id);
-      return bullet ? bulletItems([bullet]) : [];
-    }
-    if (selection.kind === "custom") {
-      const block = customBlocks.find((entry) => entry.id === selection.id);
-      if (!block || block.kind === "image") return [];
-      if (block.kind === "section") return [item(`custom:${block.id}:title`, "Section title", block.title ?? "", true)];
-      if (block.kind === "list") return (block.items ?? []).map((text, index) => item(`custom:${block.id}:item:${index}`, "Bullet", text, true));
-      return [item(`custom:${block.id}:text`, "Text", block.text ?? "", true)];
-    }
-    if (selection.kind === "section") {
-      if (selection.key === "summary") return [heading("summary"), item("summary", "Summary", doc.summary, true)];
-      if (selection.key === "experience") return [heading("experience"), ...doc.roles.flatMap(roleItems)];
-      if (selection.key === "projects") return [heading("projects"), ...doc.projects.flatMap(projectItems)];
-      if (selection.key === "education") return [heading("education"), ...doc.education.flatMap(educationItems)];
-      if (selection.key === "skills") return [heading("skills"), ...doc.skills.flatMap((group) => group.items).map((skill) => item(`skillName:${encodeURIComponent(skill)}:name`, "Skill", skill))];
-    }
-    return [];
-  })().filter((entry, index, all) => all.findIndex((candidate) => candidate.id === entry.id) === index);
+  const SECTION_TITLES: Record<SectionKey, string> = {
+    summary: "Summary", experience: "Experience", projects: "Selected work",
+    skills: "Skills", education: "Education",
+  };
+
+  /**
+   * Every word in the resume, in the order the document says it. The canvas is
+   * a read-only rendering of exactly this, so this tree is the resume's single
+   * authoring surface — and each group carries the selection that aims the
+   * inspector at the same block.
+   */
+  const contentGroups: ContentGroup[] = [
+    {
+      key: "profile",
+      title: "Profile",
+      meta: doc.header.name,
+      selection: { kind: "profile" },
+      items: [
+        item("name", "Name", doc.header.name),
+        item("headline", "Headline", doc.header.headline),
+        ...(doc.header.location ? [item("profileContact:location", "Location", doc.header.location)] : []),
+        ...(doc.header.email ? [item("profileLink:email", "Email", doc.header.email)] : []),
+        ...(doc.header.phone ? [item("profileContact:phone", "Phone", doc.header.phone)] : []),
+        ...(doc.header.website ? [item("profileLink:website", "Website", doc.header.website)] : []),
+        ...doc.header.links.map((link) => item(`profileLink:${link.id}`, "Link", link.label)),
+      ],
+    },
+    ...visibleOrder.map((key): ContentGroup => {
+      const base = { key, title: SECTION_TITLES[key], selection: { kind: "section" as const, key }, items: [heading(key)] };
+      if (key === "summary") {
+        return { ...base, items: [...base.items, item("summary", "Summary", doc.summary, true)] };
+      }
+      if (key === "experience") {
+        return {
+          ...base,
+          meta: `${doc.roles.length} ${doc.roles.length === 1 ? "role" : "roles"}`,
+          groups: doc.roles.map((role) => ({
+            key: `role:${role.id}`,
+            title: role.company || "Untitled role",
+            meta: role.dates,
+            selection: { kind: "role", id: role.id },
+            items: roleItems(role),
+          })),
+        };
+      }
+      if (key === "projects") {
+        return {
+          ...base,
+          meta: `${doc.projects.length} ${doc.projects.length === 1 ? "project" : "projects"}`,
+          groups: doc.projects.map((project) => ({
+            key: `project:${project.id}`,
+            title: project.name || "Untitled project",
+            meta: project.dates,
+            selection: { kind: "project", id: project.id },
+            items: projectItems(project),
+          })),
+        };
+      }
+      if (key === "education") {
+        return {
+          ...base,
+          groups: doc.education.map((entry) => ({
+            key: `education:${entry.id}`,
+            title: entry.school || "Untitled school",
+            meta: entry.dates,
+            selection: { kind: "education", id: entry.id },
+            items: educationItems(entry),
+          })),
+        };
+      }
+      if (key === "skills") {
+        return {
+          ...base,
+          groups: doc.skills.map((group) => ({
+            key: `skillGroup:${group.group}`,
+            title: group.group || "Skills",
+            meta: `${group.items.length}`,
+            selection: { kind: "skillGroup", id: encodeURIComponent(group.group) },
+            items: group.items.map((skill) => item(`skillName:${encodeURIComponent(skill)}:name`, "Skill", skill)),
+          })),
+        };
+      }
+      return base;
+    }),
+    ...(customBlocks.length ? [{
+      key: "custom",
+      title: "Added blocks",
+      meta: `${customBlocks.length}`,
+      items: [],
+      groups: customBlocks.map((block): ContentGroup => ({
+        key: `custom:${block.id}`,
+        title: block.title?.trim() || (block.kind === "image" ? "Image" : block.kind === "list" ? "List" : "Text"),
+        meta: block.kind,
+        selection: { kind: "custom", id: block.id },
+        items: block.kind === "image"
+          ? []
+          : block.kind === "section"
+            ? [item(`custom:${block.id}:title`, "Title", block.title ?? "", true)]
+            : block.kind === "list"
+              ? (block.items ?? []).map((text, index) => item(`custom:${block.id}:item:${index}`, "Bullet", text, true))
+              : [item(`custom:${block.id}:text`, "Text", block.text ?? "", true)],
+      })),
+    }] : []),
+  ];
 
   const commitContent = (id: string, value: string) => {
     setTextValues((current) => ({ ...current, [id]: value }));
@@ -959,8 +967,16 @@ export function Editor({
       />
 
       <div className="no-print contents">
+        <ContentPanel
+          groups={contentGroups}
+          selection={selection}
+          open={contentOpen}
+          onOpenChange={setContentPinned}
+          onSelect={(next) => { setSelection(next); setCanvasSelection(next); setCanvasSelectionIds(next ? [toBlockId(next)] : []); }}
+          onChange={(id, value) => setTextValues((current) => ({ ...current, [id]: value }))}
+          onCommit={commitContent}
+        />
         <Inspector
-          vault={vault}
           resume={resume}
           doc={doc}
           selection={selection}
@@ -987,9 +1003,6 @@ export function Editor({
           onBackground={setBackground}
           onResetPage={resetPagePresentation}
           onResetGroup={resetSelectedGroupPresentation}
-          contentItems={selectedContent ? [selectedContent] : groupContentItems}
-          onContentChange={(id, value) => setTextValues((current) => ({ ...current, [id]: value }))}
-          onContentCommit={commitContent}
           publicUrl={publicUrl}
           geometry={
             selection?.kind === "profileContact" || selection?.kind === "profileLink"

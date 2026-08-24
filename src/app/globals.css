@@ -242,6 +242,26 @@
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 }
 
+/* A block carried onto the next page does not reintroduce itself.
+
+   The section heading belongs to the piece that started the section. Inside a
+   role or project, everything that is not the list of children is its header
+   cluster — company, title, dates, summary — and that belongs to the first
+   piece too, so a role continued overleaf shows only its remaining bullets.
+   Expressing it as "not the children" rather than tagging each header keeps
+   this true for every template variant, including ones not written yet. */
+[data-fragment="middle"] > [data-section-head],
+[data-fragment="last"] > [data-section-head],
+[data-fragment="middle"] > * > [data-section-head],
+[data-fragment="last"] > * > [data-section-head] {
+  display: none;
+}
+
+[data-canvas-item][data-fragment="middle"] > *:not([data-canvas-children]):not([data-canvas-item]),
+[data-canvas-item][data-fragment="last"] > *:not([data-canvas-children]):not([data-canvas-item]) {
+  display: none;
+}
+
 [data-group-layout="split-left"] > [data-canvas-children],
 [data-group-layout="split-left"] > section > [data-canvas-children] {
   display: grid;
@@ -266,7 +286,6 @@
 
   html, body {
     background: #fff !important;
-    color: #000 !important;
   }
 
   .no-print { display: none !important; }
@@ -297,42 +316,66 @@
     padding: 0 !important;
   }
 
+  /* Pages are separate sheets on screen and separate sheets on paper. */
+  [data-canvas-pages] {
+    display: block !important;
+    gap: 0 !important;
+    margin-top: 0 !important;
+  }
+
   [data-canvas-page] {
     width: auto !important;
-    min-height: 0 !important;
+    height: auto !important;
+    break-after: page;
+  }
+
+  [data-canvas-page]:last-of-type {
+    break-after: auto;
   }
 
   [data-canvas-chrome] {
     display: none !important;
   }
 
+  /* Print and screen are the same document.
+
+     The page keeps its own background, colour and typography — only the
+     editor's paper metaphor (shadow, rounded corners, the gap between
+     sheets) is dropped, because on real paper those are not design, they are
+     artefacts of showing paper on a screen. Everything the template actually
+     specifies survives, so what is exported is what was designed.
+
+     This requires `print-color-adjust: exact`; without it browsers helpfully
+     drop backgrounds to save ink and the two diverge again. */
   .print-doc {
-    /* Whatever background the human layer uses, the printed page is white. */
-    background: #fff !important;
     box-shadow: none !important;
     border: 0 !important;
     border-radius: 0 !important;
     margin: 0 !important;
-    overflow: visible !important;
-    -webkit-box-decoration-break: clone;
-    box-decoration-break: clone;
+    overflow: hidden !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
+  /* Exact, not minimum: the paginator already decided what fits, so letting
+     the browser re-fragment would double-break the document. */
   .print-doc[data-page-size="a4"] {
     page: resume-a4;
     width: 210mm !important;
-    min-height: 297mm !important;
+    height: 297mm !important;
   }
 
   .print-doc[data-page-size="letter"] {
     page: resume-letter;
     width: 8.5in !important;
-    min-height: 11in !important;
+    height: 11in !important;
   }
 
-  .print-doc * {
-    color: #000 !important;
-    background: transparent !important;
+  .print-doc *,
+  .print-doc *::before,
+  .print-doc *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   a { text-decoration: none !important; }

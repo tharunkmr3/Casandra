@@ -1,9 +1,7 @@
 "use client";
 
-import { useEffect, useId, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import * as RadixPopover from "@radix-ui/react-popover";
-import * as RadixDialog from "@radix-ui/react-dialog";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   AlignCenter,
   AlignJustify,
@@ -18,14 +16,13 @@ import {
   MoveVertical,
   PanelLeft,
   PanelRight,
-  Plus,
   Rows3,
   Search,
 } from "lucide-react";
 import { type BlockKey } from "@/lib/templates";
-import { cn, dateRange } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { fontFamilyCss, fontFamilyName, LOCAL_FONT_OPTIONS } from "@/lib/fonts";
-import { DataField, InspectorSection, TextArea, TextBox } from "./editor-ui";
+import { DataField, InspectorSection } from "./editor-ui";
 import { RangeSlider } from "@/components/ui/range-slider";
 import {
   Tooltip,
@@ -36,7 +33,6 @@ import {
 import { ShareMenu } from "./share-menu";
 import type { Selection } from "./selection";
 import { BEHAVIORS } from "@/lib/engine/behaviors";
-import { updateLink, updateProfile } from "@/app/(app)/vault/actions";
 import type {
   BlockGeometry,
   ComposedResume,
@@ -44,7 +40,6 @@ import type {
   DocPageSize,
   LayoutBehavior,
   Resume,
-  Vault,
 } from "@/lib/types";
 
 const SEGMENT_GROUP =
@@ -351,145 +346,7 @@ function ResetButton({ label, onClick }: { label: string; onClick: () => void })
   );
 }
 
-function ContentPreviewEditor({
-  value,
-  multiline,
-  onSave,
-}: {
-  value: string;
-  multiline?: boolean;
-  onSave: (value: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(value);
-  const dialogId = useId();
-  const reduceMotion = useReducedMotion();
-  const changeOpen = (nextOpen: boolean) => {
-    if (nextOpen) setDraft(value);
-    setOpen(nextOpen);
-  };
-  const save = () => {
-    onSave(draft);
-    setOpen(false);
-  };
-
-  return (
-    <RadixDialog.Root open={open} onOpenChange={changeOpen}>
-      <RadixDialog.Trigger asChild>
-        <motion.button
-          type="button"
-          aria-label="Edit content"
-          layoutId={reduceMotion ? undefined : `content-editor-${dialogId}`}
-          transition={{ type: "spring", bounce: 0.05, duration: 0.25 }}
-          className="relative w-full overflow-hidden rounded-[6px] border border-n92 bg-n95 px-2.5 py-2 text-left outline-none transition-colors hover:bg-n92/70 focus-visible:ring-2 focus-visible:ring-brand/45"
-        >
-          <span className={cn(
-            "block overflow-hidden text-[11.5px] leading-[1.4] text-content",
-            multiline ? "line-clamp-2" : "truncate",
-          )}>
-            {value || <span className="text-n35">Empty</span>}
-          </span>
-        </motion.button>
-      </RadixDialog.Trigger>
-      <RadixDialog.Portal forceMount>
-        <AnimatePresence initial={false}>
-          {open ? (
-            <>
-              <RadixDialog.Overlay forceMount asChild>
-                <motion.div
-                  key={`content-overlay-${dialogId}`}
-                  className="fixed inset-0 z-[90] bg-black/25 backdrop-blur-[1px]"
-                  initial={reduceMotion ? false : { opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: reduceMotion ? 0 : 0.18 }}
-                />
-              </RadixDialog.Overlay>
-              <RadixDialog.Content
-                forceMount
-                className="pointer-events-none fixed inset-0 z-[91] grid place-items-center p-4 outline-none"
-              >
-                <motion.div
-                  key={`content-dialog-${dialogId}`}
-                  layoutId={reduceMotion ? undefined : `content-editor-${dialogId}`}
-                  transition={{ type: "spring", bounce: 0.05, duration: reduceMotion ? 0 : 0.25 }}
-                  className="pointer-events-auto w-full max-w-[420px] overflow-hidden rounded-[10px] border border-n92 bg-white p-4 text-content shadow-[0_18px_55px_rgb(13_17_27/0.18)]"
-                >
-                  <RadixDialog.Title className="text-[13px] font-medium">Content</RadixDialog.Title>
-                  <RadixDialog.Description className="mt-0.5 text-[11px] text-n35">
-                    Edit the selected resume text.
-                  </RadixDialog.Description>
-                  <form
-                    className="mt-3"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      save();
-                    }}
-                  >
-                    {multiline ? (
-                      <TextArea autoFocus rows={6} className="min-h-28 w-full" value={draft} onChange={(event) => setDraft(event.target.value)} />
-                    ) : (
-                      <TextBox autoFocus className="w-full" value={draft} onChange={(event) => setDraft(event.target.value)} />
-                    )}
-                    <div className="mt-3 flex justify-end gap-2">
-                      <RadixDialog.Close asChild>
-                        <button type="button" className="h-8 rounded-[6px] px-3 text-[11.5px] text-n35 hover:bg-n95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">
-                          Cancel
-                        </button>
-                      </RadixDialog.Close>
-                      <button type="submit" className="h-8 rounded-[6px] bg-brand px-3 text-[11.5px] font-medium text-white hover:bg-brand/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/45 focus-visible:ring-offset-2">
-                        Save
-                      </button>
-                    </div>
-                  </form>
-                </motion.div>
-              </RadixDialog.Content>
-            </>
-          ) : null}
-        </AnimatePresence>
-      </RadixDialog.Portal>
-    </RadixDialog.Root>
-  );
-}
-
-type ContentItem = { id: string; label: string; value: string; multiline?: boolean };
-
-function ContentList({
-  items,
-  onChange,
-  onCommit,
-}: {
-  items: ContentItem[];
-  onChange: (id: string, value: string) => void;
-  onCommit: (id: string, value: string) => void;
-}) {
-  return (
-    <div className="space-y-1.5 px-2 pb-2">
-      {items.map((item) => (
-        <div key={item.id} className="grid grid-cols-[4.25rem_minmax(0,1fr)] items-center gap-2">
-          <span className="truncate text-[10.5px] text-n35">{item.label}</span>
-          {item.multiline ? (
-            <ContentPreviewEditor value={item.value} multiline onSave={(value) => {
-              onChange(item.id, value);
-              onCommit(item.id, value);
-            }} />
-          ) : (
-            <TextBox
-              className="w-full"
-              aria-label={`Edit ${item.label}`}
-              value={item.value}
-              onChange={(event) => onChange(item.id, event.target.value)}
-              onBlur={(event) => onCommit(item.id, event.target.value)}
-            />
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function Inspector({
-  vault,
   resume,
   doc,
   selection,
@@ -514,14 +371,10 @@ export function Inspector({
   onBackground,
   onResetPage,
   onResetGroup,
-  contentItems,
-  onContentChange,
-  onContentCommit,
   publicUrl,
   geometry,
   onGeometry,
 }: {
-  vault: Vault;
   resume: Resume;
   doc: ComposedResume;
   selection: Selection | null;
@@ -546,14 +399,10 @@ export function Inspector({
   onBackground: (value: string) => void;
   onResetPage: () => void;
   onResetGroup: () => void;
-  contentItems: ContentItem[];
-  onContentChange: (id: string, value: string) => void;
-  onContentCommit: (id: string, value: string) => void;
   publicUrl: string;
   geometry: BlockGeometry | null;
   onGeometry: (g: BlockGeometry) => void;
 }) {
-  const [, startTransition] = useTransition();
 
   // Only whole blocks carry a template and geometry; roles and projects are
   // edited through their parent section.
@@ -656,25 +505,6 @@ export function Inspector({
     </DataField>
   ) : null;
 
-  const saveProfile = (patch: Record<string, string>) => {
-    const fd = new FormData();
-    fd.set("profile_id", vault.profile.id);
-    const p = vault.profile;
-    const base: Record<string, string> = {
-      full_name: p.full_name,
-      headline: p.headline,
-      summary: p.summary,
-      location: p.location,
-      email: p.email,
-      phone: p.phone,
-      website: p.website,
-      ...patch,
-    };
-    for (const [k, v] of Object.entries(base)) fd.set(k, v);
-    startTransition(() => {
-      void updateProfile(fd);
-    });
-  };
 
   const selectionTitle = (() => {
     if (!selection) return resume.title || resume.target_role || "Resume";
@@ -812,6 +642,7 @@ export function Inspector({
             </div>
           </TooltipProvider></ControlRow>
           </DataField>
+          {contactOrderControls}
         </InspectorSection>
       ) : null}
 
@@ -1034,210 +865,8 @@ export function Inspector({
         </InspectorSection>
       ) : null}
 
-      {/* --- contextual --- */}
-      {selection?.kind === "profile" && !contentItems.length ? (
-        <InspectorSection
-          title="Profile"
-          action={<Plus className="size-4 opacity-40" />}
-        >
-          <DataField label="Name">
-            <TextBox
-              defaultValue={vault.profile.full_name}
-              onBlur={(e) => saveProfile({ full_name: e.target.value })}
-            />
-          </DataField>
-          <DataField label="Role">
-            <TextBox
-              defaultValue={vault.profile.headline}
-              onBlur={(e) => saveProfile({ headline: e.target.value })}
-            />
-          </DataField>
-          <DataField label="Email">
-            <TextBox
-              defaultValue={vault.profile.email}
-              onBlur={(e) => saveProfile({ email: e.target.value })}
-            />
-          </DataField>
-          <DataField label="Phone">
-            <TextBox
-              defaultValue={vault.profile.phone}
-              onBlur={(e) => saveProfile({ phone: e.target.value })}
-            />
-          </DataField>
-          <DataField label="Website">
-            <TextBox
-              defaultValue={vault.profile.website}
-              onBlur={(e) => saveProfile({ website: e.target.value })}
-            />
-          </DataField>
-          <DataField label="Location">
-            <TextBox
-              defaultValue={vault.profile.location}
-              onBlur={(e) => saveProfile({ location: e.target.value })}
-            />
-          </DataField>
-        </InspectorSection>
-      ) : null}
-
-      {selection?.kind === "profileContact" && selection.id === "row" ? (
-        <InspectorSection title="Contacts">
-          <DataField label="Alignment">
-            <ControlRow><TooltipProvider>
-              <div
-                className={SEGMENT_GROUP}
-                role="group"
-                aria-label="Profile contact row alignment"
-              >
-                {([
-                  { id: "left", name: "Left", Icon: AlignLeft },
-                  { id: "center", name: "Center", Icon: AlignCenter },
-                  { id: "right", name: "Right", Icon: AlignRight },
-                ] as const).map(({ id, name, Icon }) => (
-                  <Tooltip key={id}>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label={`${name} align contact row`}
-                        aria-pressed={(geo.alignment ?? "left") === id}
-                        onClick={() => onGeometry({ ...geo, alignment: id })}
-                        className={cn(
-                          SEGMENT_BUTTON,
-                          (geo.alignment ?? "left") === id ? SEGMENT_ACTIVE : SEGMENT_IDLE,
-                        )}
-                      >
-                        <Icon className="size-3.5" aria-hidden="true" />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className={INSPECTOR_TOOLTIP}>
-                      {name === "Center" ? "Center" : `${name} align`}
-                    </TooltipContent>
-                  </Tooltip>
-                ))}
-              </div>
-            </TooltipProvider></ControlRow>
-          </DataField>
-        </InspectorSection>
-      ) : null}
-
-      {selection?.kind === "profileContact" && selection.id !== "row" ? (
-        <InspectorSection title={selection.id === "location" ? "Location" : "Phone"}>
-          {contactOrderControls}
-        </InspectorSection>
-      ) : null}
-
-      {selection?.kind === "profileLink" ? (
-        <InspectorSection title="Link">
-          <DataField label="URL">
-            <TextBox
-              key={selection.id}
-              defaultValue={
-                selection.id === "email"
-                  ? vault.profile.email
-                  : selection.id === "website"
-                    ? vault.profile.website
-                    : vault.links.find((link) => link.id === selection.id)?.url ?? ""
-              }
-              onBlur={(event) => {
-                if (selection.id === "email" || selection.id === "website") {
-                  saveProfile({ [selection.id]: event.target.value });
-                  return;
-                }
-                const fd = new FormData();
-                fd.set("profile_id", vault.profile.id);
-                fd.set("id", selection.id);
-                fd.set("url", event.target.value);
-                startTransition(() => {
-                  void updateLink(fd);
-                });
-              }}
-            />
-          </DataField>
-          {contactOrderControls}
-        </InspectorSection>
-      ) : null}
-
-      {selection?.kind === "section" && selection.key === "summary" && !contentItems.length ? (
-        <InspectorSection title="Summary">
-          <div className="px-2">
-            <TextArea
-              rows={6}
-              defaultValue={vault.profile.summary}
-              onBlur={(e) => saveProfile({ summary: e.target.value })}
-            />
-          </div>
-        </InspectorSection>
-      ) : null}
-
-      {selection?.kind === "role" && !contentItems.length ? (
-        <InspectorSection
-          title={vault.roles.find((r) => r.id === selection.id)?.company ?? "Role"}
-        >
-          <div className="px-2 pb-2 text-[11px] text-n35">
-            {(() => {
-              const r = vault.roles.find((x) => x.id === selection.id);
-              return r ? `${r.title} · ${dateRange(r.start_date, r.end_date)}` : "";
-            })()}
-          </div>
-        </InspectorSection>
-      ) : null}
-
-      {selection?.kind === "project" && !contentItems.length ? (
-        <InspectorSection
-          title={vault.projects.find((p) => p.id === selection.id)?.name ?? "Project"}
-        >
-          <p className="px-2 pb-2 text-[11px] leading-relaxed text-n35">
-            {vault.projects.find((p) => p.id === selection.id)?.summary}
-          </p>
-        </InspectorSection>
-      ) : null}
-
-      {selection?.kind === "section" && selection.key === "projects" && !contentItems.length ? (
-        <InspectorSection title="Projects">
-          {vault.projects.map((p) => (
-            <div key={p.id} className="px-2 py-1">
-              <div className="text-[12px] text-content">{p.name}</div>
-              <div className="text-[11px] text-n35">{p.kind.replace("_", " ")}</div>
-            </div>
-          ))}
-        </InspectorSection>
-      ) : null}
-
-      {selection?.kind === "section" && selection.key === "skills" && !contentItems.length ? (
-        <InspectorSection title="Skills">
-          <div className="flex flex-wrap gap-1 px-2">
-            {vault.skills.map((s) => (
-              <span
-                key={s.id}
-                className={cn(
-                  "rounded-[4px] px-1.5 py-0.5 text-[11px]",
-                  s.is_core ? "bg-sel text-[#1b4fd8]" : "bg-n95 text-n35",
-                )}
-              >
-                {s.name}
-              </span>
-            ))}
-          </div>
-        </InspectorSection>
-      ) : null}
-
-      {selection?.kind === "section" && selection.key === "education" && !contentItems.length ? (
-        <InspectorSection title="Education">
-          {vault.education.map((e) => (
-            <div key={e.id} className="px-2 py-1">
-              <div className="text-[12px] text-content">{e.school}</div>
-              <div className="text-[11px] text-n35">
-                {[e.degree, e.field].filter(Boolean).join(", ")}
-              </div>
-            </div>
-          ))}
-        </InspectorSection>
-      ) : null}
-
-      {contentItems.length ? (
-        <InspectorSection title="Content">
-          <ContentList items={contentItems} onChange={onContentChange} onCommit={onContentCommit} />
-        </InspectorSection>
-      ) : null}
+      {/* Content authoring lives in the Content panel; this inspector is
+          purely about how the selected part of the document looks. */}
       </div>
 
       {/* --- fixed page budget footer --- */}

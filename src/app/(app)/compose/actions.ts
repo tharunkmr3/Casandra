@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { syncSnapshots } from "@/lib/publish";
-import { DEFAULT_STYLE } from "@/lib/engine/compose";
+import { DEFAULT_TEMPLATES, DOC_TEMPLATES, templatePageDefaults } from "@/lib/templates";
 import type { LayoutBehavior } from "@/lib/types";
 
 const str = (v: FormDataEntryValue | null) => (v === null ? "" : String(v).trim());
@@ -50,6 +50,21 @@ export async function createResume(formData: FormData) {
   let n = 1;
   while (used.has(slug)) slug = `${base}-${++n}`;
 
+  // Never trust a posted template id: it decides the whole page presentation,
+  // and the first-run form doesn't post one at all.
+  const requestedTemplate = str(formData.get("template"));
+  const templates = {
+    doc: DOC_TEMPLATES.some((item) => item.id === requestedTemplate)
+      ? requestedTemplate
+      : DEFAULT_TEMPLATES.doc,
+    sections: {},
+  };
+  // A resume created from a template has to *open* as that template, so its
+  // style starts from the template's page presentation rather than the
+  // generic default.
+  const style = templatePageDefaults(templates);
+  const wantsCover = formData.get("cover") !== null;
+
   const { data, error } = await supabase
     .from("resumes")
     .insert({
@@ -60,9 +75,9 @@ export async function createResume(formData: FormData) {
       target_role: role,
       target_jd: description,
       behavior: (str(formData.get("behavior")) || "generalist") as LayoutBehavior,
-      // New documents start in the self-hosted Open Runde family. Existing
-      // resume rows keep their persisted style untouched.
-      style: DEFAULT_STYLE,
+      templates,
+      style,
+      cover: { enabled: wantsCover },
     })
     .select("id")
     .single();
@@ -91,9 +106,9 @@ export async function updateResume(formData: FormData) {
     if (formData.has(f)) patch[f] = str(formData.get(f));
   }
 
-  // Section order/visibility, document style, templates and canvas geometry
-  // all arrive as JSON blobs.
-  for (const f of ["sections", "style", "templates", "blocks"]) {
+  // Section order/visibility, document style, templates, canvas geometry and
+  // cover copy all arrive as JSON blobs.
+  for (const f of ["sections", "style", "templates", "blocks", "cover"]) {
     if (!formData.has(f)) continue;
     try {
       patch[f] = JSON.parse(str(formData.get(f)));
