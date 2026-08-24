@@ -1,26 +1,339 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* ==========================================================================
+   Folio design system
+
+   Tokens lifted from the Acctual aesthetic: a cool off-white canvas, near-black
+   ink with a blue undertone, fully-round pills, generous 16px card radii, and
+   Open Runde set tight (-3%) at display sizes.
+   ========================================================================== */
+
+@font-face {
+  font-family: "Open Runde";
+  src: url("/fonts/OpenRunde-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Open Runde";
+  src: url("/fonts/OpenRunde-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Open Runde";
+  src: url("/fonts/OpenRunde-Semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Open Runde";
+  src: url("/fonts/OpenRunde-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+@theme {
+  /* --- surface ---------------------------------------------------------- */
+  --color-canvas: #f7fafc;
+  --color-paper: #ffffff;
+  --color-sunken: #fafafa;
+  --color-line: #e9eef3;
+  --color-line-strong: #dbe3ec;
+
+  /* --- ink -------------------------------------------------------------- */
+  --color-ink: #0d111b;
+  --color-ink-soft: #1e1e1e;
+  --color-muted: #6b7686;
+  --color-faint: #9aa4b2;
+
+  /* --- accent ----------------------------------------------------------- */
+  --color-accent: #2f6bff;
+  --color-accent-ink: #1b4fd8;
+  --color-accent-soft: #e7efff;
+  --color-positive: #16a34a;
+  --color-positive-soft: #e6f6ec;
+  --color-warn: #b45309;
+  --color-warn-soft: #fdf3e3;
+
+  /* --- tints ------------------------------------------------------------
+     Soft pastel panels carry the colour in this system. Each pairs a wash
+     with an ink dark enough to stay readable on it. */
+  --color-blue-wash: #e8f0fe;
+  --color-blue-ink: #1b4fd8;
+  --color-lilac-wash: #efeafe;
+  --color-lilac-ink: #6535cb;
+  --color-pink-wash: #fdeaf2;
+  --color-pink-ink: #bd2f77;
+  --color-mint-wash: #e2f6ea;
+  --color-mint-ink: #0f7544;
+  --color-peach-wash: #fef0e6;
+  --color-peach-ink: #ad4e18;
+  --color-butter-wash: #fdf5dc;
+  --color-butter-ink: #8a6708;
+
+  /* --- editor -----------------------------------------------------------
+     The product UI is a dense tool, not a marketing surface: a neutral grey
+     scale, 12px type, 4–6px radii and a single blue selection colour. These
+     map 1:1 to the Figma variables so the editor stays checkable against it. */
+  --color-n100: #ffffff;
+  --color-n95: #f2f2f3;
+  --color-n92: #eaeaec;
+  --color-n80: #c9cbcf;
+  --color-n35: #55585e;
+  --color-n25: #3d3f43;
+  --color-n20: #303236;
+  --color-n10: #18191b;
+  --color-content: #0c0d0d;
+  --color-icon: #272628;
+  --color-sel: #dbeafe;
+  --color-brand: #3b82f6;
+
+  --radius-row: 4px;
+  --radius-field: 6px;
+  --radius-bar: 10px;
+
+  --shadow-page: 0 4px 6px -2px rgb(0 0 0 / 0.05), 0 10px 15px -3px rgb(0 0 0 / 0.1);
+
+  /* --- type ------------------------------------------------------------- */
+  --font-display: "Open Runde", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* --- radii ------------------------------------------------------------ */
+  --radius-card: 16px;
+  --radius-well: 12px;
+  --radius-pill: 100px;
+
+  /* --- elevation -------------------------------------------------------- */
+  --shadow-card: 0 1px 2px rgb(13 17 27 / 0.04), 0 4px 16px rgb(13 17 27 / 0.04);
+  --shadow-lift: 0 2px 4px rgb(13 17 27 / 0.05), 0 12px 32px rgb(13 17 27 / 0.09);
+  --shadow-paper: 0 1px 3px rgb(13 17 27 / 0.06), 0 18px 48px rgb(13 17 27 / 0.10);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    background: var(--color-canvas);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+
+  /* Display type is always Open Runde, always tight. */
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.03em;
+    color: var(--color-ink);
+  }
+
+  .print-doc .resume-secondary {
+    /* Resume display choice must beat generic heading/font-display utilities. */
+    font-family: var(--resume-secondary, var(--font-display)) !important;
+  }
+
+  .print-doc.resume-display-tracking .resume-secondary {
+    /* Utilities live in a later cascade layer. Important is intentional here;
+       an exact Editable leaf still wins by supplying this rule's inline var. */
+    letter-spacing: var(--resume-leaf-letter-spacing, var(--resume-display-tracking)) !important;
+  }
+
+  h1 { font-weight: 600; line-height: 1.06; }
+  h2 { font-weight: 600; line-height: 1.12; }
+  h3, h4 { font-weight: 600; line-height: 1.2; }
+
+  ::selection {
+    background: var(--color-accent-soft);
+    color: var(--color-accent-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  input, textarea, select, button { font: inherit; }
+
+  /* Scrolling stays, the chrome goes. Every scroll container in the app —
+     the canvas, the inspector, the page itself — scrolls without ever
+     painting a bar. */
+  html {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  *, *::before, *::after {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  ::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+
+  /* The editor inspector is a fixed-height workspace rail. Unlike the
+     document canvas, its overflow needs visible chrome so users can discover
+     content below the fold and drag the thumb as well as wheel/trackpad it. */
+  .editor-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-n35) var(--color-n95);
+  }
+
+  .editor-scrollbar::-webkit-scrollbar {
+    display: block;
+    width: 10px;
+    height: 10px;
+  }
+
+  .editor-scrollbar::-webkit-scrollbar-track {
+    background: var(--color-n95);
+  }
+
+  .editor-scrollbar::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--color-n35);
+    background-clip: padding-box;
+  }
+
+  .editor-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: var(--color-n25);
+    background-clip: padding-box;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer components {
+  /* Numerals that line up in tables and metric readouts. */
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* The soft inset "well" used for grouped content. */
+  .well {
+    background: var(--color-sunken);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+  }
+
+  .hairline { border-color: var(--color-line); }
+}
+
+/* ==========================================================================
+   Print — the ATS layer
+
+   When a resume is printed, everything interactive collapses away and the
+   document renders as plain semantic text on white. No colour, no shadows,
+   no multi-column trickery for a parser to mis-read.
+   ========================================================================== */
+/* Group layout remains semantic document flow: only direct children become
+   columns, so nested groups keep their own declared layout. */
+[data-group-layout="split-right"] > [data-canvas-children],
+[data-group-layout="split-right"] > section > [data-canvas-children] {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+[data-group-layout="split-left"] > [data-canvas-children],
+[data-group-layout="split-left"] > section > [data-canvas-children] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  @page resume-a4 {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  @page resume-letter {
+    size: letter portrait;
+    margin: 0;
+  }
+
+  html, body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  .no-print { display: none !important; }
+
+  /* The editor scales the page to fit its column; printing must not. */
+  .doc-scale {
+    transform: none !important;
+    width: auto !important;
+  }
+
+  /* The canvas is a zoomable world holding every resume. Printing collapses
+     it back to the one focused document at its true physical size. */
+  [data-resume-canvas] {
+    overflow: visible !important;
+  }
+
+  [data-canvas-stage] {
+    position: static !important;
+    transform: none !important;
+    width: auto !important;
+  }
+
+  [data-canvas-row][data-focused="false"] {
+    display: none !important;
+  }
+
+  [data-canvas-row] {
+    padding: 0 !important;
+  }
+
+  [data-canvas-page] {
+    width: auto !important;
+    min-height: 0 !important;
+  }
+
+  [data-canvas-chrome] {
+    display: none !important;
+  }
+
+  .print-doc {
+    /* Whatever background the human layer uses, the printed page is white. */
+    background: #fff !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+
+  .print-doc[data-page-size="a4"] {
+    page: resume-a4;
+    width: 210mm !important;
+    min-height: 297mm !important;
+  }
+
+  .print-doc[data-page-size="letter"] {
+    page: resume-letter;
+    width: 8.5in !important;
+    min-height: 11in !important;
+  }
+
+  .print-doc * {
+    color: #000 !important;
+    background: transparent !important;
+  }
+
+  a { text-decoration: none !important; }
 }
