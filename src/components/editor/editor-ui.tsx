@@ -13,6 +13,14 @@ import { cn } from "@/lib/utils";
 
 /* --- sidebar scaffolding --------------------------------------------------- */
 
+/**
+ * One header band across the whole editor. The canvas and every panel sit
+ * side by side, so their headers have to line up exactly or the app reads as
+ * three tools bolted together rather than one.
+ */
+export const PANEL_HEADER =
+  "flex h-10 shrink-0 items-center border-b border-n92 bg-n100";
+
 export function PanelLabel({
   children,
   action,

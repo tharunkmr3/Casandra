@@ -9,8 +9,10 @@ import { ArrowDownAZ, CalendarDays, Check, ChevronsUpDown, Clock3, CreditCard, G
 import type { ScoredAchievement } from "@/lib/engine/compose";
 import type { AccountIdentity, ComposedResume, Profile, ProfileSummary, Resume } from "@/lib/types";
 import { cn, resumeLabel } from "@/lib/utils";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { signOut, switchProfile } from "@/app/(auth)/actions";
 import { deleteResume } from "@/app/(app)/compose/actions";
+import { PANEL_HEADER } from "./editor-ui";
 import { NewResumeDialog } from "./new-resume-dialog";
 import { CompanyMark } from "./company-mark";
 import { FitScoreDonut } from "./fit-score-donut";
@@ -26,6 +28,8 @@ const SIDEBAR_ITEM_IDLE = "text-n25 hover:bg-n95";
 const RAIL_ITEM = "grid size-7 shrink-0 place-items-center rounded-[6px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand/45";
 const RAIL_ITEM_IDLE = "text-n35 hover:bg-n95 hover:text-content";
 const PANEL_HEADER_BUTTON = "grid size-6 shrink-0 place-items-center rounded-[5px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45";
+/** Matches the inspector's compact tooltip so the rail reads as the same tool. */
+const RAIL_TOOLTIP = "max-w-none rounded-[5px] px-1.5 py-1 text-[10px] leading-none shadow-none";
 
 export type ResumeSort = "alphabetical" | "updated" | "created";
 
@@ -97,6 +101,20 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
       {deleteButton(item)}
     </div>
   );
+  const railResumeButton = (item: Resume) => {
+    const name = resumeLabel(item);
+    const current = !allView && item.id === resume.id;
+    return (
+      <Tooltip key={item.id}>
+        <TooltipTrigger asChild>
+          <button type="button" onClick={() => onOpenResume(item.id)} aria-current={current ? "page" : undefined} aria-label={`Open resume for ${name}`} className={cn(RAIL_ITEM, current ? "bg-sel text-content" : RAIL_ITEM_IDLE)}>
+            <CompanyMark company={item.target_company || item.title || ""} />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="right" className={RAIL_TOOLTIP}>{name}</TooltipContent>
+      </Tooltip>
+    );
+  };
   const confirmResumeDeletion = async () => {
     const item = resumeToDelete;
     if (!item || deletingResume) return;
@@ -129,21 +147,27 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
     if (item.id === resume.id) router.refresh();
   };
   return (
-    <aside className={cn("no-print flex shrink-0 flex-col border-r border-n92 bg-n100", collapsed ? "w-9 items-center py-2" : "w-[220px] px-2.5 py-3")} aria-label="Resumes">
+    <aside className={cn("no-print flex shrink-0 flex-col border-r border-n92 bg-n100", collapsed ? "w-9" : "w-[220px]")} aria-label="Resumes">
+      {/* The profile control is this panel's header band, so it lines up with the
+          canvas and the other panels instead of floating in the aside's padding. */}
       {collapsed ? (
-        <button type="button" onClick={() => onCollapsedChange(false)} aria-label="Show resumes panel" title="Resumes" className={cn(RAIL_ITEM, RAIL_ITEM_IDLE)}>
-          <PanelLeft className="size-3.5" aria-hidden="true" />
-        </button>
+        <div className={cn(PANEL_HEADER, "justify-center px-1")}>
+          <ProfileMenu account={account} profiles={profiles} activeProfile={activeProfile} collapsed />
+        </div>
       ) : (
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className={cn(PANEL_HEADER, "gap-0.5 px-2.5")}>
           <div className="min-w-0 flex-1"><ProfileMenu account={account} profiles={profiles} activeProfile={activeProfile} /></div>
           <button type="button" onClick={() => onCollapsedChange(true)} aria-label="Hide resumes panel" title="Hide resumes panel" className={PANEL_HEADER_BUTTON}>
             <PanelLeft className="size-3.5" aria-hidden="true" />
           </button>
         </div>
       )}
+      <div className={cn("flex min-h-0 flex-1 flex-col", collapsed ? "items-center px-1 pb-2 pt-2" : "px-2.5 pb-3 pt-3")}>
       {collapsed ? (
-        <div className="mt-1 flex flex-col items-center gap-0.5">
+        <div className="flex shrink-0 flex-col items-center gap-0.5">
+          <button type="button" onClick={() => onCollapsedChange(false)} aria-label="Show resumes panel" title="Resumes" className={cn(RAIL_ITEM, RAIL_ITEM_IDLE)}>
+            <PanelLeft className="size-3.5" aria-hidden="true" />
+          </button>
           <button type="button" onClick={onShowAll} aria-label="Home" title="Home" className={cn(RAIL_ITEM, allView ? "bg-sel text-content" : RAIL_ITEM_IDLE)}>
             <Home className="size-3.5" aria-hidden="true" />
           </button>
@@ -155,9 +179,10 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
               </button>
             }
           />
+          <span className="my-1 h-px w-5 shrink-0 bg-n92" aria-hidden="true" />
         </div>
       ) : (
-        <div className="mt-3 space-y-0.5">
+        <div className="shrink-0 space-y-0.5">
           <button type="button" onClick={onShowAll} className={cn(SIDEBAR_ITEM, allView ? "bg-sel text-content" : SIDEBAR_ITEM_IDLE)}>
             <Home className="size-3.5 text-n35" aria-hidden="true" />
             <span>Home</span>
@@ -175,7 +200,7 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
         </div>
       )}
       {collapsed ? null : (
-      <div className="mb-2 mt-4 flex items-center justify-between gap-2">
+      <div className="mb-2 mt-4 flex shrink-0 items-center justify-between gap-2">
         <h2 className="text-[12px] font-medium">Resumes</h2>
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
@@ -213,7 +238,14 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
         </DropdownMenu.Root>
       </div>
       )}
-      <div className="-mx-0.5 min-h-0 flex-1 overflow-y-auto overscroll-contain px-0.5">
+      <div className="-mx-0.5 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain px-0.5">
+      {collapsed ? (
+        <TooltipProvider>
+          <div className="flex flex-col items-center gap-0.5" aria-label="Resumes">
+            {orderedResumes.map(railResumeButton)}
+          </div>
+        </TooltipProvider>
+      ) : null}
       {!collapsed && currentIndex > 0 ? <div className="space-y-0.5">{orderedResumes.slice(0, currentIndex).map(resumeNavigationCard)}</div> : null}
       {/* Stays mounted in the rail: the canvas opens this editor by event, and a
           collapsed sidebar should not swallow that. */}
@@ -284,11 +316,7 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      {collapsed ? (
-        <div className="mt-2 flex w-full shrink-0 justify-center border-t border-n92 pt-2">
-          <ProfileMenu account={account} profiles={profiles} activeProfile={activeProfile} collapsed />
-        </div>
-      ) : (
+      {collapsed ? null : (
       <nav className="-mx-2.5 mt-2 shrink-0 space-y-0.5 border-t border-n92 px-2.5 pt-2" aria-label="Account">
         <Link href="/account" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
           <UserRound className="size-3.5 text-n35" aria-hidden="true" />
@@ -306,6 +334,7 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
         </form>
       </nav>
       )}
+      </div>
     </aside>
   );
 }
@@ -320,7 +349,7 @@ function ProfileMenu({ account, profiles, activeProfile, collapsed = false }: { 
       {collapsed ? (
         <button type="button" aria-label={`Switch profile, currently ${displayName}`} title={`${displayName} — switch profile`} className={cn(RAIL_ITEM, "rounded-full hover:opacity-80")}>{avatar}</button>
       ) : (
-      <button type="button" aria-label="Switch profile" className="flex h-10 w-full shrink-0 items-center gap-2 rounded-[8px] border border-transparent px-1.5 text-left outline-none transition-colors hover:border-n92 hover:bg-n95 focus-visible:ring-2 focus-visible:ring-brand/45">
+      <button type="button" aria-label="Switch profile" className="flex h-8 w-full shrink-0 items-center gap-2 rounded-[7px] border border-transparent px-1.5 text-left outline-none transition-colors hover:border-n92 hover:bg-n95 focus-visible:ring-2 focus-visible:ring-brand/45">
         {avatar}
         <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-content">{displayName}</span>
         <ChevronsUpDown className="size-3.5 shrink-0 text-n35" aria-hidden="true" />

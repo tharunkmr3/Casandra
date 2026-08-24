@@ -22,7 +22,7 @@ import {
 import { type BlockKey } from "@/lib/templates";
 import { cn } from "@/lib/utils";
 import { fontFamilyCss, fontFamilyName, LOCAL_FONT_OPTIONS } from "@/lib/fonts";
-import { DataField, InspectorSection } from "./editor-ui";
+import { DataField, InspectorSection, PANEL_HEADER } from "./editor-ui";
 import { RangeSlider } from "@/components/ui/range-slider";
 import {
   Tooltip,
@@ -412,6 +412,10 @@ export function Inspector({
       : selection?.kind === "section"
         ? selection.key
         : null;
+  // A contact chip or a link is not a block, but it does own the alignment and
+  // running order of the contact row, so the alignment section has to answer
+  // for it too — otherwise selecting one leaves the inspector blank.
+  const contactRowSelected = selection?.kind === "profileContact" || selection?.kind === "profileLink";
   const nestedGroupSelected = selection?.kind === "role" || selection?.kind === "project" || selection?.kind === "education" || selection?.kind === "skillGroup" || selection?.kind === "point" || selection?.kind === "custom";
   const groupSelected = Boolean(blockKey || nestedGroupSelected);
 
@@ -532,12 +536,12 @@ export function Inspector({
 
   return (
     <aside className="flex h-full min-h-0 max-h-dvh w-[285px] shrink-0 touch-pan-y flex-col overflow-hidden border-l border-n92 bg-n100">
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-n92 bg-n100 px-2.5">
+      <header className={cn(PANEL_HEADER, "gap-2 px-2.5")}>
         <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-content" aria-label={selectionTitle}>
           {selectionTitle}
         </span>
         <ShareMenu url={publicUrl} />
-      </div>
+      </header>
       <div className="editor-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3 [scrollbar-gutter:stable]">
 
       {selection?.kind === "text" && textDefaults ? (
@@ -603,7 +607,7 @@ export function Inspector({
       ) : null}
 
       {/* --- selected section alignment --- */}
-      {blockKey ? (
+      {blockKey || contactRowSelected ? (
         <InspectorSection title="Alignment">
           <DataField label="Align">
           <ControlRow><TooltipProvider>

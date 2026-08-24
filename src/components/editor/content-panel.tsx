@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ContentList, type ContentItem } from "./content-fields";
+import { PANEL_HEADER } from "./editor-ui";
 import type { Selection } from "./selection";
 
 /* ==========================================================================
@@ -49,16 +50,20 @@ export function ContentPanel({
   // gives the canvas its width back without losing the way in.
   if (!open) {
     return (
-      <aside className="no-print flex w-9 shrink-0 flex-col items-center border-r border-n92 bg-n100 py-2" aria-label="Content">
-        <button
-          type="button"
-          onClick={() => onOpenChange(true)}
-          aria-label="Show content panel"
-          title="Content"
-          className="grid size-7 place-items-center rounded-[6px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45"
-        >
-          <PanelLeftOpen className="size-3.5" aria-hidden="true" />
-        </button>
+      <aside className="no-print flex w-9 shrink-0 flex-col items-center border-r border-n92 bg-n100" aria-label="Content">
+        {/* The rail's only control stands in for the panel header, so it sits
+            in a band of the same height and lands on the neighbours' centreline. */}
+        <div className="flex h-10 shrink-0 items-center">
+          <button
+            type="button"
+            onClick={() => onOpenChange(true)}
+            aria-label="Show content panel"
+            title="Content"
+            className="grid size-7 place-items-center rounded-[6px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45"
+          >
+            <PanelLeftOpen className="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
       </aside>
     );
   }
@@ -68,7 +73,7 @@ export function ContentPanel({
       className="no-print flex w-[268px] shrink-0 flex-col border-r border-n92 bg-n100"
       aria-label="Content"
     >
-      <header className="flex h-9 shrink-0 items-center gap-1 border-b border-n92 pl-2.5 pr-1.5">
+      <header className={cn(PANEL_HEADER, "gap-1 pl-2.5 pr-1.5")}>
         <h2 className="flex-1 text-[12px] font-medium text-content">Content</h2>
         <button
           type="button"
