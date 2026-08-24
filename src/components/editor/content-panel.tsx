@@ -285,7 +285,16 @@ function Row({
           aria-current={selected ? "true" : undefined}
           className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[5px] px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
-          <span className={cn("truncate text-[11px] text-content", depth === 0 && "font-medium")}>
+          {/* Without indentation, weight and colour are the only things left
+              to say what belongs to what: a section is heaviest, a bullet is
+              lightest, and the thing it belongs to sits between them. */}
+          <span
+            className={cn(
+              "truncate text-[11px]",
+              depth === 0 && "font-medium",
+              node.selection?.kind === "point" ? "text-n35" : "text-content",
+            )}
+          >
             {node.title}
           </span>
           {node.meta ? <span className="shrink-0 truncate text-[9.5px] text-n35">{node.meta}</span> : null}
