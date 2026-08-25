@@ -527,8 +527,3 @@ export function coverTemplate(t: Templates | undefined): CoverTreatment {
     art: { ...base.art, ...templates.cover.art },
   };
 }
-
-/** Every category across a template set, for the modal's filter chips. */
-export function categoriesFor(items: { category: string }[]): string[] {
-  return ["All", ...new Set(items.map((i) => i.category))];
-}

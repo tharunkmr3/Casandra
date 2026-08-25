@@ -56,22 +56,31 @@ export type ContentNode = {
 
 export type ContentActions = {
   onMove: (selection: Selection, direction: -1 | 1) => void;
-  /** Drop `source` next to `target`. Both are always siblings of one kind. */
+  /** Reorder: `source` and `target` are siblings, and stay where they live. */
   onDrop: (source: Selection, target: Selection, after: boolean) => void;
+  /** Reparent: `source` leaves where it lives and joins `parent`. */
+  onDropInto: (source: Selection, parent: Selection) => void;
   onDuplicate: (selection: Selection) => void;
   onRemove: (selection: Selection) => void;
 };
 
-/** What is being dragged, and the only company it is allowed to keep. */
+/** What is being dragged, and where it currently lives. */
 type Drag = { key: string; group: string; selection: Selection };
-type Drop = { key: string; after: boolean };
+/**
+ * Where it would land. `into` means the row named is the new parent rather
+ * than a neighbour, so `after` says nothing.
+ */
+type Drop = { key: string; after: boolean; into: boolean };
+
+/** A row, plus the key of the row it hangs under. */
+type Placement = { group: string; selection: Selection };
+
+/** A row a bullet can belong to. */
+const isBulletParent = (selection: Selection) =>
+  selection.kind === "role" || selection.kind === "project";
 
 /** A section the resume is not currently showing, offered back by Add. */
 export type AddableSection = { key: string; title: string; onAdd: () => void };
-
-/** Depth-first, in the order the rows are drawn. */
-const flatten = (nodes: ContentNode[]): ContentNode[] =>
-  nodes.flatMap((node) => [node, ...flatten(node.children ?? [])]);
 
 export function ContentPanel({
   nodes,
@@ -93,13 +102,19 @@ export function ContentPanel({
   // window clamps what is on screen, but must not overwrite the preference —
   // a 420px panel should still be 420px back on the big display.
   const [chosen, setChosen] = useState(false);
-  // Row key to what it names, so a drop can say where it landed.
-  const rowSelections = useMemo(
-    () => new Map(
-      flatten(nodes).flatMap((node) => (node.selection ? [[node.key, node.selection] as const] : [])),
-    ),
-    [nodes],
-  );
+  // Row key to what it names and what it hangs under, so a drop can work out
+  // both where it landed and whether landing there is legal.
+  const places = useMemo(() => {
+    const map = new Map<string, Placement>();
+    const walk = (list: ContentNode[], group: string) => {
+      for (const node of list) {
+        if (node.selection) map.set(node.key, { group, selection: node.selection });
+        if (node.children) walk(node.children, node.key);
+      }
+    };
+    walk(nodes, "root");
+    return map;
+  }, [nodes]);
 
   /* --- stored width ---
      Read on commit, never during render: the server has no localStorage, so
@@ -178,14 +193,40 @@ export function ContentPanel({
     window.addEventListener("pointercancel", end);
   };
 
-  /* --- drag to reorder ---
+  /* --- drag to reorder, and to re-home ---
      Pointer events rather than HTML5 drag-and-drop: the same shape the canvas
      uses for its own reordering, and the only one that gives a usable drop
-     indicator. A drop is legal only between siblings — the group key is the
-     parent row's key, so a bullet cannot leave its role and a role cannot
-     become a section. */
+     indicator. Anything may be reordered among its own siblings. Only a bullet
+     may leave the row it hangs under, because only a bullet has somewhere else
+     it could honestly belong — a role cannot become a project, and a section
+     cannot go inside anything. */
   const [drag, setDrag] = useState<Drag | null>(null);
   const [drop, setDrop] = useState<Drop | null>(null);
+
+  /** Where dropping `source` on row `key` would land it, or null if nowhere. */
+  const landing = useCallback(
+    (source: Drag, key: string, after: boolean): Drop | null => {
+      const row = places.get(key);
+      if (!row || key === source.key) return null;
+      if (row.group === source.group) return { key, after, into: false };
+      if (source.selection.kind !== "point") return null;
+
+      // A bullet aimed anywhere outside its own parent is asking to change
+      // parent. Whether it was dropped on a role itself or among that role's
+      // bullets, the answer is the same parent, so both resolve to the parent
+      // row: there is no before/after to promise against a parent.
+      const parentKey = isBulletParent(row.selection)
+        ? key
+        : row.selection.kind === "point"
+          ? row.group
+          : null;
+      if (!parentKey || parentKey === source.group) return null;
+      const parent = places.get(parentKey);
+      if (!parent || !isBulletParent(parent.selection)) return null;
+      return { key: parentKey, after: false, into: true };
+    },
+    [places],
+  );
 
   const beginDrag = (node: ContentNode, group: string, event: React.PointerEvent) => {
     if (event.button !== 0 || !node.selection) return;
@@ -206,13 +247,13 @@ export function ContentPanel({
         .elementFromPoint(pointer.clientX, pointer.clientY)
         ?.closest<HTMLElement>("[data-content-row]");
       const key = row?.dataset.contentRow;
-      if (!row || !key || key === source.key || row.dataset.dragGroup !== group) {
+      if (!row || !key) {
         target = null;
         setDrop(null);
         return;
       }
       const rect = row.getBoundingClientRect();
-      target = { key, after: pointer.clientY > rect.top + rect.height / 2 };
+      target = landing(source, key, pointer.clientY > rect.top + rect.height / 2);
       setDrop(target);
     };
 
@@ -225,8 +266,10 @@ export function ContentPanel({
       setDrag(null);
       setDrop(null);
       if (!active || !landed) return;
-      const destination = rowSelections.get(landed.key);
-      if (destination) actions.onDrop(source.selection, destination, landed.after);
+      const destination = places.get(landed.key)?.selection;
+      if (!destination) return;
+      if (landed.into) actions.onDropInto(source.selection, destination);
+      else actions.onDrop(source.selection, destination, landed.after);
     };
 
     window.addEventListener("pointermove", move);
@@ -342,7 +385,7 @@ function Row({
 }: {
   node: ContentNode;
   depth: number;
-  /** Siblings share this; a drop is only legal within one group. */
+  /** The key of the row this one hangs under; siblings share it. */
   group: string;
   selection: Selection | null;
   actions: ContentActions;
@@ -363,7 +406,6 @@ function Row({
     <div className={cn(depth === 0 && "border-b border-n92 py-1 last:border-b-0")}>
       <div
         data-content-row={node.key}
-        data-drag-group={group}
         onPointerDown={(event) => {
           if (!draggable) return;
           if ((event.target as HTMLElement).closest("[data-no-drag]")) return;
@@ -380,12 +422,16 @@ function Row({
         // staircase would spend width a narrow panel does not have.
         style={{ paddingLeft: 8 + depth * 10 }}
       >
+        {/* A line says "between these two". A parent has no between, so a
+            re-homing drop lights the whole row it is joining instead. */}
         {showDrop ? (
           <span
             aria-hidden="true"
             className={cn(
-              "pointer-events-none absolute inset-x-0 z-10 h-[2px] bg-brand",
-              drop.after ? "bottom-0" : "top-0",
+              "pointer-events-none absolute z-10",
+              drop.into
+                ? "inset-0 rounded-[5px] bg-brand/10 ring-2 ring-inset ring-brand/45"
+                : cn("inset-x-0 h-[2px] bg-brand", drop.after ? "bottom-0" : "top-0"),
             )}
           />
         ) : null}
@@ -393,6 +439,9 @@ function Row({
           type="button"
           onClick={() => onSelect(node.selection ?? null)}
           aria-current={selected ? "true" : undefined}
+          // The visible label is truncated to the panel width, so it cannot be
+          // relied on to name the row.
+          aria-label={`Select ${node.title}`}
           className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[5px] px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           {/* Without indentation, weight and colour are the only things left

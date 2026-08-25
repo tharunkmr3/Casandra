@@ -88,6 +88,12 @@ export type CanvasApi = {
    * touching the text.
    */
   layoutLocked?: boolean;
+  /**
+   * Which tool the reader is holding. Select points at things; Text writes
+   * into them. Keeping them apart is what stops a click meant to choose a
+   * bullet from dropping a caret into it.
+   */
+  tool?: "select" | "text";
   selected: string | null;
   selectedIds?: string[];
   onSelect: (id: string | null) => void;
@@ -128,6 +134,20 @@ function fragmentSpacing(
     after: fragment === "last" ? spacing.after : 0,
   };
 }
+
+/**
+ * Does `id` name what the editor has selected?
+ *
+ * A bullet appears in the DOM under the parent it is being read in —
+ * `point:<id>:role:<x>` — because the same evidence can be reached by more
+ * than one path. The panels select it by the bullet alone, so an exact match
+ * would never fire and picking a bullet in the Content panel would highlight
+ * nothing on the page.
+ */
+const namesSelection = (id: string, selected: string | null, selectedIds?: string[]) => {
+  const matches = (candidate: string) => candidate === id || id.startsWith(`${candidate}:`);
+  return selectedIds ? selectedIds.some(matches) : selected !== null && matches(selected);
+};
 
 const DEFAULT_GEOMETRY: BlockGeometry = {
   width: 100,
@@ -471,7 +491,7 @@ function Block({
 
   const geo = canvas.geometry[id] ?? geometry ?? DEFAULT_GEOMETRY;
   const spacing = fragmentSpacing(outerSpacing(geo), fragment);
-  const selected = canvas.selectedIds?.includes(id) ?? canvas.selected === id;
+  const selected = namesSelection(id, canvas.selected, canvas.selectedIds);
 
   const startResize = (e: React.PointerEvent, axis: "x" | "y") => {
     e.preventDefault();
@@ -684,7 +704,7 @@ function CanvasItem({
   } as React.CSSProperties;
   if (!render) return null;
   if (!canvas) return <As data-canvas-item={id} data-fragment={fragment} className={className} style={style}>{children}</As>;
-  const selected = canvas.selectedIds?.includes(id) ?? canvas.selected === id;
+  const selected = namesSelection(id, canvas.selected, canvas.selectedIds);
 
   return (
     <As
@@ -779,7 +799,7 @@ function Editable({
   // refresh the vault behind that, so rendering the source here would make
   // every edit appear to do nothing until the round-trip landed.
   if (!canvas || !onCommit) return <As className={className} style={style}>{displayValue}</As>;
-  const editing = selected && editingRequested;
+  const editing = selected && editingRequested && canvas.tool !== "select";
 
   return (
     <As
@@ -807,6 +827,18 @@ function Editable({
           return;
         }
         if (e.detail !== 1) return;
+        // Holding the Text tool, one click is the whole gesture: no drilling
+        // down through frames to reach a word you are already pointing at.
+        if (canvas.tool === "text") {
+          const node = e.currentTarget as HTMLElement;
+          const { clientX, clientY } = e;
+          flushSync(() => {
+            canvas.onSelect(blockId);
+            setEditingRequested(true);
+          });
+          requestAnimationFrame(() => placeCaretFromPoint(node, clientX, clientY));
+          return;
+        }
         // Text does not select itself on sight — it is the deepest level, and
         // you reach it by drilling, exactly as in Figma.
         const next = resolveClick(e.target, canvas.selected);
@@ -952,7 +984,7 @@ function ContactLeaf({
 }) {
   const [editRequested, setEditRequested] = useState(false);
   const ref = useRef<HTMLElement>(null);
-  const editing = editRequested;
+  const editing = editRequested && canvas?.tool !== "select";
   const selected = canvas?.selected === selectionId;
   const displayValue = canvas?.textValues?.[selectionId] ?? value;
   const effectiveHref = selectionId === "profileLink:email"
@@ -967,6 +999,7 @@ function ContactLeaf({
     if (target) focusCaretAtEnd(target);
   };
   const enterEditor = () => {
+    if (canvas?.tool === "select") return;
     flushSync(() => setEditRequested(true));
     focusEditor();
   };

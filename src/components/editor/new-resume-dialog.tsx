@@ -34,16 +34,28 @@ export function TemplateChoice({
   defaultValue = DEFAULT_TEMPLATES.doc,
   className,
   captions = true,
+  onChoose,
 }: {
   name?: string;
   defaultValue?: string;
   className?: string;
   captions?: boolean;
+  /**
+   * Called when a template is chosen by click or by Enter/Space. Arrow keys
+   * move the highlight without committing, so a picker inside a dialog can
+   * close on choice without closing on merely arrowing past something.
+   */
+  onChoose?: (id: string) => void;
 }) {
   const [selected, setSelected] = useState(
     DOC_TEMPLATES.some((t) => t.id === defaultValue) ? defaultValue : DOC_TEMPLATES[0].id,
   );
   const rows = useRef<(HTMLDivElement | null)[]>([]);
+
+  const choose = (id: string) => {
+    setSelected(id);
+    onChoose?.(id);
+  };
 
   const move = (from: number, delta: number) => {
     const next = (from + delta + DOC_TEMPLATES.length) % DOC_TEMPLATES.length;
@@ -65,7 +77,7 @@ export function TemplateChoice({
               role="radio"
               aria-checked={active}
               tabIndex={active ? 0 : -1}
-              onClick={() => setSelected(template.id)}
+              onClick={() => choose(template.id)}
               onKeyDown={(event) => {
                 if (event.key === "ArrowDown" || event.key === "ArrowRight") {
                   event.preventDefault();
@@ -81,7 +93,7 @@ export function TemplateChoice({
                   move(DOC_TEMPLATES.length - 1, 0);
                 } else if (event.key === " " || event.key === "Enter") {
                   event.preventDefault();
-                  setSelected(template.id);
+                  choose(template.id);
                 }
               }}
               className={cn(

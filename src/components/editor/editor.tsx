@@ -10,10 +10,11 @@ import { Inspector } from "./inspector";
 import type { Selection } from "./selection";
 import { TargetPanel, type ResumeSort } from "./target-panel";
 import { ContentPanel, type AddableSection, type ContentActions, type ContentNode } from "./content-panel";
+import type { ToolId } from "./toolbar";
 import type { BlockGeometry, CanvasApi } from "@/components/resume-document";
 import { resumeLabel } from "@/lib/utils";
 import { updateResume } from "@/app/(app)/compose/actions";
-import { deleteCanvasItem, duplicateCanvasItem, updateLink, updateProfile, updateStructuredText } from "@/app/(app)/vault/actions";
+import { deleteCanvasItem, duplicateCanvasItem, moveAchievement, updateLink, updateProfile, updateStructuredText } from "@/app/(app)/vault/actions";
 import type {
   AccountIdentity,
   CanvasCustomBlock,
@@ -183,10 +184,14 @@ export function Editor({
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [resumeSort, setResumeSort] = useState<ResumeSort>("created");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Select points at things, Text writes into them. Keeping the two apart is
+  // what stops a click meant to choose a bullet from dropping a caret in it.
+  const [tool, setTool] = useState<ToolId>("select");
   const [, startTransition] = useTransition();
   const navigationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectionRef = useRef<Selection | null>(null);
   const removeRef = useRef<(target: Selection) => void>(() => {});
+  const formatRef = useRef<{ bold: boolean; onBold: (next: boolean) => void } | null>(null);
   // State, not a ref: the write-back effects below must not run until the
   // loaded values have actually been committed, or they persist the defaults
   // over what was just read.
@@ -815,9 +820,46 @@ export function Editor({
   /* Management, in the panel's vocabulary. Every one of these already exists
      on the canvas API — the panel just names its target by selection rather
      than by block id. */
+  /* --- what the toolbar and the inspector both act on ---
+     A contact chip and a link edit the row they sit in; everything else edits
+     itself. */
+  const geometryId = selection?.kind === "profileContact" || selection?.kind === "profileLink"
+    ? "profileContact:row"
+    : selection
+      ? toBlockId(selection)
+      : null;
+  const selectedGeometry = geometryId ? blocks[geometryId] : undefined;
+  const patchGeometry = (patch: Partial<BlockGeometry>) => {
+    if (!geometryId) return;
+    setBlocks((current) => ({
+      ...current,
+      [geometryId]: { ...(current[geometryId] ?? { width: 100, spaceAfter: 0 }), ...patch },
+    }));
+  };
+  const formatTarget = geometryId
+    ? {
+        bold: (selectedGeometry?.fontWeight ?? 400) >= 600,
+        onBold: (next: boolean) => patchGeometry({ fontWeight: next ? 700 : 400 }),
+        uppercase: selectedGeometry?.textTransform === "uppercase",
+        onUppercase: (next: boolean) => patchGeometry({ textTransform: next ? "uppercase" : "none" }),
+        align: selectedGeometry?.alignment ?? ("left" as const),
+        onAlign: (next: "left" | "center" | "right" | "justify") => patchGeometry({ alignment: next }),
+      }
+    : null;
+
   const contentActions: ContentActions = {
     onMove: (target, direction) => canvas.onReorder(toBlockId(target), direction),
     onDrop: (source, target, after) => canvas.onMove(toBlockId(source), toBlockId(target), after),
+    /* Re-homing evidence is a change to the vault, not to this resume's
+       ordering, so it goes to the server and comes back with the refresh. */
+    onDropInto: (source, parent) => {
+      if (source.kind !== "point" || (parent.kind !== "role" && parent.kind !== "project")) return;
+      const fd = new FormData();
+      fd.set("profile_id", vault.profile.id);
+      fd.set("id", source.id);
+      fd.set(parent.kind === "role" ? "role_id" : "project_id", parent.id);
+      startTransition(async () => { await moveAchievement(fd); router.refresh(); });
+    },
     onDuplicate: (target) => {
       const id = toBlockId(target);
       canvas.onDuplicate?.(id, id);
@@ -839,6 +881,7 @@ export function Editor({
   useEffect(() => {
     selectionRef.current = selection;
     removeRef.current = contentActions.onRemove;
+    formatRef.current = formatTarget;
   });
 
   const resetGeometry = (id: string, current: BlockGeometry): BlockGeometry => {
@@ -904,11 +947,20 @@ export function Editor({
      the canvas, and pressing Delete should mean the same thing either way. */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      // Whatever is being typed into owns its own keys.
+      if (target?.closest("input, textarea, select, [contenteditable='true'], [role='textbox'], [role='menu'], [role='dialog']")) return;
+
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
+        const format = formatRef.current;
+        if (!format) return;
+        event.preventDefault();
+        format.onBold(!format.bold);
+        return;
+      }
+
       if (event.key !== "Delete" && event.key !== "Backspace") return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      // Backspace belongs to whatever is being typed into.
-      if (target?.closest("input, textarea, select, [contenteditable='true'], [role='textbox'], [role='menu'], [role='dialog']")) return;
       if (!selectionRef.current) return;
       event.preventDefault();
       removeRef.current(selectionRef.current);
@@ -937,6 +989,21 @@ export function Editor({
     fd.set("id", id);
     fd.set("title", title);
     startTransition(() => { void updateResume(fd); });
+  };
+
+  const SELECTION_LABELS: Record<Selection["kind"], string> = {
+    profile: "Profile", section: "Section", role: "Role", project: "Project",
+    education: "Education", skillGroup: "Skills", point: "Bullet",
+    custom: "Block", text: "Text", profileLink: "Link", profileContact: "Contact",
+  };
+
+  const toolbarProps = {
+    selectionLabel: selection ? SELECTION_LABELS[selection.kind] : null,
+    format: formatTarget,
+    onDelete: selection ? () => contentActions.onRemove(selection) : null,
+    onDuplicate: selection && selection.kind !== "section" && selection.kind !== "profile"
+      ? () => contentActions.onDuplicate(selection)
+      : null,
   };
 
   const scorePool = ranked.slice(0, 5).map(({ score }) => score);
@@ -981,6 +1048,9 @@ export function Editor({
         onResumeTitle={renameResume}
         onOpenResume={openResume}
         onReorderResumes={setResumeOrder}
+        tool={tool}
+        onTool={setTool}
+        toolbar={toolbarProps}
       />
 
       <div className={allView ? "hidden" : "no-print contents"}>

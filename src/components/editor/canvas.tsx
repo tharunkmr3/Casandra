@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { ResumeDocument, type CanvasApi } from "@/components/resume-document";
 import { usePageFlow } from "./use-page-flow";
 import type { Page } from "@/lib/engine/paginate";
-import { Toolbar } from "./toolbar";
+import { Toolbar, type ToolId } from "./toolbar";
 import { resolveEscape } from "./canvas-selection";
 import type { Templates } from "@/lib/templates";
 import type { ComposedResume } from "@/lib/types";
@@ -145,6 +145,9 @@ export function Canvas({
   resumeId,
   onOpenResume,
   onReorderResumes,
+  tool,
+  onTool,
+  toolbar,
 }: {
   doc: ComposedResume;
   fitScore: number;
@@ -159,6 +162,10 @@ export function Canvas({
   resumeId?: string;
   onOpenResume?: (id: string) => void;
   onReorderResumes?: (ids: string[]) => void;
+  tool: ToolId;
+  onTool: (tool: ToolId) => void;
+  /** Everything the toolbar needs that only the editor knows. */
+  toolbar: Omit<React.ComponentProps<typeof Toolbar>, "tool" | "onTool" | "templates" | "onTemplates">;
 }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -190,7 +197,7 @@ export function Canvas({
      What the canvas will not do is reshape itself — no grips, no handles, no
      insertion points — because structure and geometry are managed in the
      panels, and that is what keeps a designed template in shape. */
-  const editableCanvas: CanvasApi = { ...canvas, layoutLocked: true };
+  const editableCanvas: CanvasApi = { ...canvas, layoutLocked: true, tool };
 
   /* ---------------------------------------------------------------- camera */
 
@@ -502,7 +509,7 @@ export function Canvas({
       <header
         data-canvas-chrome
         data-canvas-header
-        className={cn(PANEL_HEADER, "no-print order-1 gap-2 px-3")}
+        className={cn(PANEL_HEADER, "no-print gap-2 px-3")}
       >
         <button
           type="button"
@@ -546,6 +553,18 @@ export function Canvas({
         </div>
       </header>
 
+      {overview ? null : (
+        <div data-canvas-chrome className="no-print">
+          <Toolbar
+            tool={tool}
+            onTool={onTool}
+            templates={templates}
+            onTemplates={onTemplates}
+            {...toolbar}
+          />
+        </div>
+      )}
+
     <div
       ref={viewportRef}
       data-resume-canvas
@@ -585,7 +604,7 @@ export function Canvas({
         setSelectedSection(null);
         canvas.onSelect(null);
       }}
-      className="relative order-2 min-h-0 min-w-0 flex-1 overflow-hidden"
+      className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
     >
       {/* The measuring bay.
           Each document is rendered once here, unpaginated, at true physical
@@ -634,14 +653,6 @@ export function Canvas({
         ))}
       </div>
 
-      <div data-canvas-chrome className="no-print pointer-events-none absolute inset-x-0 bottom-6 z-40 flex justify-center">
-        <Toolbar
-          templates={templates}
-          doc={doc}
-          onTemplates={onTemplates}
-          onAddPage={() => onAddPage?.(activeId)}
-        />
-      </div>
     </div>
     </div>
   );

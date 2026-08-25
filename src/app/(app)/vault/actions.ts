@@ -160,6 +160,65 @@ export async function createAchievement(formData: FormData) {
   await refreshLiveLinks();
 }
 
+/**
+ * Re-home one piece of evidence under a different role or project.
+ *
+ * Send `role_id` or `project_id`, never both — the one you send is the new
+ * parent. What happens to the other one is not symmetric, because the two ids
+ * do not mean the same thing to the composer:
+ *
+ * - Moving to a *project* leaves `role_id` alone. The composer lets the
+ *   project win whenever the projects section is on the page, so the evidence
+ *   still reads exactly once; the role it happened at stays behind as the home
+ *   it falls back to when that section is hidden. Clearing it would make the
+ *   bullet vanish from a resume that shows no projects.
+ * - Moving to a *role* clears `project_id`. Leaving it set would let the
+ *   project keep winning, and the drop would appear to do nothing at all.
+ */
+export async function moveAchievement(formData: FormData) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return;
+  const profileId = await ownedProfileId(supabase, user.id, str(formData.get("profile_id")));
+  if (!profileId) return;
+
+  const id = str(formData.get("id"));
+  const roleId = str(formData.get("role_id"));
+  const projectId = str(formData.get("project_id"));
+  // Exactly one parent, or there is no single answer to where this now lives.
+  if (!id || Boolean(roleId) === Boolean(projectId)) return;
+
+  // The parent has to be this profile's too, or evidence could be posted into
+  // a stranger's role by id alone.
+  const { data: parent } = await supabase
+    .from(roleId ? "roles" : "projects")
+    .select("id")
+    .eq("id", roleId || projectId)
+    .eq("profile_id", profileId)
+    .maybeSingle();
+  if (!parent) return;
+
+  const { data: siblings } = await supabase
+    .from("achievements")
+    .select("sort_index")
+    .eq("profile_id", profileId)
+    .eq(roleId ? "role_id" : "project_id", roleId || projectId)
+    .order("sort_index", { ascending: false })
+    .limit(1);
+
+  await supabase
+    .from("achievements")
+    .update({
+      ...(roleId ? { role_id: roleId, project_id: null } : { project_id: projectId }),
+      sort_index: (siblings?.[0]?.sort_index ?? 0) + 1,
+    })
+    .eq("id", id)
+    .eq("profile_id", profileId);
+
+  revalidatePath("/vault");
+  await refreshLiveLinks();
+}
+
 export async function deleteAchievement(formData: FormData) {
   const supabase = await createClient();
   await supabase.from("achievements").delete().eq("id", str(formData.get("id")));
