@@ -14,6 +14,21 @@ import type {
   Vault,
 } from "@/lib/types";
 
+/** A person-created skills heading takes precedence for the skills assigned to
+ * it; unassigned skills retain the selected resume behaviour's grouping. */
+function groupedSkills(
+  skills: Vault["skills"],
+  groups: { id: string; title: string }[],
+  fallback: (skills: Vault["skills"]) => { group: string; items: string[] }[],
+) {
+  const manual = groups.map((group) => ({
+    group: group.title || "Untitled skill section",
+    items: skills.filter((skill) => skill.group_id === group.id).map((skill) => skill.name),
+  })).filter((group) => group.items.length);
+  const unassigned = skills.filter((skill) => !skill.group_id || !groups.some((group) => group.id === skill.group_id));
+  return [...manual, ...fallback(unassigned)];
+}
+
 /* ==========================================================================
    1. Target parsing
    ========================================================================== */
@@ -511,7 +526,9 @@ export function compose(vault: Vault, opts: ComposeOptions): ComposedResume {
 
   /* --- skills ------------------------------------------------------------- */
   const skills =
-    spec.layout.showSkills && shows("skills") ? spec.skillGroups(vault.skills) : [];
+    spec.layout.showSkills && shows("skills")
+      ? groupedSkills(vault.skills, vault.profile.extras?.skillGroups ?? [], spec.skillGroups)
+      : [];
 
   /* --- page budget -------------------------------------------------------- */
   // Rough one-page estimate: a bullet wraps to ~2 lines, headers cost more.

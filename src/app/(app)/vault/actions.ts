@@ -161,6 +161,117 @@ export async function createAchievement(formData: FormData) {
   await refreshLiveLinks();
 }
 
+/** Add one of the profile's repeatable records with safe, usable defaults. */
+export async function createProfileRecord(formData: FormData) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return;
+  const profileId = await ownedProfileId(supabase, user.id, str(formData.get("profile_id")));
+  if (!profileId) return;
+  const kind = str(formData.get("kind"));
+
+  if (kind === "role") {
+    const { data: last } = await supabase.from("roles").select("sort_index").eq("profile_id", profileId).order("sort_index", { ascending: false }).limit(1);
+    await supabase.from("roles").insert({ profile_id: profileId, company: "Untitled company", title: "Untitled role", start_date: new Date().toISOString().slice(0, 10), sort_index: (last?.[0]?.sort_index ?? 0) + 1 });
+  } else if (kind === "project") {
+    const { data: last } = await supabase.from("projects").select("sort_index").eq("profile_id", profileId).order("sort_index", { ascending: false }).limit(1);
+    await supabase.from("projects").insert({ profile_id: profileId, name: "Untitled project", sort_index: (last?.[0]?.sort_index ?? 0) + 1 });
+  } else if (kind === "link") {
+    const { data: last } = await supabase.from("links").select("sort_index").eq("profile_id", profileId).order("sort_index", { ascending: false }).limit(1);
+    await supabase.from("links").insert({ profile_id: profileId, label: "New link", url: "", sort_index: (last?.[0]?.sort_index ?? 0) + 1 });
+  } else if (kind === "education") {
+    const { data: last } = await supabase.from("education").select("sort_index").eq("profile_id", profileId).order("sort_index", { ascending: false }).limit(1);
+    await supabase.from("education").insert({ profile_id: profileId, school: "Untitled school", sort_index: (last?.[0]?.sort_index ?? 0) + 1 });
+  } else if (kind === "achievement") {
+    const roleId = str(formData.get("role_id"));
+    const projectId = str(formData.get("project_id"));
+    if (Boolean(roleId) === Boolean(projectId)) return;
+    const parentTable = roleId ? "roles" : "projects";
+    const parentId = roleId || projectId;
+    const { data: parent } = await supabase.from(parentTable).select("id").eq("id", parentId).eq("profile_id", profileId).maybeSingle();
+    if (!parent) return;
+    const { data: last } = await supabase.from("achievements").select("sort_index").eq("profile_id", profileId).eq(roleId ? "role_id" : "project_id", parentId).order("sort_index", { ascending: false }).limit(1);
+    await supabase.from("achievements").insert({ profile_id: profileId, role_id: roleId || null, project_id: projectId || null, headline: "", ownership: "contributed", sort_index: (last?.[0]?.sort_index ?? 0) + 1 });
+  } else if (kind === "skill") {
+    const groupId = str(formData.get("group_id"));
+    await supabase.from("skills").insert({ profile_id: profileId, name: `Untitled skill ${Date.now()}`, category: "tool", group_id: groupId || null });
+  } else return;
+
+  revalidatePath("/vault");
+  await refreshLiveLinks();
+}
+
+export async function clearSkillGroup(formData: FormData) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return;
+  const profileId = await ownedProfileId(supabase, user.id, str(formData.get("profile_id")));
+  if (!profileId) return;
+  await supabase.from("skills").update({ group_id: null }).eq("profile_id", profileId).eq("group_id", str(formData.get("group_id")));
+  revalidatePath("/vault");
+  await refreshLiveLinks();
+}
+
+/** Delete one profile-owned record from the profile editor. */
+export async function deleteProfileRecord(formData: FormData) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return;
+  const profileId = await ownedProfileId(supabase, user.id, str(formData.get("profile_id")));
+  if (!profileId) return;
+  const kind = str(formData.get("kind"));
+  const tables: Record<string, string> = { role: "roles", project: "projects", education: "education", skill: "skills" };
+  const table = tables[kind];
+  if (!table) return;
+  await supabase.from(table).delete().eq("id", str(formData.get("id"))).eq("profile_id", profileId);
+  revalidatePath("/vault");
+  await refreshLiveLinks();
+}
+
+export async function moveSkill(formData: FormData) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return;
+  const profileId = await ownedProfileId(supabase, user.id, str(formData.get("profile_id")));
+  if (!profileId) return;
+  const skillId = str(formData.get("id"));
+  const groupId = str(formData.get("group_id")) || null;
+  const beforeId = str(formData.get("before_id"));
+  const { data: skill } = await supabase.from("skills").select("id").eq("id", skillId).eq("profile_id", profileId).maybeSingle();
+  if (!skill) return;
+  let siblingsQuery = supabase.from("skills").select("id").eq("profile_id", profileId).order("sort_index").order("name");
+  siblingsQuery = groupId ? siblingsQuery.eq("group_id", groupId) : siblingsQuery.is("group_id", null);
+  const { data: siblings } = await siblingsQuery;
+  const ordered = (siblings ?? []).filter((entry) => entry.id !== skillId);
+  const at = beforeId ? Math.max(0, ordered.findIndex((entry) => entry.id === beforeId)) : ordered.length;
+  ordered.splice(at === -1 ? ordered.length : at, 0, { id: skillId });
+  await Promise.all(ordered.map((entry, index) => supabase.from("skills").update({ group_id: groupId, sort_index: (index + 1) * 1000 }).eq("id", entry.id).eq("profile_id", profileId)));
+  revalidatePath("/vault");
+  await refreshLiveLinks();
+}
+
+export async function moveProfileRecord(formData: FormData) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return;
+  const profileId = await ownedProfileId(supabase, user.id, str(formData.get("profile_id")));
+  if (!profileId) return;
+  const kind = str(formData.get("kind"));
+  const table = ({ role: "roles", project: "projects", education: "education" } as Record<string, string>)[kind];
+  const id = str(formData.get("id"));
+  const beforeId = str(formData.get("before_id"));
+  if (!table || !id) return;
+  const { data: source } = await supabase.from(table).select("id").eq("id", id).eq("profile_id", profileId).maybeSingle();
+  if (!source) return;
+  const { data: siblings } = await supabase.from(table).select("id").eq("profile_id", profileId).order("sort_index");
+  const ordered = (siblings ?? []).filter((item) => item.id !== id);
+  const at = beforeId ? ordered.findIndex((item) => item.id === beforeId) : ordered.length;
+  ordered.splice(at < 0 ? ordered.length : at, 0, { id });
+  await Promise.all(ordered.map((item, index) => supabase.from(table).update({ sort_index: (index + 1) * 1000 }).eq("id", item.id).eq("profile_id", profileId)));
+  revalidatePath("/vault");
+  await refreshLiveLinks();
+}
+
 /**
  * Re-home one piece of evidence under a different role or project.
  *
@@ -348,8 +459,16 @@ function isExtras(value: unknown): value is ProfileExtras {
   return (
     Array.isArray(candidate.sections) &&
     candidate.sections.every((s) => typeof s?.id === "string" && typeof s?.title === "string") &&
+    Array.isArray(candidate.skillGroups ?? []) &&
+    (candidate.skillGroups ?? []).every((s) => typeof s?.id === "string" && typeof s?.title === "string") &&
+    typeof (candidate.ungroupedSkillTitle ?? "") === "string" &&
+    typeof (candidate.sectionTitles ?? {}) === "object" && (candidate.sectionTitles ?? null) !== null &&
+    Object.values(candidate.sectionTitles ?? {}).every((title) => typeof title === "string") &&
     typeof candidate.fields === "object" && candidate.fields !== null &&
-    Object.values(candidate.fields).every((list) => Array.isArray(list) && list.every(isField))
+    Object.values(candidate.fields).every((list) => Array.isArray(list) && list.every(isField)) &&
+    Array.isArray(candidate.hiddenSections ?? []) && (candidate.hiddenSections ?? []).every((id) => typeof id === "string") &&
+    typeof (candidate.hiddenFields ?? {}) === "object" && (candidate.hiddenFields ?? null) !== null &&
+    Object.values(candidate.hiddenFields ?? {}).every((ids) => Array.isArray(ids) && ids.every((id) => typeof id === "string"))
   );
 }
 

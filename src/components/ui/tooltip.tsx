@@ -5,7 +5,7 @@ import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { cn } from "@/lib/utils";
 
 function TooltipProvider({
-  delayDuration = 300,
+  delayDuration = 2000,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
   return <TooltipPrimitive.Provider delayDuration={delayDuration} {...props} />;
@@ -23,7 +23,8 @@ function TooltipTrigger(
 
 function TooltipContent({
   className,
-  sideOffset = 6,
+  side = "bottom",
+  sideOffset = 4,
   children,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Content>) {
@@ -31,15 +32,15 @@ function TooltipContent({
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
         sideOffset={sideOffset}
+        side={side}
         className={cn(
-          "z-50 max-w-[240px] rounded-field bg-n10 px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-lift",
+          "z-50 max-w-[200px] rounded-[4px] bg-n10 px-1.5 py-0.5 text-[10px] leading-tight text-white shadow-lift",
           "data-[state=delayed-open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=delayed-open]:fade-in-0",
           className,
         )}
         {...props}
       >
         {children}
-        <TooltipPrimitive.Arrow className="fill-n10" />
       </TooltipPrimitive.Content>
     </TooltipPrimitive.Portal>
   );

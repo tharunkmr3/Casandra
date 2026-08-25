@@ -75,6 +75,7 @@ export type SkillCategory =
 
 /** One person-named field: a label and what they put in it. */
 export type ProfileField = { id: string; label: string; value: string };
+export type ProfileSection = { id: string; title: string };
 
 /**
  * The parts of the master resume the schema did not anticipate. `fields` is
@@ -83,11 +84,22 @@ export type ProfileField = { id: string; label: string; value: string };
  * invented are the same operation.
  */
 export type ProfileExtras = {
-  sections: { id: string; title: string }[];
+  sections: ProfileSection[];
+  /** Person-named skill headings. Skills reference these by id. */
+  skillGroups: ProfileSection[];
+  /** Editable heading for skills which have not yet been assigned a group. */
+  ungroupedSkillTitle: string;
+  /** Editable labels for the built-in tabs; custom sections store their own title. */
+  sectionTitles: Record<string, string>;
   fields: Record<string, ProfileField[]>;
+  /** Visibility is deliberately metadata, so hiding never destroys a value. */
+  hiddenSections: string[];
+  hiddenFields: Record<string, string[]>;
 };
 
-export const EMPTY_PROFILE_EXTRAS: ProfileExtras = { sections: [], fields: {} };
+export const EMPTY_PROFILE_EXTRAS: ProfileExtras = {
+  sections: [], skillGroups: [], ungroupedSkillTitle: "", sectionTitles: {}, fields: {}, hiddenSections: [], hiddenFields: {},
+};
 
 export type Profile = {
   id: string;
@@ -179,6 +191,8 @@ export type Skill = {
   category: SkillCategory;
   years: number | null;
   is_core: boolean;
+  group_id?: string | null;
+  sort_index?: number;
 };
 
 export type Education = {

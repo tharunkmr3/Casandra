@@ -35,7 +35,7 @@ export async function getVault(profileId?: string): Promise<{ vault: Vault; acco
     supabase.from("roles").select("*").eq("profile_id", profile.id).order("sort_index"),
     supabase.from("projects").select("*").eq("profile_id", profile.id).order("sort_index"),
     supabase.from("achievements").select("*").eq("profile_id", profile.id).order("sort_index"),
-    supabase.from("skills").select("*").eq("profile_id", profile.id).order("name"),
+    supabase.from("skills").select("*").eq("profile_id", profile.id).order("sort_index").order("name"),
     supabase.from("education").select("*").eq("profile_id", profile.id).order("sort_index"),
     supabase.from("evidence").select("*").eq("profile_id", profile.id).order("sort_index"),
   ]);
