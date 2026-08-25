@@ -73,6 +73,22 @@ export type ProjectKind =
 export type SkillCategory =
   | "language" | "framework" | "tool" | "platform" | "domain" | "craft" | "leadership";
 
+/** One person-named field: a label and what they put in it. */
+export type ProfileField = { id: string; label: string; value: string };
+
+/**
+ * The parts of the master resume the schema did not anticipate. `fields` is
+ * keyed by section — a built-in key like "experience", or a custom section's
+ * id — so adding a field to a section that exists and to one the person just
+ * invented are the same operation.
+ */
+export type ProfileExtras = {
+  sections: { id: string; title: string }[];
+  fields: Record<string, ProfileField[]>;
+};
+
+export const EMPTY_PROFILE_EXTRAS: ProfileExtras = { sections: [], fields: {} };
+
 export type Profile = {
   id: string;
   account_id: string;
@@ -84,6 +100,7 @@ export type Profile = {
   email: string;
   phone: string;
   website: string;
+  extras: ProfileExtras;
 };
 
 export type AccountIdentity = {

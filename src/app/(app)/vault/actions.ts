@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { syncSnapshots } from "@/lib/publish";
+import type { ProfileExtras, ProfileField } from "@/lib/types";
 
 const str = (v: FormDataEntryValue | null) => (v === null ? "" : String(v).trim());
 const numOrNull = (v: FormDataEntryValue | null) => {
@@ -302,6 +303,54 @@ export async function updateProfile(formData: FormData) {
 
   revalidatePath("/vault");
   await refreshLiveLinks();
+}
+
+/**
+ * Save the person-defined sections and fields.
+ *
+ * Written whole rather than per-field: the shape is a list the person is
+ * rearranging, so there is no stable address to patch, and the blob is small
+ * enough that reading it back to merge would cost more than sending it.
+ */
+export async function updateProfileExtras(formData: FormData) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return;
+  const profileId = await ownedProfileId(supabase, user.id, str(formData.get("profile_id")));
+  if (!profileId) return;
+
+  let extras: unknown;
+  try {
+    extras = JSON.parse(str(formData.get("extras")));
+  } catch {
+    // A malformed blob is dropped rather than clobbering a good one.
+    return;
+  }
+  if (!isExtras(extras)) return;
+
+  await supabase.from("profiles").update({ extras }).eq("id", profileId);
+  revalidatePath("/vault");
+  // Deliberately no `refreshLiveLinks()`: nothing here reaches a composed
+  // resume yet, so rewriting every published snapshot would be work for no
+  // change. That call belongs back here the day extras start composing.
+  revalidatePath("/compose", "layout");
+}
+
+/** The column is typed here and nowhere else, so it is checked here. */
+function isExtras(value: unknown): value is ProfileExtras {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as ProfileExtras;
+  const isField = (f: unknown) =>
+    typeof f === "object" && f !== null &&
+    typeof (f as ProfileField).id === "string" &&
+    typeof (f as ProfileField).label === "string" &&
+    typeof (f as ProfileField).value === "string";
+  return (
+    Array.isArray(candidate.sections) &&
+    candidate.sections.every((s) => typeof s?.id === "string" && typeof s?.title === "string") &&
+    typeof candidate.fields === "object" && candidate.fields !== null &&
+    Object.values(candidate.fields).every((list) => Array.isArray(list) && list.every(isField))
+  );
 }
 
 export async function updateLink(formData: FormData) {

@@ -1,3 +1,4 @@
+import { EMPTY_PROFILE_EXTRAS } from "@/lib/types";
 import type { Achievement, Vault } from "@/lib/types";
 
 /**
@@ -38,6 +39,7 @@ const a = (
 export const SAMPLE_VAULT: Vault = {
   profile: {
     id: "sample",
+    extras: EMPTY_PROFILE_EXTRAS,
     account_id: "sample-account",
     handle: "avery",
     full_name: "Avery Lindqvist",
