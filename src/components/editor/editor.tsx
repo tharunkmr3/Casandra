@@ -187,10 +187,13 @@ export function Editor({
   // Select points at things, Text writes into them. Keeping the two apart is
   // what stops a click meant to choose a bullet from dropping a caret in it.
   const [tool, setTool] = useState<ToolId>("select");
+  /* Copy remembers a selection, not a value: pasting duplicates that thing
+     next to whatever is selected now, which is the only paste a fixed
+     document flow can honour. Two things of different kinds, or with
+     different parents, have nowhere to paste into each other. */
+  const [clipboard, setClipboard] = useState<Selection | null>(null);
   const [, startTransition] = useTransition();
   const navigationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const selectionRef = useRef<Selection | null>(null);
-  const removeRef = useRef<(target: Selection) => void>(() => {});
   const formatRef = useRef<{ bold: boolean; onBold: (next: boolean) => void } | null>(null);
   // State, not a ref: the write-back effects below must not run until the
   // loaded values have actually been committed, or they persist the defaults
@@ -876,11 +879,9 @@ export function Editor({
     },
   };
 
-  // The Delete listener is mounted once; this keeps it looking at the current
-  // selection and the current handler rather than the first ones it saw.
+  // The listener is mounted once; this keeps it looking at the current
+  // selection rather than the first one it saw.
   useEffect(() => {
-    selectionRef.current = selection;
-    removeRef.current = contentActions.onRemove;
     formatRef.current = formatTarget;
   });
 
@@ -941,10 +942,10 @@ export function Editor({
     }
   };
 
-  /* --- Delete removes whatever is selected ---
-     Bound at the window rather than on a panel, because the selection is
-     shared: a role picked in the content panel is the same role outlined on
-     the canvas, and pressing Delete should mean the same thing either way. */
+  /* --- bold from the keyboard ---
+     The tool shortcuts live in the toolbar, which owns those buttons. This one
+     does not have a button up there any more — bold is a property, and
+     properties live in the inspector — but the muscle memory is worth keeping. */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -959,11 +960,6 @@ export function Editor({
         return;
       }
 
-      if (event.key !== "Delete" && event.key !== "Backspace") return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (!selectionRef.current) return;
-      event.preventDefault();
-      removeRef.current(selectionRef.current);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -997,13 +993,23 @@ export function Editor({
     custom: "Block", text: "Text", profileLink: "Link", profileContact: "Contact",
   };
 
+  /* Only a thing that exists in the vault can be copied or duplicated: a
+     section is an arrangement, and the profile is the document's spine. */
+  const COPYABLE: Selection["kind"][] = ["role", "project", "education", "point", "custom", "skillGroup"];
+  const copyable = Boolean(selection && COPYABLE.includes(selection.kind));
+  const pasteable = Boolean(
+    clipboard && selection && clipboard.kind === selection.kind &&
+    !("id" in clipboard && "id" in selection && clipboard.id === selection.id),
+  );
+
   const toolbarProps = {
     selectionLabel: selection ? SELECTION_LABELS[selection.kind] : null,
-    format: formatTarget,
-    onDelete: selection ? () => contentActions.onRemove(selection) : null,
-    onDuplicate: selection && selection.kind !== "section" && selection.kind !== "profile"
-      ? () => contentActions.onDuplicate(selection)
+    onCopy: copyable && selection ? () => setClipboard(selection) : null,
+    onPaste: pasteable && clipboard && selection
+      ? () => canvas.onDuplicate?.(toBlockId(clipboard), toBlockId(selection))
       : null,
+    onDuplicate: copyable && selection ? () => contentActions.onDuplicate(selection) : null,
+    onDelete: selection ? () => contentActions.onRemove(selection) : null,
   };
 
   const scorePool = ranked.slice(0, 5).map(({ score }) => score);
@@ -1013,7 +1019,7 @@ export function Editor({
 
   return (
     <div className="flex h-dvh min-h-0 overflow-hidden bg-n100">
-      <TargetPanel account={account} profiles={profiles} activeProfile={vault.profile} resume={orderedResumes.find((item) => item.id === resume.id) ?? resume} resumes={orderedResumes} company={company} role={role} description={jd} doc={doc}
+      <TargetPanel account={account} profiles={profiles} activeProfile={vault.profile} vault={vault} resume={orderedResumes.find((item) => item.id === resume.id) ?? resume} resumes={orderedResumes} company={company} role={role} description={jd} doc={doc}
         ranked={ranked} fitScore={fitScore} onCompany={setCompany}
         onRole={setRole} onDescription={setJd} allView={allView} onShowAll={() => setAllView(true)}
         resumeSort={resumeSort} onResumeSort={(next) => { setResumeOrder(null); setResumeSort(next); }}

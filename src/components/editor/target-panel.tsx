@@ -5,15 +5,16 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowDownAZ, CalendarDays, Check, ChevronsUpDown, Clock3, CreditCard, GripVertical, Home, ListFilter, LogOut, PanelLeft, Search, SquarePen, UserRound, Trash2, X } from "lucide-react";
+import { ArrowDownAZ, CalendarDays, Check, ChevronsUpDown, Clock3, CreditCard, GripVertical, Home, IdCard, ListFilter, LogOut, PanelLeft, Search, SquarePen, UserRound, Trash2, X } from "lucide-react";
 import type { ScoredAchievement } from "@/lib/engine/compose";
-import type { AccountIdentity, ComposedResume, Profile, ProfileSummary, Resume } from "@/lib/types";
+import type { AccountIdentity, ComposedResume, Profile, ProfileSummary, Resume, Vault } from "@/lib/types";
 import { cn, resumeLabel } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { signOut, switchProfile } from "@/app/(auth)/actions";
 import { deleteResume } from "@/app/(app)/compose/actions";
 import { PANEL_HEADER } from "./editor-ui";
 import { NewResumeDialog } from "./new-resume-dialog";
+import { ProfileModal } from "./profile-modal";
 import { CompanyMark } from "./company-mark";
 import { FitScoreDonut } from "./fit-score-donut";
 
@@ -43,10 +44,12 @@ const PANEL_WIDTH = "w-[220px]";
 
 export type ResumeSort = "alphabetical" | "updated" | "created";
 
-export function TargetPanel({ account, profiles, activeProfile, resume, resumes, company, role, description, doc, ranked, fitScore, onCompany, onRole, onDescription, allView, onShowAll, onOpenResume, resumeSort, onResumeSort, manualOrder, collapsed, onCollapsedChange }: {
+export function TargetPanel({ account, profiles, activeProfile, vault, resume, resumes, company, role, description, doc, ranked, fitScore, onCompany, onRole, onDescription, allView, onShowAll, onOpenResume, resumeSort, onResumeSort, manualOrder, collapsed, onCollapsedChange }: {
   account: AccountIdentity;
   profiles: ProfileSummary[];
   activeProfile: Profile;
+  /** The master resume behind every target, edited from the Profile modal. */
+  vault: Vault;
   resume: Resume;
   /** Already in the order the canvas shows them. */
   resumes: Resume[];
@@ -200,6 +203,23 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
                   </button>
                 }
               />
+              {/* The dialog trigger has to reach the button itself, so the
+                  tooltip trigger is what gets handed in and passes both on. */}
+              <TooltipProvider>
+                <Tooltip>
+                  <ProfileModal
+                    vault={vault}
+                    trigger={
+                      <TooltipTrigger asChild>
+                        <button type="button" aria-label="Profile" className={cn(RAIL_ITEM, RAIL_ITEM_IDLE)}>
+                          <IdCard className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </TooltipTrigger>
+                    }
+                  />
+                  <TooltipContent side="right" className={RAIL_TOOLTIP}>Profile</TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
               <span className="my-1 h-px w-5 shrink-0 bg-n92" aria-hidden="true" />
             </div>
             <div className="-mx-0.5 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain px-0.5">
@@ -232,6 +252,15 @@ export function TargetPanel({ account, profiles, activeProfile, resume, resumes,
                   <button type="button" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
                     <SquarePen className="size-3.5 text-n35" aria-hidden="true" />
                     <span>New resume</span>
+                  </button>
+                }
+              />
+              <ProfileModal
+                vault={vault}
+                trigger={
+                  <button type="button" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
+                    <IdCard className="size-3.5 text-n35" aria-hidden="true" />
+                    <span>Profile</span>
                   </button>
                 }
               />

@@ -775,6 +775,7 @@ function Editable({
     fontSize: resolvedGeometry?.fontSize,
     fontFamily: resolvedGeometry?.fontFamily ? fontFamilyCss(resolvedGeometry.fontFamily) : undefined,
     fontWeight: resolvedGeometry?.fontWeight,
+    fontStyle: resolvedGeometry?.fontStyle,
     lineHeight: resolvedGeometry?.lineHeight,
     letterSpacing: resolvedGeometry?.letterSpacing,
     "--resume-leaf-letter-spacing": resolvedGeometry?.letterSpacing !== undefined

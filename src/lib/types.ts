@@ -52,6 +52,7 @@ export type BlockGeometry = {
   fontSize?: number;
   fontFamily?: DocFont;
   fontWeight?: number;
+  fontStyle?: "normal" | "italic";
   lineHeight?: number;
   letterSpacing?: number;
   textTransform?: "none" | "uppercase" | "lowercase" | "capitalize";

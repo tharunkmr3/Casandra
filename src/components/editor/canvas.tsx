@@ -604,7 +604,10 @@ export function Canvas({
         setSelectedSection(null);
         canvas.onSelect(null);
       }}
-      className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
+      className={cn(
+        "relative min-h-0 min-w-0 flex-1 overflow-hidden",
+        tool === "text" && "cursor-text",
+      )}
     >
       {/* The measuring bay.
           Each document is rendered once here, unpaginated, at true physical

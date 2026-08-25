@@ -443,10 +443,8 @@ export function Inspector({
     /^project:[^:]+:(name|your_role)$/.test(selection.id)
   );
   const textFont = (geo.fontFamily as DocFont | undefined) ?? (displayText ? secondaryFont : primaryFont);
-  const textWeight = Math.max(
-    100,
-    Math.min(900, Math.round((geo.fontWeight ?? textDefaults?.fontWeight ?? 400) / 100) * 100),
-  );
+  const bold = (geo.fontWeight ?? textDefaults?.fontWeight ?? 400) >= 600;
+  const italic = geo.fontStyle === "italic";
   const spacingValue =
     spacingMode === "top"
       ? (geo.spaceBefore ?? 0)
@@ -558,19 +556,29 @@ export function Inspector({
                 onValueChange={(fontSize) => onGeometry({ ...geo, fontSize })} />
             </ControlRow>
           </DataField>
-          <DataField label="Weight">
-            <ControlRow value={textWeight}>
-              <RangeSlider
-                label="Font weight"
-                min={100}
-                max={900}
-                step={100}
-                ticks={5}
-                value={textWeight}
-                valueText={String(textWeight)}
-                onValueChange={(fontWeight) => onGeometry({ ...geo, fontWeight })}
-              />
-            </ControlRow>
+          {/* A weight slider asked for a number nobody thinks in. What people
+              actually reach for is bold, so that is what this is. */}
+          <DataField label="Style">
+            <ControlRow><div className={SEGMENT_GROUP} role="group" aria-label="Text style">
+              <button
+                type="button"
+                aria-label="Bold"
+                aria-pressed={bold}
+                onClick={() => onGeometry({ ...geo, fontWeight: bold ? 400 : 700 })}
+                className={cn("h-7 min-w-0 flex-1 rounded-[5px] border px-1.5 text-[11px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/45", bold ? SEGMENT_ACTIVE : SEGMENT_IDLE)}
+              >
+                B
+              </button>
+              <button
+                type="button"
+                aria-label="Italic"
+                aria-pressed={italic}
+                onClick={() => onGeometry({ ...geo, fontStyle: italic ? "normal" : "italic" })}
+                className={cn("h-7 min-w-0 flex-1 rounded-[5px] border px-1.5 text-[11px] italic focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/45", italic ? SEGMENT_ACTIVE : SEGMENT_IDLE)}
+              >
+                I
+              </button>
+            </div></ControlRow>
           </DataField>
           <DataField label="Height">
             <ControlRow value={(geo.lineHeight ?? textDefaults.lineHeight).toFixed(2)}>
