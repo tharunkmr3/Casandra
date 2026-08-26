@@ -26,12 +26,18 @@ export type DocStyle = {
   letterSpacing?: number;
   /** Optional Display-role tracking. Zero/missing preserves established heading rhythm. */
   displayLetterSpacing?: number;
+  /** Optional page-wide text color. Missing preserves each template's native hierarchy. */
+  textColor?: string;
   background: DocBackground;
   band?: DocBand;
   bandColor?: string;
   sectionGap?: number;
-  /** Equal internal whitespace from all four page edges, in pixels. */
+  /** Legacy equal internal whitespace from all four page edges, in pixels. */
   pagePadding?: number;
+  /** Horizontal page whitespace. Falls back to `pagePadding`. */
+  pagePaddingHorizontal?: number;
+  /** Vertical page whitespace. Falls back to `pagePadding`. */
+  pagePaddingVertical?: number;
   pageSize?: DocPageSize;
 };
 
@@ -53,10 +59,23 @@ export type BlockGeometry = {
   fontFamily?: DocFont;
   fontWeight?: number;
   fontStyle?: "normal" | "italic";
+  textDecoration?: "none" | "underline";
+  textStrike?: boolean;
   lineHeight?: number;
   letterSpacing?: number;
   textTransform?: "none" | "uppercase" | "lowercase" | "capitalize";
   textValue?: string;
+  /** Character-level formatting ranges for editable canvas text. */
+  textMarks?: TextMark[];
+};
+
+export type TextMark = {
+  start: number;
+  end: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
 };
 
 /** Body sections the editor can reorder and hide. The header is always shown. */
@@ -246,11 +265,17 @@ export type Resume = {
   /** Editor overrides: which sections are hidden and what order they run in. */
   sections: {
     order: SectionKey[];
+    /** Version of the default order used when this resume last saved. */
+    orderVersion?: number;
     hidden: SectionKey[];
     roleOrder?: string[];
     projectOrder?: string[];
     bulletOrder?: string[];
+    educationOrder?: string[];
     customBlocks?: CanvasCustomBlock[];
+    /** Resume-local visibility for Content-panel fields and records. */
+    hiddenContentItems?: string[];
+    sectionTitles?: Partial<Record<SectionKey, string>>;
   };
   style: DocStyle;
   /** Document template + per-section sub-template overrides. */
@@ -259,6 +284,12 @@ export type Resume = {
   blocks: Record<string, BlockGeometry>;
   /** Cover page copy. Absent on rows created before the column existed. */
   cover: ResumeCover | null;
+  /**
+   * The master profile data this resume was created or explicitly refreshed
+   * from. Keeping it on the resume makes master-profile edits opt-in for
+   * existing documents instead of silently changing them.
+   */
+  master_snapshot: Vault | null;
   composed: ComposedResume | null;
   created_at: string;
   updated_at: string;
@@ -341,6 +372,7 @@ export type ComposedResume = {
    * resume renders exactly as composed, without re-deriving from the behavior.
    */
   order: SectionKey[];
+  sectionTitles?: Partial<Record<SectionKey, string>>;
   customBlocks?: CanvasCustomBlock[];
   style: DocStyle;
   /**

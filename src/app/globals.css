@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   Folio design system
+   Northstar design system
 
    Tokens lifted from the Acctual aesthetic: a cool off-white canvas, near-black
    ink with a blue undertone, fully-round pills, generous 16px card radii, and
@@ -81,9 +81,11 @@
      scale, 12px type, 4–6px radii and a single blue selection colour. These
      map 1:1 to the Figma variables so the editor stays checkable against it. */
   --color-n100: #ffffff;
+  --color-n98: #fafafa;
   --color-n95: #f2f2f3;
   --color-n92: #eaeaec;
   --color-n80: #c9cbcf;
+  --color-n45: #74777d;
   --color-n35: #55585e;
   --color-n25: #3d3f43;
   --color-n20: #303236;
@@ -113,6 +115,146 @@
   --shadow-card: 0 1px 2px rgb(13 17 27 / 0.04), 0 4px 16px rgb(13 17 27 / 0.04);
   --shadow-lift: 0 2px 4px rgb(13 17 27 / 0.05), 0 12px 32px rgb(13 17 27 / 0.09);
   --shadow-paper: 0 1px 3px rgb(13 17 27 / 0.06), 0 18px 48px rgb(13 17 27 / 0.10);
+}
+
+/* The editor uses semantic neutral tokens, so one measured charcoal scale can
+   recolour its panels, fields, menus and overlays without changing document
+   presentation. The resume itself intentionally remains a white sheet. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-canvas: #141414;
+  --color-paper: #1b1b1b;
+  --color-sunken: #202020;
+  --color-line: #303030;
+  --color-line-strong: #3b3b3b;
+  --color-ink: #f5f5f5;
+  --color-ink-soft: #e5e5e5;
+  --color-muted: #a3a3a3;
+  --color-faint: #737373;
+  --color-accent: #d4d4d4;
+  --color-accent-ink: #111111;
+  --color-accent-soft: #3a3a3a;
+  --color-positive: #86efac;
+  --color-positive-soft: #17361f;
+  --color-warn: #fcd34d;
+  --color-warn-soft: #3b2c13;
+  --color-n100: #1b1b1b;
+  --color-n98: #202020;
+  --color-n95: #252525;
+  --color-n92: #343434;
+  --color-n80: #666666;
+  --color-n45: #929292;
+  --color-n35: #adadad;
+  --color-n25: #d4d4d4;
+  --color-n20: #e5e5e5;
+  --color-n10: #f5f5f5;
+  --color-content: #fafafa;
+  --color-icon: #e5e5e5;
+  --color-sel: #303030;
+  --color-brand: #d4d4d4;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.22), 0 4px 16px rgb(0 0 0 / 0.2);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.28), 0 12px 32px rgb(0 0 0 / 0.32);
+  --shadow-paper: 0 1px 3px rgb(0 0 0 / 0.3), 0 18px 48px rgb(0 0 0 / 0.38);
+}
+
+/* A few UI overlays use `bg-white` for their light surface. Keep paper and
+   its children untouched while translating those overlays into the same token
+   scale as the rest of the dark interface. */
+html[data-theme="dark"] .bg-white:not(.print-doc):not(.print-doc *) {
+  background-color: var(--color-n100);
+}
+
+/* The supplied artwork is a fixed near-black SVG. Invert only the shared
+   brand asset on dark UI surfaces; resume documents retain their own colors. */
+html[data-theme="dark"] .brand-logo {
+  filter: invert(1);
+}
+
+/* The homepage header sits directly on the hero artwork until that hero has
+   passed. Its pinned state returns to the normal paper treatment. */
+[data-home-header][data-pinned="false"] .brand-logo {
+  filter: brightness(0) invert(1);
+}
+
+[data-home-header][data-pinned="false"] .home-header-nav,
+[data-home-header][data-pinned="false"] .home-header-login {
+  color: rgb(255 255 255 / 0.88);
+}
+
+[data-home-header][data-pinned="false"] .home-header-nav:hover,
+[data-home-header][data-pinned="false"] .home-header-login:hover {
+  background: rgb(255 255 255 / 0.1);
+  color: #ffffff;
+}
+
+[data-home-header][data-pinned="false"] .home-header-start {
+  border: 1px solid rgb(255 255 255 / 0.28);
+  background: rgb(255 255 255 / 0.12);
+  box-shadow: none;
+  color: #ffffff;
+}
+
+[data-home-header][data-pinned="false"] .home-header-start:hover {
+  background: rgb(255 255 255 / 0.2);
+}
+
+/* Public-facing Northstar surfaces use the sharper geometry of the new mark.
+   These scoped tokens keep the dense editor and resume templates unchanged. */
+.marketing-site {
+  --font-sans: var(--font-switzer);
+  --font-display: var(--font-switzer);
+  --radius-card: 8px;
+  --radius-well: 6px;
+  --radius-pill: 6px;
+  font-family: var(--font-switzer), ui-sans-serif, system-ui, sans-serif;
+}
+
+html[data-theme="dark"] [data-canvas-column] {
+  --canvas-bg: #141414 !important;
+}
+
+/* The canvas is an editing environment, but the resume inside it is a
+   document preview. Its paper, typography, and blue direct-manipulation
+   affordances deliberately keep their light-document treatment in dark mode. */
+html[data-theme="dark"] .print-doc {
+  --color-ink: #0d111b;
+  --color-brand: #3b82f6;
+  --color-n10: #18191b;
+  --color-n35: #55585e;
+  --color-n80: #c9cbcf;
+  --color-n92: #eaeaec;
+  --color-n95: #f2f2f3;
+  --color-n100: #ffffff;
+  --color-content: #0c0d0d;
+}
+
+/* A chosen page-wide font color overrides template text roles while leaving
+   blue canvas handles and other editing chrome untouched. */
+.print-doc.resume-custom-font-color,
+.print-doc.resume-custom-font-color :not(.no-print):not(.no-print *) {
+  color: var(--resume-font-color) !important;
+}
+
+.print-doc.resume-custom-font-color :not(.no-print):not(.no-print *)::marker {
+  color: var(--resume-font-color) !important;
+}
+
+:root {
+  --slider-fill: #dce8ff;
+  --slider-thumb: #3b82f6;
+  --canvas-title-selected-bg: #3b82f6;
+  --canvas-title-selected-text: #ffffff;
+  --canvas-divider: #d4d4d9;
+  --canvas-divider-selected: #3b82f6;
+}
+
+html[data-theme="dark"] {
+  --slider-fill: #4a4a4a;
+  --slider-thumb: #bdbdbd;
+  --canvas-title-selected-bg: #303030;
+  --canvas-title-selected-text: #fafafa;
+  --canvas-divider: #484848;
+  --canvas-divider-selected: #737373;
 }
 
 @layer base {
@@ -149,11 +291,6 @@
   h1 { font-weight: 600; line-height: 1.06; }
   h2 { font-weight: 600; line-height: 1.12; }
   h3, h4 { font-weight: 600; line-height: 1.2; }
-
-  ::selection {
-    background: var(--color-accent-soft);
-    color: var(--color-accent-ink);
-  }
 
   :focus-visible {
     outline: 2px solid var(--color-accent);
@@ -257,9 +394,21 @@
   display: none;
 }
 
-[data-canvas-item][data-fragment="middle"] > *:not([data-canvas-children]):not([data-canvas-item]),
-[data-canvas-item][data-fragment="last"] > *:not([data-canvas-children]):not([data-canvas-item]) {
+[data-canvas-item][data-fragment="middle"]:not([data-flow-lines]) > *:not([data-canvas-children]):not([data-canvas-item]),
+[data-canvas-item][data-fragment="last"]:not([data-flow-lines]) > *:not([data-canvas-children]):not([data-canvas-item]) {
   display: none;
+}
+
+/* A long wrapped bullet may continue on the next sheet. Keep the original
+   text in the DOM for editing, links and print, then reveal only the measured
+   line range assigned to this page. Continuations do not repeat the marker. */
+[data-canvas-item][data-flow-lines] > [data-canvas-leaf="editable"] {
+  display: block;
+  transform: translateY(calc(0px - var(--flow-line-offset)));
+}
+
+[data-canvas-item][data-flow-lines][data-flow-line-start]:not([data-flow-line-start="0"]) {
+  list-style-type: none;
 }
 
 [data-group-layout="split-left"] > [data-canvas-children],
@@ -379,4 +528,914 @@
   }
 
   a { text-decoration: none !important; }
+}
+
+/* --------------------------------------------------------------------------
+   Swiss Grid resume template
+
+   The reference is a strict modernist page: warm uncoated stock, one black
+   grotesk, a large tracked masthead, and a fixed label/content grid. These
+   rules are scoped to the template so the editor chrome and other documents
+   retain their own visual systems. The DOM stays in semantic reading order.
+   -------------------------------------------------------------------------- */
+.print-doc[data-template="swiss-grid"] {
+  color: #111111;
+  font-kerning: normal;
+}
+
+.print-doc[data-template="swiss-grid"] a {
+  color: #111111;
+  text-decoration: none;
+}
+
+.print-doc[data-template="swiss-grid"] .resume-poster-header {
+  grid-template-columns: minmax(0, 1fr) 146px;
+  column-gap: 34px;
+}
+
+.print-doc[data-template="swiss-grid"] .resume-poster-header h1 {
+  color: #080808;
+  font-size: calc(50px * var(--resume-type-scale));
+  font-weight: 500;
+  line-height: 0.94;
+  letter-spacing: 0.12em !important;
+  text-transform: uppercase;
+}
+
+.print-doc[data-template="swiss-grid"] .resume-poster-header > div:first-child > p {
+  margin-top: 22px;
+  color: #111111;
+  font-size: calc(17px * var(--resume-type-scale));
+  font-weight: 450;
+  line-height: 1.15;
+  letter-spacing: -0.02em !important;
+}
+
+.print-doc[data-template="swiss-grid"] .resume-poster-contact {
+  color: #111111;
+  font-size: calc(12.5px * var(--resume-type-scale));
+  font-weight: 450;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+}
+
+.print-doc[data-template="swiss-grid"] .resume-poster-contact [data-contact-separator] {
+  display: none;
+}
+
+.print-doc[data-template="swiss-grid"] .resume-poster-contact a {
+  color: #111111;
+  text-decoration: none;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="summary"],
+.print-doc[data-template="swiss-grid"] [data-block="experience"],
+.print-doc[data-template="swiss-grid"] [data-block="projects"],
+.print-doc[data-template="swiss-grid"] [data-block="skills"],
+.print-doc[data-template="swiss-grid"] [data-block="education"] {
+  width: 100% !important;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="summary"] > section,
+.print-doc[data-template="swiss-grid"] [data-block="experience"] > section,
+.print-doc[data-template="swiss-grid"] [data-block="projects"] > section,
+.print-doc[data-template="swiss-grid"] [data-block="skills"] > section,
+.print-doc[data-template="swiss-grid"] [data-block="education"] > section {
+  display: grid;
+  grid-template-columns: minmax(0, 31%) minmax(0, 1fr);
+  column-gap: 34px !important;
+  align-items: baseline;
+}
+
+.print-doc[data-template="swiss-grid"] [data-section-head] {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #111111;
+  font-size: calc(13.5px * var(--resume-type-scale));
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.025em !important;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="summary"] > section > p,
+.print-doc[data-template="swiss-grid"] [data-block="experience"] > section > [data-canvas-children],
+.print-doc[data-template="swiss-grid"] [data-block="projects"] > section > [data-canvas-children],
+.print-doc[data-template="swiss-grid"] [data-block="skills"] > section > [data-canvas-children],
+.print-doc[data-template="swiss-grid"] [data-block="education"] > section > [data-canvas-children] {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="summary"] > section > .no-print,
+.print-doc[data-template="swiss-grid"] [data-block="experience"] > section > .no-print,
+.print-doc[data-template="swiss-grid"] [data-block="projects"] > section > .no-print,
+.print-doc[data-template="swiss-grid"] [data-block="education"] > section > .no-print {
+  grid-column: 2;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="summary"] p,
+.print-doc[data-template="swiss-grid"] [data-block="experience"] article,
+.print-doc[data-template="swiss-grid"] [data-block="projects"] article,
+.print-doc[data-template="swiss-grid"] [data-block="skills"] dl,
+.print-doc[data-template="swiss-grid"] [data-block="education"] [data-canvas-children] {
+  color: #111111;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="summary"] p {
+  font-size: calc(14.5px * var(--resume-type-scale));
+  font-weight: 450;
+  line-height: 1.3;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="experience"] article > div:first-child,
+.print-doc[data-template="swiss-grid"] [data-block="projects"] article > div:first-child {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="experience"] h3,
+.print-doc[data-template="swiss-grid"] [data-block="projects"] h3,
+.print-doc[data-template="swiss-grid"] [data-block="skills"] dt,
+.print-doc[data-template="swiss-grid"] [data-block="education"] .resume-secondary {
+  color: #111111;
+  font-size: calc(14.5px * var(--resume-type-scale));
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.025em !important;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="experience"] h3 span,
+.print-doc[data-template="swiss-grid"] [data-block="projects"] h3 span {
+  color: #111111;
+  font-weight: 650;
+}
+
+.print-doc[data-template="swiss-grid"] .tabular,
+.print-doc[data-template="swiss-grid"] [data-block="experience"] li,
+.print-doc[data-template="swiss-grid"] [data-block="projects"] p,
+.print-doc[data-template="swiss-grid"] [data-block="projects"] li,
+.print-doc[data-template="swiss-grid"] [data-block="skills"] dd,
+.print-doc[data-template="swiss-grid"] [data-block="education"] [data-canvas-item] {
+  color: #111111;
+  font-size: calc(14.25px * var(--resume-type-scale));
+  font-weight: 450;
+  line-height: 1.25;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="experience"] ul,
+.print-doc[data-template="swiss-grid"] [data-block="projects"] ul {
+  margin-top: 3px;
+  padding-left: 0;
+  list-style: none;
+  gap: 8px !important;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="experience"] > section > [data-canvas-children] {
+  gap: 28px !important;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="projects"] > section > [data-canvas-children] {
+  gap: 22px !important;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="skills"] dl {
+  column-gap: 32px;
+  row-gap: 22px;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="skills"] [data-canvas-item] {
+  display: block;
+}
+
+.print-doc[data-template="swiss-grid"] [data-block="skills"] dt,
+.print-doc[data-template="swiss-grid"] [data-block="skills"] dd {
+  display: block;
+}
+
+.print-doc[data-template="swiss-grid"] .resume-degree-led .tabular {
+  margin-top: 1px;
+}
+
+/* --------------------------------------------------------------------------
+   Editorial Index resume template
+
+   A quiet white page with a fixed label rail. Experience and project entries
+   split their metadata from the explanatory copy, echoing a printed index
+   while retaining one semantic DOM and normal reading order.
+   -------------------------------------------------------------------------- */
+.print-doc[data-template="editorial-index"] {
+  color: #111111;
+  font-kerning: normal;
+}
+
+.print-doc[data-template="editorial-index"] a {
+  color: #111111;
+  text-decoration: none;
+}
+
+.print-doc[data-template="editorial-index"] [data-block="profile"],
+.print-doc[data-template="editorial-index"] [data-block="summary"],
+.print-doc[data-template="editorial-index"] [data-block="experience"],
+.print-doc[data-template="editorial-index"] [data-block="projects"],
+.print-doc[data-template="editorial-index"] [data-block="skills"],
+.print-doc[data-template="editorial-index"] [data-block="education"] {
+  width: 100% !important;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-header,
+.print-doc[data-template="editorial-index"] [data-block="summary"] > section,
+.print-doc[data-template="editorial-index"] [data-block="experience"] > section,
+.print-doc[data-template="editorial-index"] [data-block="projects"] > section,
+.print-doc[data-template="editorial-index"] [data-block="skills"] > section,
+.print-doc[data-template="editorial-index"] [data-block="education"] > section {
+  display: grid;
+  grid-template-columns: minmax(0, 24.5%) minmax(0, 1fr);
+  column-gap: 28px !important;
+  align-items: start;
+}
+
+/* Section labels align to the first line of content, not the top of its line
+   box. This keeps the rail optically locked to summary copy and the first
+   entry even as the base type size changes. The profile remains top-aligned
+   because its two columns intentionally use different text stacks. */
+.print-doc[data-template="editorial-index"] [data-block="summary"] > section,
+.print-doc[data-template="editorial-index"] [data-block="experience"] > section,
+.print-doc[data-template="editorial-index"] [data-block="projects"] > section,
+.print-doc[data-template="editorial-index"] [data-block="skills"] > section,
+.print-doc[data-template="editorial-index"] [data-block="education"] > section {
+  align-items: baseline;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-header > div:first-child {
+  grid-column: 1;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-header > div:last-child {
+  grid-column: 2;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-header h1 {
+  color: #111111;
+  font-size: calc(15.5px * var(--resume-type-scale));
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.025em !important;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-header > div:first-child > p {
+  margin-top: 1px;
+  color: #111111;
+  font-size: calc(14.5px * var(--resume-type-scale));
+  font-weight: 450;
+  line-height: 1.15;
+  letter-spacing: -0.025em !important;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-contact {
+  width: 148px;
+  color: #111111;
+  font-size: calc(9.5px * var(--resume-type-scale));
+  font-weight: 450;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-contact [data-contact-separator] {
+  display: none;
+}
+
+.print-doc[data-template="editorial-index"] [data-section-head] {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #111111;
+  font-size: calc(13.5px * var(--resume-type-scale));
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.03em !important;
+  text-transform: none;
+}
+
+.print-doc[data-template="editorial-index"] [data-block="summary"] > section > p,
+.print-doc[data-template="editorial-index"] [data-block="experience"] > section > [data-canvas-children],
+.print-doc[data-template="editorial-index"] [data-block="projects"] > section > [data-canvas-children],
+.print-doc[data-template="editorial-index"] [data-block="skills"] > section > [data-canvas-children],
+.print-doc[data-template="editorial-index"] [data-block="education"] > section > [data-canvas-children] {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.print-doc[data-template="editorial-index"] [data-block="summary"] p {
+  color: #111111;
+  font-size: calc(10px * var(--resume-type-scale));
+  font-weight: 450;
+  line-height: 1.35;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 27%) minmax(0, 1fr);
+  column-gap: 28px;
+  align-items: start;
+}
+
+/* A continued role hides its metadata cluster. Pinning the prose to column
+   two prevents that remaining text from falling into the vacated first cell
+   after the paginator carries it onto the next page. */
+.print-doc[data-template="editorial-index"] .resume-index-entry > [data-canvas-children],
+.print-doc[data-template="editorial-index"] .resume-index-entry > .resume-index-description {
+  grid-column: 2;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-entry[data-fragment="middle"] > .resume-index-description > p,
+.print-doc[data-template="editorial-index"] .resume-index-entry[data-fragment="last"] > .resume-index-description > p {
+  display: none;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-meta h3 {
+  color: #111111;
+  font-size: calc(10.5px * var(--resume-type-scale));
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.025em !important;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-location,
+.print-doc[data-template="editorial-index"] .resume-index-dates {
+  color: #888888;
+  font-size: calc(8.5px * var(--resume-type-scale));
+  font-weight: 450;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-location {
+  margin-top: 10px;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-description {
+  margin: 0;
+  padding: 0;
+  color: #111111;
+  font-size: calc(9.5px * var(--resume-type-scale));
+  font-weight: 450;
+  line-height: 1.28;
+  list-style: none;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-description ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-description li {
+  color: #111111;
+  font-size: calc(9.5px * var(--resume-type-scale));
+  font-weight: 450;
+  line-height: 1.28;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-description li + li,
+.print-doc[data-template="editorial-index"] .resume-index-description p + ul,
+.print-doc[data-template="editorial-index"] .resume-index-description ul + a {
+  margin-top: 3px;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-description a {
+  display: inline-block;
+  margin-top: 3px;
+  color: #777777;
+  font-size: calc(8.5px * var(--resume-type-scale));
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-education {
+  color: #111111;
+  font-size: calc(10px * var(--resume-type-scale));
+  line-height: 1.35;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-education .resume-secondary {
+  font-size: calc(10.5px * var(--resume-type-scale));
+  line-height: 1.35;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-education .resume-index-dates {
+  margin-top: 1px;
+}
+
+.print-doc[data-template="editorial-index"] .resume-index-skill-matrix {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 24px;
+  color: #111111;
+  font-size: calc(9.5px * var(--resume-type-scale));
+  font-weight: 450;
+  line-height: 1.35;
+}
+
+/* --------------------------------------------------------------------------
+   Technical Ledger resume template
+
+   A dense scientific-publishing page: STIX Two Text, hairline rules, a fixed
+   section register and paired records. All columns remain semantic DOM flow;
+   the grid changes presentation only.
+   -------------------------------------------------------------------------- */
+.print-doc[data-template="ledger"] {
+  color: #090909;
+  font-kerning: normal;
+  font-variant-numeric: lining-nums tabular-nums;
+  text-rendering: optimizeLegibility;
+}
+
+.print-doc[data-template="ledger"] a {
+  color: #090909;
+  text-decoration: none;
+}
+
+.print-doc[data-template="ledger"] [data-block="profile"],
+.print-doc[data-template="ledger"] [data-block="experience"],
+.print-doc[data-template="ledger"] [data-block="projects"],
+.print-doc[data-template="ledger"] [data-block="skills"],
+.print-doc[data-template="ledger"] [data-block="education"] {
+  width: 100% !important;
+}
+
+.print-doc[data-template="ledger"] [data-block="profile"] {
+  padding-block: 6px 16px;
+  border-top: 0.75px solid #5f5f5a;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-header {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr);
+  /* The shared canvas helper supplies an inline `gap` shorthand for vertical
+     child spacing. Override that shorthand here: this masthead needs a fixed
+     reading gutter between the profile/summary rail and its contacts. */
+  column-gap: 58px !important;
+  align-items: start;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-intro {
+  display: grid;
+  row-gap: 3px;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-intro h1 {
+  color: #090909;
+  font-size: calc(12px * var(--resume-type-scale));
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.035em !important;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-intro > p:not(.resume-ledger-summary) {
+  margin-top: 0;
+  color: #090909;
+  font-size: calc(8.75px * var(--resume-type-scale));
+  font-weight: 500;
+  line-height: 1.05;
+  text-align: center;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-summary {
+  margin-block: 8px;
+  color: #090909;
+  font-size: calc(10.25px * var(--resume-type-scale));
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.015em;
+  text-align: center;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-contact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+  color: #090909;
+  font-size: calc(9px * var(--resume-type-scale));
+  font-weight: 400;
+  line-height: 1.08;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-contact-row {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  column-gap: 5px;
+  align-items: baseline;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-contact-code {
+  font-weight: 500;
+}
+
+.print-doc[data-template="ledger"] [data-block="experience"] > section,
+.print-doc[data-template="ledger"] [data-block="projects"] > section,
+.print-doc[data-template="ledger"] [data-block="skills"] > section,
+.print-doc[data-template="ledger"] [data-block="education"] > section {
+  display: grid;
+  grid-template-columns: 102px minmax(0, 1fr);
+  column-gap: 0;
+  align-items: start;
+  padding-block: 8px 10px;
+  border-top: 0.75px solid #5f5f5a;
+}
+
+.print-doc[data-template="ledger"] [data-section-head] {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+  padding: 0 10px 0 0;
+  border: 0;
+  color: #090909;
+  font-size: calc(8.5px * var(--resume-type-scale));
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: 0.015em !important;
+  text-transform: uppercase;
+}
+
+.print-doc[data-template="ledger"] [data-block="experience"] > section > [data-canvas-children],
+.print-doc[data-template="ledger"] [data-block="projects"] > section > [data-canvas-children],
+.print-doc[data-template="ledger"] [data-block="skills"] > section > [data-canvas-children],
+.print-doc[data-template="ledger"] [data-block="education"] > section > [data-canvas-children] {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.print-doc[data-template="ledger"] [data-block="experience"] > section > [data-canvas-children],
+.print-doc[data-template="ledger"] [data-block="projects"] > section > [data-canvas-children] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 36px;
+  row-gap: 24px !important;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-role {
+  min-width: 0;
+  color: #090909;
+  font-size: calc(8.9px * var(--resume-type-scale));
+  font-weight: 400;
+  line-height: 1.07;
+  break-inside: avoid;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-record-head,
+.print-doc[data-template="ledger"] .resume-ledger-detail-row,
+.print-doc[data-template="ledger"] .resume-ledger-education {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  column-gap: 7px;
+  align-items: start;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-record-head h3 {
+  color: #090909;
+  font-size: calc(9.2px * var(--resume-type-scale));
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.012em !important;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-record-dates,
+.print-doc[data-template="ledger"] .resume-ledger-detail-label {
+  color: #090909;
+  font-size: calc(8px * var(--resume-type-scale));
+  font-weight: 400;
+  line-height: 1.12;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-detail-row {
+  margin-top: 6px;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-detail-label {
+  text-align: left;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-bullets {
+  margin: 0;
+  margin-left: -0.9em;
+  gap: 8px !important;
+  padding-left: 0.9em;
+  list-style: disc;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-bullets li {
+  color: #090909;
+  font-size: calc(8.6px * var(--resume-type-scale));
+  font-weight: 400;
+  line-height: 1.08;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-url {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: calc(7.7px * var(--resume-type-scale));
+  overflow-wrap: anywhere;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-role[data-fragment="middle"] > .resume-ledger-detail-row:last-child,
+.print-doc[data-template="ledger"] .resume-ledger-role[data-fragment="last"] > .resume-ledger-detail-row:last-child {
+  display: grid;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-education-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 36px;
+  row-gap: 10px !important;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-education {
+  align-items: start;
+  color: #090909;
+  font-size: calc(8.6px * var(--resume-type-scale));
+  line-height: 1.13;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-education .resume-secondary {
+  color: #090909;
+  font-size: calc(8.9px * var(--resume-type-scale));
+  font-weight: 500;
+  line-height: 1.12;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-skill-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  column-gap: 14px;
+  row-gap: 0 !important;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-skill {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 7px;
+  align-items: start;
+  color: #090909;
+  font-size: calc(8px * var(--resume-type-scale));
+  line-height: 1.12;
+}
+
+.print-doc[data-template="ledger"] .resume-ledger-skill dt {
+  font-weight: 500;
+}
+
+/* --------------------------------------------------------------------------
+   Atelier Columns — monochrome fashion-editorial résumé. The source uses two
+   independent reading rails under a single ruled masthead; semantic sections
+   stay intact while the page grid supplies that editorial composition.
+   -------------------------------------------------------------------------- */
+.print-doc[data-template="atelier-columns"] {
+  color: #171717;
+  text-rendering: geometricPrecision;
+}
+
+.print-doc[data-template="atelier-columns"] > div {
+  display: flex !important;
+  flex-direction: column;
+  gap: 0 !important;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-rails {
+  display: grid;
+  grid-template-columns: minmax(0, 29%) minmax(0, 1fr);
+  column-gap: 44px;
+  align-items: start;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-left,
+.print-doc[data-template="atelier-columns"] .resume-atelier-right {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  row-gap: var(--atelier-page-gap, 0px);
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-header {
+  display: grid;
+  grid-template-columns: minmax(0, 58%) minmax(0, 42%);
+  column-gap: 32px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid #dedede;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-kicker {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 36px;
+  align-items: center;
+  margin-bottom: 20px;
+  font-size: calc(10px * var(--resume-type-scale));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-kicker > span:last-child {
+  border-top: 1px solid #dedede;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-identity {
+  grid-column: 1;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-identity h1 {
+  max-width: 12ch;
+  color: #171717;
+  font-size: calc(44px * var(--resume-type-scale));
+  font-weight: 650;
+  line-height: 1.03;
+  letter-spacing: 0.045em !important;
+  text-transform: uppercase;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-identity > p {
+  margin-top: 10px;
+  color: #171717;
+  font-size: calc(10.5px * var(--resume-type-scale));
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-contact-wrap {
+  grid-column: 2;
+  align-self: end;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-contact {
+  color: #171717;
+  font-size: calc(8.6px * var(--resume-type-scale));
+  font-weight: 450;
+  line-height: 1.35;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-contact a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-contact [data-contact-separator] {
+  display: none;
+}
+
+.print-doc[data-template="atelier-columns"] [data-block="summary"] > section,
+.print-doc[data-template="atelier-columns"] [data-block="education"] > section {
+  padding-top: 24px;
+  padding-bottom: 0;
+}
+
+.print-doc[data-template="atelier-columns"] [data-block="experience"] > section,
+.print-doc[data-template="atelier-columns"] [data-block="projects"] > section,
+.print-doc[data-template="atelier-columns"] [data-block="skills"] > section {
+  margin-top: 24px;
+  padding-top: 22px;
+  border-top: 1px solid #dedede;
+}
+
+.print-doc[data-template="atelier-columns"] [data-section-head] {
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+  color: #171717;
+  font-size: calc(17px * var(--resume-type-scale));
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: 0.04em !important;
+  text-transform: uppercase;
+}
+
+.print-doc[data-template="atelier-columns"] [data-block="summary"] p {
+  color: #2b2b2b;
+  font-size: calc(9.1px * var(--resume-type-scale));
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.print-doc[data-template="atelier-columns"] [data-block="experience"] > section > [data-canvas-children],
+.print-doc[data-template="atelier-columns"] [data-block="projects"] > section > [data-canvas-children] {
+  gap: 24px !important;
+}
+
+.print-doc[data-template="atelier-columns"] [data-block="experience"] article,
+.print-doc[data-template="atelier-columns"] [data-block="projects"] article {
+  color: #2b2b2b;
+  font-size: calc(8.9px * var(--resume-type-scale));
+  line-height: 1.45;
+}
+
+/* Generic project summaries set their own utility size, so reduce them at
+   the leaf rather than relying on the record's inherited reading scale. */
+.print-doc[data-template="atelier-columns"] [data-block="projects"] article > p {
+  font-size: calc(10.5px * var(--resume-type-scale));
+  line-height: 1.45;
+}
+
+.print-doc[data-template="atelier-columns"] [data-block="experience"] h3,
+.print-doc[data-template="atelier-columns"] [data-block="projects"] h3 {
+  color: #171717;
+  font-size: calc(10.2px * var(--resume-type-scale));
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: 0 !important;
+  text-transform: uppercase;
+}
+
+.print-doc[data-template="atelier-columns"] [data-block="experience"] .tabular,
+.print-doc[data-template="atelier-columns"] [data-block="projects"] .tabular,
+.print-doc[data-template="atelier-columns"] [data-block="experience"] article > div:nth-child(2) {
+  color: #353535;
+  font-size: calc(8.2px * var(--resume-type-scale));
+  line-height: 1.35;
+}
+
+.print-doc[data-template="atelier-columns"] [data-block="experience"] ul,
+.print-doc[data-template="atelier-columns"] [data-block="projects"] ul {
+  gap: 5px !important;
+  margin-top: 7px;
+  padding-left: 1em;
+}
+
+.print-doc[data-template="atelier-columns"] [data-block="experience"] li,
+.print-doc[data-template="atelier-columns"] [data-block="projects"] li {
+  color: #2b2b2b;
+  font-size: calc(8.8px * var(--resume-type-scale));
+  line-height: 1.4;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-index-education {
+  color: #2b2b2b;
+  font-size: calc(8.6px * var(--resume-type-scale));
+  line-height: 1.4;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-index-education > div {
+  font-size: calc(8.6px * var(--resume-type-scale));
+}
+
+.print-doc[data-template="atelier-columns"] .resume-index-education .resume-secondary {
+  color: #171717;
+  font-size: calc(9.8px * var(--resume-type-scale));
+  font-weight: 650;
+  text-transform: uppercase;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-index-dates {
+  margin-top: 2px;
+  color: #444444;
+  font-size: calc(8px * var(--resume-type-scale));
+}
+
+.print-doc[data-template="atelier-columns"] [data-block="education"] > section > [data-canvas-children] {
+  row-gap: 18px !important;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-skills {
+  /* `dl` is block-flow by default, so its canvas `gap` cannot separate skill
+     groups. Establish the vertical stack and keep the group gutter distinct
+     from the compact list rhythm inside each group. */
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  row-gap: calc(20px + var(--canvas-child-gap, 0px)) !important;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-skills > [data-canvas-item] {
+  color: #2b2b2b;
+  font-size: calc(8.4px * var(--resume-type-scale));
+  line-height: 1.45;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-skills dt {
+  margin-bottom: 6px;
+  color: #171717;
+  font-size: calc(9px * var(--resume-type-scale));
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.print-doc[data-template="atelier-columns"] .resume-atelier-skills ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 1em;
+  list-style: disc;
 }

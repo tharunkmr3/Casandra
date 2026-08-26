@@ -48,9 +48,9 @@ export function ShareMenu({ url }: { url: string }) {
     <DropdownMenu.Root open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger
         className={cn(
-          "flex h-[26px] shrink-0 items-center gap-1 rounded-field bg-brand pl-3 pr-2",
-          "text-[12px] font-medium text-white transition-colors hover:bg-brand/90",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
+          "flex h-[26px] shrink-0 items-center gap-1 rounded-field bg-[#3b82f6] pl-3 pr-2",
+          "text-[12px] font-medium text-white transition-colors hover:bg-[#2563eb]",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3b82f6]/40",
         )}
       >
         Share

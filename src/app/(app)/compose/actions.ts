@@ -4,8 +4,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { syncSnapshots } from "@/lib/publish";
+import { getVault } from "@/lib/vault";
 import { DEFAULT_TEMPLATES, DOC_TEMPLATES, templatePageDefaults } from "@/lib/templates";
-import type { LayoutBehavior } from "@/lib/types";
+import { SECTION_ORDER_VERSION } from "@/lib/engine/behaviors";
+import type { LayoutBehavior, SectionKey } from "@/lib/types";
+
+const PROFILE_SECTION_ORDER = ["summary", "experience", "projects", "education", "skills"] satisfies SectionKey[];
 
 const str = (v: FormDataEntryValue | null) => (v === null ? "" : String(v).trim());
 
@@ -64,6 +68,20 @@ export async function createResume(formData: FormData) {
   // generic default.
   const style = templatePageDefaults(templates);
   const wantsCover = formData.get("cover") !== null;
+  // New documents begin with the master profile as it exists today. Future
+  // edits to that master profile remain opt-in for this document.
+  const master = await getVault(profile.id);
+  if (!master) return;
+  const profileOrder = {
+    order: PROFILE_SECTION_ORDER,
+    orderVersion: SECTION_ORDER_VERSION,
+    hidden: (master.vault.profile.extras?.hiddenSections ?? [])
+      .filter((key): key is SectionKey => PROFILE_SECTION_ORDER.includes(key as SectionKey)),
+    roleOrder: [...master.vault.roles].sort((a, b) => a.sort_index - b.sort_index).map((item) => item.id),
+    projectOrder: [...master.vault.projects].sort((a, b) => a.sort_index - b.sort_index).map((item) => item.id),
+    bulletOrder: [...master.vault.achievements].sort((a, b) => a.sort_index - b.sort_index).map((item) => item.id),
+    educationOrder: [...master.vault.education].sort((a, b) => a.sort_index - b.sort_index).map((item) => item.id),
+  };
 
   const { data, error } = await supabase
     .from("resumes")
@@ -77,7 +95,9 @@ export async function createResume(formData: FormData) {
       behavior: (str(formData.get("behavior")) || "generalist") as LayoutBehavior,
       templates,
       style,
+      sections: profileOrder,
       cover: { enabled: wantsCover },
+      master_snapshot: master.vault,
     })
     .select("id")
     .single();
@@ -89,6 +109,76 @@ export async function createResume(formData: FormData) {
 
   revalidatePath("/compose");
   redirect(`/compose/${data.id}`);
+}
+
+/**
+ * The first time someone opens their master Profile, preserve every older
+ * resume's source data before they make an edit. This is intentionally a
+ * one-time migration per resume: later Profile edits must not rewrite it.
+ */
+export async function freezeProfileResumes(formData: FormData) {
+  const supabase = await createClient();
+  const profileId = str(formData.get("profile_id"));
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user || !profileId) return;
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("id", profileId)
+    .eq("account_id", user.id)
+    .maybeSingle();
+  if (!profile) return;
+  const master = await getVault(profile.id);
+  if (!master) return;
+  await supabase
+    .from("resumes")
+    .update({ master_snapshot: master.vault })
+    .eq("profile_id", profile.id)
+    .is("master_snapshot", null);
+}
+
+/** Explicitly replace one resume's preserved master data with the latest. */
+export async function refreshResumeFromMaster(formData: FormData) {
+  const supabase = await createClient();
+  const id = str(formData.get("id"));
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user || !id) {
+    return { ok: false as const, error: "The resume could not be updated. Please try again." };
+  }
+  const { data: ownedResume } = await supabase
+    .from("resumes")
+    .select("profile_id")
+    .eq("id", id)
+    .maybeSingle();
+  if (!ownedResume) {
+    return { ok: false as const, error: "The resume could not be found." };
+  }
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("id", ownedResume.profile_id)
+    .eq("account_id", user.id)
+    .maybeSingle();
+  if (!profile) {
+    return { ok: false as const, error: "The profile could not be found." };
+  }
+  const master = await getVault(profile.id);
+  if (!master) {
+    return { ok: false as const, error: "The latest profile content could not be loaded." };
+  }
+  const { error } = await supabase
+    .from("resumes")
+    .update({ master_snapshot: master.vault })
+    .eq("id", id);
+  if (error) {
+    return { ok: false as const, error: "The resume could not be updated. Please try again." };
+  }
+  await refreshLive([id]);
+  revalidatePath(`/compose/${id}`);
+  // Return the same saved snapshot so the mounted editor can replace its
+  // local copy immediately; a router refresh intentionally preserves client
+  // state and cannot do that handoff by itself.
+  return { ok: true as const, vault: master.vault };
 }
 
 export async function updateResume(formData: FormData) {
@@ -108,7 +198,7 @@ export async function updateResume(formData: FormData) {
 
   // Section order/visibility, document style, templates, canvas geometry and
   // cover copy all arrive as JSON blobs.
-  for (const f of ["sections", "style", "templates", "blocks", "cover"]) {
+  for (const f of ["sections", "style", "templates", "blocks", "cover", "master_snapshot"]) {
     if (!formData.has(f)) continue;
     try {
       patch[f] = JSON.parse(str(formData.get(f)));

@@ -36,7 +36,7 @@ export default async function PublicResume({
   return (
     <div className="min-h-dvh">
       {/* --- the frame, which never prints --- */}
-      <header className="no-print sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur-md">
+      <header className="marketing-site no-print sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-[880px] items-center gap-3 px-5">
           <span className="text-[13px] text-muted">
             {doc.header.name}
@@ -56,13 +56,13 @@ export default async function PublicResume({
       <div className="mx-auto w-full max-w-[880px] px-5 py-8">
         <ResumeDocument doc={doc} templates={doc.templates} />
 
-        <footer className="no-print mt-8 flex items-center justify-center gap-2 pb-8 text-[12.5px] text-faint">
+        <footer className="marketing-site no-print mt-8 flex items-center justify-center gap-2 pb-8 text-[12.5px] text-faint">
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 transition-opacity hover:opacity-70"
           >
             <Mark showWordmark={false} />
-            Made with Folio
+            Made with Northstar
           </Link>
         </footer>
       </div>

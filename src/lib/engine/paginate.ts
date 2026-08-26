@@ -23,6 +23,8 @@ export type FlowUnit = {
   id: string;
   /** Ordered children this unit may be split between. */
   children?: FlowUnit[];
+  /** Children share one visual row; its height is their maximum, not their sum. */
+  parallel?: boolean;
   /** Never split, even if it has children. */
   atomic?: boolean;
   /** Must be followed on the same page by at least one sibling/child. */
@@ -46,6 +48,8 @@ export type PaginateOptions = {
   childGap?: Record<string, number>;
   orphanMin?: number;
   widowMin?: number;
+  /** Trust a complete unit's browser-measured box before estimating its nested children. */
+  preferMeasuredWhole?: boolean;
   maxPages?: number;
 };
 
@@ -160,8 +164,9 @@ export function paginate(
     if (!kids || kids.length === 0) return 0;
     const cached = chromeCache.get(u.id);
     if (cached !== undefined) return cached;
-    let inner = gapWithin(u.id) * (kids.length - 1);
-    for (const k of kids) inner += measured(k.id);
+    const inner = u.parallel
+      ? Math.max(0, ...kids.map((kid) => measured(kid.id)))
+      : gapWithin(u.id) * (kids.length - 1) + kids.reduce((total, kid) => total + measured(kid.id), 0);
     const own = Math.max(0, measured(u.id) - inner);
     chromeCache.set(u.id, own);
     return own;
@@ -172,6 +177,9 @@ export function paginate(
     const kids = node.children;
     if (!kids) return measured(node.unit.id);
     if (kids.length === 0) return chrome(node.unit);
+    if (node.unit.parallel) {
+      return chrome(node.unit) + Math.max(0, ...kids.map(naturalHeight));
+    }
     let total = chrome(node.unit) + gapWithin(node.unit.id) * (kids.length - 1);
     for (const k of kids) total += naturalHeight(k);
     return total;
@@ -236,20 +244,72 @@ export function paginate(
   const fill = (node: Node, available: number, isFresh: boolean): Fit => {
     const unit = node.unit;
     const kids = node.children;
-    const height = naturalHeight(node);
+    // Nested grid rows deliberately reserve their chrome conservatively when
+    // they have to split. If the browser's measured complete box fits, that
+    // exact height is the better authority. Continuations still use the
+    // recursive estimate because only their unplaced tail remains.
+    const height = options.preferMeasuredWhole && !node.continued && kids !== null
+      ? measured(unit.id)
+      : naturalHeight(node);
 
-    // Rule of thumb from Word: a unit with barely more children than the
-    // orphan and widow minimums combined has no legal split point, so it
-    // behaves as if it were atomic. That is a preference, not a law — on a
-    // fresh page a unit that still does not fit has to break somewhere, and an
-    // ugly break beats spilling off the paper entirely. That relaxation also
-    // covers the single-child wrapper: it has no split point of its own, but
-    // its one child may still be splittable, and we have to reach it.
+    // A legal boundary exists when the child count is exactly the orphan plus
+    // widow minimum too (1 + 1 means one complete entry on each page). A
+    // wrapper with only one child may still contain a deeper legal boundary,
+    // so it must let `fill` descend instead of becoming accidentally atomic.
+    // On a fresh page we always descend because an ugly break is preferable to
+    // spilling off the paper.
+    const minimumSplit = orphanOf(unit) + widowOf(unit);
+    const hasNestedSplitPoint = kids?.some((child) => child.children !== null) ?? false;
     const splittable =
-      kids !== null && (isFresh || kids.length > orphanOf(unit) + widowOf(unit));
+      kids !== null &&
+      (isFresh || kids.length >= minimumSplit || hasNestedSplitPoint);
 
     if (height <= available && !(splittable && containsBreak(node))) {
       return { kind: "complete", placed: placeWhole(node), height };
+    }
+
+    if (unit.parallel && kids !== null) {
+      const ownChrome = chrome(unit);
+      const childAvailable = Math.max(0, available - ownChrome);
+      const results = kids.map((child) => ({
+        child,
+        fit: fill(child, childAvailable, isFresh),
+      }));
+      const placedChildren = results.flatMap(({ fit }) => fit.kind === "none" ? [] : [fit.placed]);
+      const remainingChildren = results.flatMap(({ child, fit }) =>
+        fit.kind === "partial" ? [fit.rest] : fit.kind === "none" ? [child] : [],
+      );
+      const hasPartial = results.some(({ fit }) => fit.kind === "partial");
+
+      // Do not strand a short sidebar at the foot of a page when the longer
+      // rail cannot start there. On a fresh page both rails can begin and the
+      // longer one is free to continue independently.
+      if (!placedChildren.length || (!isFresh && remainingChildren.length > 0 && !hasPartial)) {
+        return { kind: "none" };
+      }
+
+      const used = ownChrome + Math.max(
+        0,
+        ...results.flatMap(({ fit }) => fit.kind === "none" ? [] : [fit.height]),
+      );
+      const fragment: Fragment = remainingChildren.length
+        ? node.continued ? "middle" : "first"
+        : node.continued ? "last" : "only";
+      const placed: PlacedUnit = {
+        id: unit.id,
+        fragment,
+        children: placedChildren,
+      };
+
+      if (!remainingChildren.length) {
+        return { kind: "complete", placed, height: used };
+      }
+      return {
+        kind: "partial",
+        placed,
+        height: used,
+        rest: { unit, continued: true, children: remainingChildren },
+      };
     }
 
     if (!splittable) {

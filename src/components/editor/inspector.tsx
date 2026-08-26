@@ -215,7 +215,21 @@ const hsvaToHex = ({ h, s, v, a }: Hsva) => {
   return `#${byte(r)}${byte(g)}${byte(b)}${alpha}`.toUpperCase();
 };
 
-function PageColorPicker({ value, onValueChange }: { value: string; onValueChange: (value: string) => void }) {
+export function PageColorPicker({
+  value,
+  onValueChange,
+  className,
+  label = "Page background",
+  indicator = "swatch",
+  compact = false,
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+  className?: string;
+  label?: string;
+  indicator?: "swatch" | "text";
+  compact?: boolean;
+}) {
   const normalizedValue = normalizeHex(value) ?? "#FFFFFF";
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
@@ -249,16 +263,24 @@ function PageColorPicker({ value, onValueChange }: { value: string; onValueChang
 
   return (
     <RadixPopover.Root>
-      <div className={cn(
-        "flex h-8 w-full min-w-0 items-center rounded-[6px] border bg-n95 transition-colors focus-within:ring-2 focus-within:ring-brand/45",
-        invalid ? "border-red-400" : "border-n92 hover:bg-n92/70",
-      )}>
+      <div className={cn(compact ? "shrink-0" : (
+        "flex h-8 w-full min-w-0 items-center rounded-[6px] border bg-n95 transition-colors focus-within:ring-2 focus-within:ring-brand/45"
+      ), !compact && (invalid ? "border-red-400" : "border-n92 hover:bg-n92/70"), className)}>
         <RadixPopover.Trigger asChild>
-          <button type="button" aria-label="Open background color picker" className="grid h-full w-8 shrink-0 place-items-center rounded-l-[5px] outline-none">
-            <span className="size-3.5 rounded-[3px] border border-black/10" style={{ background: normalizedValue }} aria-hidden="true" />
+          <button type="button" aria-label={`Open ${label.toLowerCase()} picker`} title={compact ? label : undefined} className={cn(
+            "grid shrink-0 place-items-center outline-none focus-visible:ring-2 focus-visible:ring-brand/45",
+            compact
+              ? "size-7 rounded-[6px] border border-transparent text-n35 transition-colors hover:bg-n95 hover:text-content"
+              : "h-full w-8 rounded-l-[5px]",
+          )}>
+            {indicator === "text" ? (
+              <span className="border-b-2 text-[13px] font-semibold leading-none text-content" style={{ borderBottomColor: normalizedValue }} aria-hidden="true">A</span>
+            ) : (
+              <span className="size-3.5 rounded-[3px] border border-black/10" style={{ background: normalizedValue }} aria-hidden="true" />
+            )}
           </button>
         </RadixPopover.Trigger>
-        <input
+        {compact ? null : <input
           value={draft ?? normalizedValue}
           onChange={(event) => { setDraft(event.target.value); setInvalid(false); }}
           onBlur={() => { commitHex(draft ?? normalizedValue); }}
@@ -266,19 +288,20 @@ function PageColorPicker({ value, onValueChange }: { value: string; onValueChang
             if (event.key === "Enter") { event.preventDefault(); commitHex(draft ?? normalizedValue); event.currentTarget.blur(); }
             if (event.key === "Escape") { setDraft(null); setInvalid(false); event.currentTarget.blur(); }
           }}
-          aria-label="Page background hex color"
+          aria-label={`${label} hex value`}
           aria-invalid={invalid}
           spellCheck={false}
           className="min-w-0 flex-1 bg-transparent pr-2 font-mono text-[11px] uppercase text-content outline-none"
-        />
+        />}
       </div>
       <RadixPopover.Portal>
         <RadixPopover.Content side="bottom" align="start" sideOffset={5} collisionPadding={12}
           className="z-50 w-[210px] rounded-[9px] border border-n92 bg-white p-2 shadow-[0_10px_30px_rgb(13_17_27/0.14)] outline-none">
+          <div className="mb-2 px-0.5 text-[11px] font-medium text-content">{label}</div>
           <div
             role="slider"
             tabIndex={0}
-            aria-label="Background saturation and brightness"
+            aria-label={`${label} saturation and brightness`}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(hsva.v * 100)}
@@ -310,15 +333,26 @@ function PageColorPicker({ value, onValueChange }: { value: string; onValueChang
               style={{ left: `${hsva.s * 100}%`, top: `${(1 - hsva.v) * 100}%` }} aria-hidden="true" />
           </div>
           <label className="mt-2 block">
-            <span className="sr-only">Background hue</span>
+            <span className="sr-only">{label} hue</span>
             <input type="range" min={0} max={359} value={Math.round(hsva.h)}
               onChange={(event) => updateHsva({ ...hsva, h: Number(event.target.value) })}
               className="h-3 w-full cursor-pointer appearance-none rounded-full border border-black/5 bg-[linear-gradient(to_right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)] accent-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50" />
           </label>
-          <div className="mt-2 flex items-center gap-2 rounded-[6px] border border-n92 bg-n95 px-2 py-1.5">
+          <label className={cn("mt-2 flex items-center gap-2 rounded-[6px] border bg-n95 px-2 py-1.5", invalid ? "border-red-400" : "border-n92")}>
             <span className="size-3.5 rounded-[3px] border border-black/10" style={{ background: normalizedValue }} aria-hidden="true" />
-            <span className="font-mono text-[10.5px] text-content">{normalizedValue}</span>
-          </div>
+            <span className="sr-only">{label} hex value</span>
+            <input
+              value={draft ?? normalizedValue}
+              onChange={(event) => { setDraft(event.target.value); setInvalid(false); }}
+              onBlur={() => { commitHex(draft ?? normalizedValue); }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") { event.preventDefault(); commitHex(draft ?? normalizedValue); event.currentTarget.blur(); }
+                if (event.key === "Escape") { setDraft(null); setInvalid(false); event.currentTarget.blur(); }
+              }}
+              spellCheck={false}
+              className="min-w-0 flex-1 bg-transparent font-mono text-[10.5px] uppercase text-content outline-none"
+            />
+          </label>
           <RadixPopover.Arrow className="fill-white" />
         </RadixPopover.Content>
       </RadixPopover.Portal>
@@ -351,10 +385,6 @@ export function Inspector({
   doc,
   selection,
   behavior,
-  pageSpacing,
-  onPageSpacing,
-  pagePadding,
-  onPagePadding,
   pageSize,
   onPageSize,
   primaryFont,
@@ -379,10 +409,6 @@ export function Inspector({
   doc: ComposedResume;
   selection: Selection | null;
   behavior: LayoutBehavior;
-  pageSpacing: number;
-  onPageSpacing: (value: number) => void;
-  pagePadding: number;
-  onPagePadding: (value: number) => void;
   pageSize: DocPageSize;
   onPageSize: (value: DocPageSize) => void;
   primaryFont: DocFont;
@@ -700,33 +726,6 @@ export function Inspector({
         <DataField label="Background">
           <ControlRow>
             <PageColorPicker value={background} onValueChange={onBackground} />
-          </ControlRow>
-        </DataField>
-        <div className="mt-2 border-t border-n92 px-2 pt-2 text-[9px] font-medium uppercase tracking-wide text-n35">Spacing</div>
-        <DataField label="Padding">
-          <ControlRow value={`${pagePadding}px`}>
-            <RangeSlider
-              label="Page padding from all four edges"
-              min={24}
-              max={72}
-              value={pagePadding}
-              valueText={`${pagePadding}px`}
-              ticks={5}
-              onValueChange={onPagePadding}
-            />
-          </ControlRow>
-        </DataField>
-        <DataField label="Gap">
-          <ControlRow value={`${pageSpacing}px`}>
-            <RangeSlider
-              label="Page gap between top-level groups"
-              min={0}
-              max={32}
-              value={pageSpacing}
-              valueText={`${pageSpacing}px`}
-              ticks={5}
-              onValueChange={onPageSpacing}
-            />
           </ControlRow>
         </DataField>
         <div className="mt-2 border-t border-n92 px-2 pt-2 text-[9px] font-medium uppercase tracking-wide text-n35">Typography</div>

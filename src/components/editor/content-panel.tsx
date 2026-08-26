@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowDown, ArrowUp, Copy, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GripVertical, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PANEL_HEADER } from "./editor-ui";
+import { PANEL_HEADER, TextArea, TextBox } from "./editor-ui";
 import type { Selection } from "./selection";
 
 /* ==========================================================================
@@ -82,22 +82,93 @@ const isBulletParent = (selection: Selection) =>
 /** A section the resume is not currently showing, offered back by Add. */
 export type AddableSection = { key: string; title: string; onAdd: () => void };
 
+export type ContentEditorField = {
+  id: string;
+  label: string;
+  value: string;
+  multiline?: boolean;
+  selection?: Selection;
+  onSave: (value: string) => void;
+  onDuplicate?: () => void;
+  onDelete?: () => void;
+  /** Human name for deleting a multi-row item such as a profile link. */
+  deleteLabel?: string;
+  onMove?: (direction: -1 | 1) => void;
+  /** Resume-local id used for hide/show; one link can span more than one field. */
+  visibilityId?: string;
+  /** An item-level handle rendered immediately before the input. */
+  dragId?: string;
+  /** The item this row accepts as a drop target (for multi-row items such as links). */
+  dragTargetId?: string;
+  dragTitle?: string;
+  /** Reserve the handle column when a sibling row owns the actual drag handle. */
+  gripSpacer?: boolean;
+  onMoveTo?: (targetId: string, after: boolean) => void;
+  dividerBefore?: boolean;
+  canHide?: boolean;
+};
+
+export type ContentEditorRecord = {
+  id: string;
+  title: string;
+  selection?: Selection;
+  fields: ContentEditorField[];
+  onDuplicate?: () => void;
+  onDelete?: () => void;
+  onMove?: (direction: -1 | 1) => void;
+  /** Move this record after another record in this tab. */
+  onMoveTo?: (targetId: string, after: boolean) => void;
+  canHide?: boolean;
+  onAdd?: () => void;
+  addLabel?: string;
+};
+
+export type ContentEditorSection = {
+  key: string;
+  title?: string;
+  hidden?: boolean;
+  onToggleHidden?: () => void;
+  onRename?: (title: string) => void;
+  fields?: ContentEditorField[];
+  records?: ContentEditorRecord[];
+  addLabel?: string;
+  onAdd?: () => void;
+  onMove?: (direction: -1 | 1) => void;
+  onDuplicate?: () => void;
+  onDelete?: () => void;
+};
+
 export function ContentPanel({
   nodes,
   selection,
   addable,
   actions,
   onSelect,
+  editorSections,
+  hiddenItemIds,
+  onToggleHiddenItem,
+  onAddCustomSection,
+  selectionPulse = 0,
 }: {
   nodes: ContentNode[];
   selection: Selection | null;
   addable: AddableSection[];
   actions: ContentActions;
   onSelect: (selection: Selection | null) => void;
+  editorSections: ContentEditorSection[];
+  hiddenItemIds: string[];
+  onToggleHiddenItem: (id: string) => void;
+  onAddCustomSection: () => void;
+  /** Incremented when selection originates on the canvas. */
+  selectionPulse?: number;
 }) {
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [ceiling, setCeiling] = useState(MAX_WIDTH);
   const [dragging, setDragging] = useState(false);
+  const [activeKey, setActiveKey] = useState(() => nodes[0]?.key ?? "");
+  const tabRailRef = useRef<HTMLDivElement>(null);
+  const scrollHostRef = useRef<HTMLDivElement>(null);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Only a width the reader actually chose is worth storing. Narrowing the
   // window clamps what is on screen, but must not overwrite the preference —
   // a 420px panel should still be 420px back on the big display.
@@ -115,6 +186,98 @@ export function ContentPanel({
     walk(nodes, "root");
     return map;
   }, [nodes]);
+
+  /* A click on the canvas is a navigation request just as much as a click in
+     this panel is. Derive the tab from the selected leaf so it always tracks
+     canvas selection without a second state update or a render loop. */
+  const selectedTabKey = useMemo(() => {
+    const contains = (node: ContentNode): boolean =>
+      isSelected(node, selection) || Boolean(node.children?.some(contains));
+    const textSection = selection?.kind === "text"
+      ? selection.id === "name" || selection.id === "headline"
+        ? "profile"
+        : selection.id.startsWith("heading:")
+          ? selection.id.slice(8)
+        : selection.id === "summary"
+          ? "summary"
+          : selection.id.startsWith("role:") || selection.id.startsWith("achievement:")
+            ? "experience"
+            : selection.id.startsWith("project:")
+              ? "projects"
+              : selection.id.startsWith("education:")
+                ? "education"
+                : selection.id.startsWith("skillName:")
+                  ? "skills"
+                  : selection.id.startsWith("custom:")
+                    ? selection.id.split(":").slice(0, 2).join(":")
+                  : null
+      : null;
+    return nodes.find(contains)?.key
+      ?? textSection
+      ?? (selection?.kind === "profileLink"
+        ? "profile"
+        : selection?.kind === "profileContact" ? "profile" : null);
+  }, [nodes, selection]);
+  const activeNode = nodes.find((node) => node.key === selectedTabKey)
+    ?? nodes.find((node) => node.key === activeKey)
+    ?? nodes[0]
+    ?? null;
+  const activeTabKey = activeNode?.key;
+  const activeEditor = editorSections.find((section) => section.key === activeTabKey);
+
+  useEffect(() => {
+    if (!selectedTabKey) return;
+    // Remember canvas-driven tab changes so deleting the selected item does
+    // not fall back to the first tab when its selection is cleared.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronizes remembered navigation after an external canvas selection
+    setActiveKey(selectedTabKey);
+  }, [selectedTabKey]);
+
+  useEffect(() => {
+    if (!activeTabKey) return;
+    tabRailRef.current
+      ?.querySelector<HTMLElement>(`[data-content-tab="${CSS.escape(activeTabKey)}"]`)
+      ?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+  }, [activeTabKey]);
+
+  useEffect(() => {
+    if (!selectionPulse) return;
+    const frame = requestAnimationFrame(() => {
+      const selectedItems = scrollHostRef.current
+        ? [...scrollHostRef.current.querySelectorAll<HTMLElement>('[data-content-selected="true"]')]
+        : [];
+      // If both a container and one of its children describe the same
+      // selection, pulse only the deepest item. This keeps the feedback to one
+      // calm surface instead of stacking blue backgrounds.
+      const contentTarget = selectedItems.find((item) => !item.querySelector('[data-content-selected="true"]'))
+        ?? selectedItems.at(-1);
+      const target = contentTarget
+        ?? tabRailRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!target) return;
+      for (const root of [scrollHostRef.current, tabRailRef.current]) {
+        root?.querySelectorAll<HTMLElement>('[data-selection-flash="true"]')
+          .forEach((item) => delete item.dataset.selectionFlash);
+      }
+      // Canvas selection should update the panel state without moving the
+      // user's reading position. The active tab and selection flash are
+      // enough feedback; auto-scrolling on every canvas click feels like the
+      // panel is fighting the user.
+      // Tabs communicate selection persistently through aria-selected and
+      // bg-sel. Pulsing a fallback tab creates a second, stale active state.
+      if (!contentTarget) return;
+      target.dataset.selectionFlash = "true";
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = setTimeout(() => {
+        delete target.dataset.selectionFlash;
+        flashTimerRef.current = null;
+      }, 1000);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectionPulse, activeTabKey]);
+
+  useEffect(() => () => {
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+  }, []);
 
   /* --- stored width ---
      Read on commit, never during render: the server has no localStorage, so
@@ -306,15 +469,51 @@ export function ContentPanel({
     >
       <header className={cn(PANEL_HEADER, "gap-1 pl-2.5 pr-1.5")}>
         <h2 className="flex-1 text-[12px] font-medium text-content">Content</h2>
-        <AddMenu addable={addable} />
+        <AddMenu addable={addable} onAddCustomSection={onAddCustomSection} />
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {nodes.length ? (
-          nodes.map((node) => (
-            <Row
+      <div
+        ref={tabRailRef}
+        role="tablist"
+        aria-label="Resume sections"
+        className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto border-b border-n92 px-2.5 py-1.5"
+      >
+        {nodes.map((node) => {
+          const active = node.key === activeNode?.key;
+          return (
+            <div
               key={node.key}
-              node={node}
+              className={cn(
+                "group/tab flex h-6 shrink-0 items-center rounded-[5px] transition-colors",
+                active ? "bg-sel text-content" : "text-n35 hover:bg-n95 hover:text-content",
+              )}
+            >
+              <button
+                type="button"
+                role="tab"
+                data-content-tab={node.key}
+                aria-selected={active}
+                onClick={() => {
+                  setActiveKey(node.key);
+                  onSelect(node.selection ?? null);
+                }}
+                className="flex h-6 min-w-0 items-center rounded-[5px] px-2 text-[10.5px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand/45"
+                title={node.title}
+              >
+                <span className="block max-w-28 truncate">{node.title}</span>
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      <div ref={scrollHostRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {activeEditor ? (
+          <ContentEditor section={activeEditor} selection={selection} onActivate={() => { if (activeTabKey) setActiveKey(activeTabKey); }} onSelect={(next) => { if (activeTabKey) setActiveKey(activeTabKey); onSelect(next); }} hiddenItems={hiddenItemIds} onToggleHidden={onToggleHiddenItem} />
+        ) : activeNode ? (
+          <div className="py-1">
+            <Row
+              node={activeNode}
               depth={0}
               group="root"
               selection={selection}
@@ -324,7 +523,7 @@ export function ContentPanel({
               onDragStart={beginDrag}
               onSelect={onSelect}
             />
-          ))
+          </div>
         ) : (
           <p className="px-2.5 py-3 text-[11px] leading-relaxed text-n35">
             Nothing here yet. Add evidence to your vault and it will appear.
@@ -362,9 +561,166 @@ export function ContentPanel({
   );
 }
 
+function ContentEditor({
+  section,
+  selection,
+  onActivate,
+  onSelect,
+  hiddenItems,
+  onToggleHidden,
+}: {
+  section: ContentEditorSection;
+  selection: Selection | null;
+  onActivate: () => void;
+  onSelect: (selection: Selection | null) => void;
+  hiddenItems: string[];
+  onToggleHidden: (id: string) => void;
+}) {
+  const [collapsedRecords, setCollapsedRecords] = useState<string[]>([]);
+  const [draggedRecord, setDraggedRecord] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; after: boolean } | null>(null);
+  const [draggedField, setDraggedField] = useState<string | null>(null);
+  const [fieldDropTarget, setFieldDropTarget] = useState<{ id: string; fieldId: string; after: boolean } | null>(null);
+  const allFields = [...(section.fields ?? []), ...(section.records?.flatMap((record) => record.fields) ?? [])];
+  const startFieldDrag = (field: ContentEditorField, event: React.DragEvent<HTMLButtonElement>) => {
+    if (!field.dragId) return;
+    setDraggedField(field.dragId);
+    setFieldDropTarget(null);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", field.dragId);
+    const thumbnail = document.createElement("div");
+    thumbnail.className = "pointer-events-none fixed -left-[9999px] top-0 rounded-[6px] border border-brand/30 bg-white px-2.5 py-1.5 text-[11px] font-medium text-content shadow-[0_8px_20px_rgb(13_17_27/0.16)]";
+    thumbnail.textContent = field.dragTitle ?? field.value;
+    document.body.appendChild(thumbnail);
+    event.dataTransfer.setDragImage(thumbnail, 18, 14);
+    requestAnimationFrame(() => thumbnail.remove());
+  };
+  const updateFieldDropTarget = (item: ContentEditorField, event: React.DragEvent<HTMLDivElement>) => {
+    const targetId = item.dragTargetId ?? item.dragId;
+    if (!draggedField || !targetId || draggedField === targetId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const bounds = event.currentTarget.getBoundingClientRect();
+    setFieldDropTarget({ id: targetId, fieldId: item.id, after: event.clientY > bounds.top + bounds.height / 2 });
+  };
+  const dropField = (item: ContentEditorField, event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const source = allFields.find((field) => field.dragId === draggedField);
+    const targetId = item.dragTargetId ?? item.dragId;
+    const after = fieldDropTarget && fieldDropTarget.id === targetId ? fieldDropTarget.after : false;
+    if (source && targetId) source.onMoveTo?.(targetId, after);
+    setDraggedField(null);
+    setFieldDropTarget(null);
+  };
+  return (
+    <div
+      data-content-selected={
+        (selection?.kind === "section" && selection.key === section.key) ||
+        (selection?.kind === "profile" && section.key === "profile") ||
+        (selection?.kind === "custom" && section.key === `custom:${selection.id}`) ||
+        (selection?.kind === "text" && selection.id === `heading:${section.key}`)
+          ? "true"
+          : undefined
+      }
+      className="px-3 pb-4"
+      onPointerDownCapture={onActivate}
+    >
+      {section.title || section.onAdd || section.onDelete ? <div className="group sticky top-0 z-10 -mx-3 mb-2 flex min-w-0 items-center gap-1 border-b border-n92 bg-white px-3 py-2">
+        {section.onRename ? <TextBox key={section.title} defaultValue={section.title} aria-label="Section title" className="h-7 min-w-0 flex-1 border-transparent bg-transparent px-1 text-[12px] font-medium hover:border-n92 focus:border-n92" onBlur={(event) => { if (event.target.value !== section.title) section.onRename?.(event.target.value); }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /> : <h3 className="min-w-0 flex-1 truncate text-[12px] font-medium text-content">{section.title}</h3>}
+        {section.onAdd ? <button type="button" onClick={section.onAdd} className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-[10.5px] font-medium text-n35 hover:bg-n95 hover:text-content"><Plus className="size-3.5" />{section.addLabel ?? "Add"}</button> : null}
+        {section.onToggleHidden ? <FormAction label={section.hidden ? "Show section" : "Hide section"} onClick={section.onToggleHidden}>{section.hidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}</FormAction> : null}
+        {section.onMove || section.onDuplicate || section.onDelete ? <div className="flex w-[102px] shrink-0 justify-end gap-0.5">
+          {section.onMove ? <><FormAction label="Move section up" onClick={() => section.onMove?.(-1)}><ArrowUp className="size-3.5" /></FormAction><FormAction label="Move section down" onClick={() => section.onMove?.(1)}><ArrowDown className="size-3.5" /></FormAction></> : null}
+          {section.onDuplicate ? <FormAction label="Duplicate section" onClick={section.onDuplicate}><Copy className="size-3.5" /></FormAction> : null}
+          {section.onDelete ? <FormAction label="Delete section" danger onClick={section.onDelete}><Trash2 className="size-3.5" /></FormAction> : null}
+        </div> : null}
+      </div> : null}
+      {section.fields?.filter((field) => !(field.gripSpacer && hiddenItems.includes(field.visibilityId ?? field.id))).map((field) => (
+        <ContentField key={field.id} field={field} selected={Boolean(field.selection && isSelected({ key: field.id, title: field.label, selection: field.selection }, selection))} hidden={hiddenItems.includes(field.visibilityId ?? field.id)} onSelect={onSelect} onToggleHidden={() => onToggleHidden(field.visibilityId ?? field.id)} onDragStart={startFieldDrag} onDragOver={updateFieldDropTarget} onDrop={dropField} onDragEnd={() => { setDraggedField(null); setFieldDropTarget(null); }} dropTarget={fieldDropTarget} />
+      ))}
+      {section.records?.map((record, index) => (
+        <section key={record.id} data-content-selected={record.selection && isSelected({ key: record.id, title: record.title, selection: record.selection }, selection) ? "true" : undefined} onDragOver={(event) => { if (!draggedRecord || draggedRecord === record.id) return; event.preventDefault(); event.dataTransfer.dropEffect = "move"; const bounds = event.currentTarget.getBoundingClientRect(); setDropTarget({ id: record.id, after: event.clientY > bounds.top + bounds.height / 2 }); }} onDrop={(event) => { event.preventDefault(); const source = section.records?.find((item) => item.id === draggedRecord); const after = dropTarget?.id === record.id ? dropTarget.after : false; if (source && source.id !== record.id) source.onMoveTo?.(record.id, after); setDraggedRecord(null); setDropTarget(null); }} className={cn("relative -mx-3 px-3 py-3 transition-colors data-[selection-flash=true]:bg-brand/15", index > 0 && "border-t border-n92", draggedRecord === record.id && "opacity-45")}>
+          {dropTarget?.id === record.id ? <span aria-hidden="true" className={cn("pointer-events-none absolute inset-x-0 z-10 h-0.5 rounded-full bg-brand shadow-[0_0_0_1px_rgb(255_255_255/0.9)]", dropTarget.after ? "-bottom-px" : "-top-px")} /> : null}
+          {hiddenItems.includes(record.id) ? <button type="button" onClick={() => onToggleHidden(record.id)} className="flex h-8 w-full items-center gap-2 rounded-[5px] px-1.5 text-left text-[11px] text-n35 hover:bg-n95 hover:text-content"><EyeOff className="size-3.5" /><span className="font-medium">Hidden</span><span className="min-w-0 flex-1 truncate">{record.title}</span><span>Show</span></button> : <>
+            <div className="group mb-1.5 flex min-w-0 items-center gap-1">
+              <button type="button" onClick={() => onSelect(record.selection ?? null)} className="min-w-0 flex-1 truncate text-left text-[12px] font-medium text-content outline-none focus-visible:ring-2 focus-visible:ring-brand/45">{record.title}</button>
+              <div className="flex w-[102px] shrink-0 items-center justify-end gap-0.5">
+                {record.onMoveTo ? <button type="button" draggable onDragStart={(event) => { setDraggedRecord(record.id); setDropTarget(null); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", record.id); const thumbnail = document.createElement("div"); thumbnail.className = "pointer-events-none fixed -left-[9999px] top-0 rounded-[6px] border border-brand/30 bg-white px-2.5 py-1.5 text-[11px] font-medium text-content shadow-[0_8px_20px_rgb(13_17_27/0.16)]"; thumbnail.textContent = record.title; document.body.appendChild(thumbnail); event.dataTransfer.setDragImage(thumbnail, 18, 14); requestAnimationFrame(() => thumbnail.remove()); }} onDragEnd={() => { setDraggedRecord(null); setDropTarget(null); }} aria-label="Drag to reorder" title="Drag to reorder" className="grid size-6 place-items-center rounded-[5px] text-n35 opacity-0 transition-[opacity,color,background-color] hover:bg-n95 hover:text-content group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-brand/45"><GripVertical className="size-3.5" /></button> : null}
+                {record.canHide ? <FormAction label="Hide record" onClick={() => onToggleHidden(record.id)}><Eye className="size-3.5" /></FormAction> : null}
+                <FormAction label={collapsedRecords.includes(record.id) ? "Expand record" : "Collapse record"} onClick={() => setCollapsedRecords((items) => items.includes(record.id) ? items.filter((id) => id !== record.id) : [...items, record.id])}>{collapsedRecords.includes(record.id) ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}</FormAction>
+                {record.onMove || record.onDuplicate || record.onDelete ? <OverflowActions items={[...(record.onMove ? [{ label: "Move record up", Icon: ArrowUp, run: () => record.onMove?.(-1) }, { label: "Move record down", Icon: ArrowDown, run: () => record.onMove?.(1) }] : []), ...(record.onDuplicate ? [{ label: "Duplicate record", Icon: Copy, run: record.onDuplicate }] : []), ...(record.onDelete ? [{ label: "Delete record", Icon: Trash2, run: record.onDelete, danger: true }] : [])]} /> : null}
+              </div>
+            </div>
+            {!collapsedRecords.includes(record.id) ? <>{record.fields.map((field) => (
+              <ContentField key={field.id} field={field} selected={Boolean(field.selection && isSelected({ key: field.id, title: field.label, selection: field.selection }, selection))} hidden={hiddenItems.includes(field.visibilityId ?? field.id)} onSelect={onSelect} onToggleHidden={() => onToggleHidden(field.visibilityId ?? field.id)} onDragStart={startFieldDrag} onDragOver={updateFieldDropTarget} onDrop={dropField} onDragEnd={() => { setDraggedField(null); setFieldDropTarget(null); }} dropTarget={fieldDropTarget} />
+            ))}{record.onAdd ? <button type="button" onClick={record.onAdd} className="ml-[74px] mt-1 inline-flex h-7 items-center gap-1 rounded-[5px] px-1.5 text-[10.5px] font-medium text-n35 hover:bg-n95 hover:text-content"><Plus className="size-3.5" />Add {record.addLabel ?? "item"}</button> : null}</> : null}
+          </>}
+        </section>
+      ))}
+      {!section.fields?.length && !section.records?.length ? <p className="py-2 text-[11px] text-n35">Nothing in this section yet.</p> : null}
+    </div>
+  );
+}
+
+function ContentField({ field, selected, hidden, onSelect, onToggleHidden, onDragStart, onDragOver, onDrop, onDragEnd, dropTarget }: {
+  field: ContentEditorField;
+  selected: boolean;
+  hidden: boolean;
+  onSelect: (selection: Selection | null) => void;
+  onToggleHidden: () => void;
+  onDragStart?: (field: ContentEditorField, event: React.DragEvent<HTMLButtonElement>) => void;
+  onDragOver?: (field: ContentEditorField, event: React.DragEvent<HTMLDivElement>) => void;
+  onDrop?: (field: ContentEditorField, event: React.DragEvent<HTMLDivElement>) => void;
+  onDragEnd?: () => void;
+  dropTarget?: { id: string; fieldId: string; after: boolean } | null;
+}) {
+  const commit = (value: string) => { if (value !== field.value) field.onSave(value); };
+  const inputClass = "w-full";
+  if (hidden) return <div className={cn("grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2 py-1.5", field.dividerBefore && "mt-1 border-t border-n92 pt-2.5")}><span className="text-[10.5px] font-medium text-n35">{field.label}</span><button type="button" onClick={onToggleHidden} className="flex h-8 items-center gap-1.5 rounded-[5px] px-1.5 text-left text-[11px] text-n35 hover:bg-n95 hover:text-content"><EyeOff className="size-3.5" /><span className="font-medium">Hidden</span><span>Show</span></button></div>;
+  return (
+    <div data-content-selected={selected ? "true" : undefined} className={cn("group relative -mx-3 grid grid-cols-[72px_minmax(0,1fr)] items-start gap-2 px-3 py-1.5 transition-colors data-[selection-flash=true]:bg-brand/15", field.dividerBefore && "mt-1 border-t border-n92 pt-2.5")} onDragOver={(event) => onDragOver?.(field, event)} onDrop={(event) => onDrop?.(field, event)} onClick={() => field.selection && onSelect(field.selection)}>
+      {dropTarget?.fieldId === field.id ? <span aria-hidden="true" className={cn("pointer-events-none absolute inset-x-0 z-10 h-0.5 rounded-full bg-brand", dropTarget.after ? "-bottom-px" : "-top-px")} /> : null}
+      <span className="pt-1.5 text-[10.5px] font-medium text-n35">{field.label}</span>
+      <div className="flex min-w-0 items-start gap-1">
+      {field.dragId ? <button type="button" draggable onDragStart={(event) => onDragStart?.(field, event)} onDragEnd={onDragEnd} aria-label={`Drag ${field.dragTitle ?? field.label} to reorder`} title="Drag to reorder" className={cn("absolute left-16 grid size-6 place-items-center rounded-[5px] text-n35 opacity-0 transition-[opacity,color,background-color] hover:bg-n95 hover:text-content group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-brand/45", field.dividerBefore ? "top-[11.5px]" : "top-[7.5px]")}><GripVertical className="size-3.5" /></button> : null}
+      {field.multiline ? (
+        <TextArea key={`${field.id}:${field.value}`} defaultValue={field.value} rows={4} aria-label={field.label} className={inputClass}
+          onBlur={(event) => commit(event.target.value)} />
+      ) : (
+        <TextBox key={`${field.id}:${field.value}`} defaultValue={field.value} aria-label={field.label} className={inputClass}
+          onBlur={(event) => commit(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+      )}
+        <div className="flex w-[52px] shrink-0 items-center justify-end gap-0.5">
+          {field.canHide ? <FormAction label="Hide field" onClick={onToggleHidden}><EyeOff className="size-3.5" /></FormAction> : null}
+          {field.onMove || field.onDuplicate || field.onDelete ? <OverflowActions items={[
+            ...(field.onMove ? [{ label: "Move field up", Icon: ArrowUp, run: () => field.onMove?.(-1) }, { label: "Move field down", Icon: ArrowDown, run: () => field.onMove?.(1) }] : []),
+            ...(field.onDuplicate ? [{ label: "Duplicate field", Icon: Copy, run: field.onDuplicate }] : []),
+            ...(field.onDelete ? [{ label: field.deleteLabel ?? "Delete field", Icon: Trash2, run: field.onDelete, danger: true }] : []),
+          ]} /> : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FormAction({ label, danger = false, onClick, children }: { label: string; danger?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return <button type="button" aria-label={label} title={label} onClick={(event) => { event.stopPropagation(); onClick(); }} className={cn("grid size-6 shrink-0 place-items-center rounded-[5px] text-n35 opacity-0 outline-none transition-[opacity,color,background-color] hover:bg-n95 hover:text-content group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-brand/45", danger && "hover:text-red-600")}>{children}</button>;
+}
+
+function OverflowActions({ items }: { items: { label: string; Icon: React.ComponentType<{ className?: string }>; run: () => void; danger?: boolean }[] }) {
+  return <DropdownMenu.Root><DropdownMenu.Trigger asChild><button type="button" aria-label="More actions" title="More actions" className="grid size-6 shrink-0 place-items-center rounded-[5px] text-n35 opacity-0 transition-[opacity,color,background-color] hover:bg-n95 hover:text-content group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-brand/45"><MoreHorizontal className="size-3.5" /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content align="end" sideOffset={4} className="z-[80] w-40 rounded-[8px] border border-n92 bg-white p-1 shadow-[0_10px_28px_rgb(13_17_27/0.14)] outline-none">{items.map(({ label, Icon, run, danger }) => <DropdownMenu.Item key={label} onSelect={run} className={cn("flex h-8 cursor-default items-center gap-2 rounded-[6px] px-2 text-[10.5px] outline-none hover:bg-n95 focus:bg-n95", danger ? "text-red-600" : "text-content")}><Icon className="size-3.5" />{label}</DropdownMenu.Item>)}</DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>;
+}
+
 /** True when `selection` names exactly this row. */
 const isSelected = (node: ContentNode, selection: Selection | null) => {
   if (!node.selection || !selection) return false;
+  if (
+    node.selection.kind === "text" &&
+    selection.kind === "point" &&
+    node.selection.id === `achievement:${selection.id}:headline`
+  ) {
+    return true;
+  }
   if (node.selection.kind !== selection.kind) return false;
   if (node.selection.kind === "section" && selection.kind === "section") {
     return node.selection.key === selection.key;
@@ -406,14 +762,15 @@ function Row({
     <div className={cn(depth === 0 && "border-b border-n92 py-1 last:border-b-0")}>
       <div
         data-content-row={node.key}
+        data-content-selected={selected ? "true" : undefined}
         onPointerDown={(event) => {
           if (!draggable) return;
           if ((event.target as HTMLElement).closest("[data-no-drag]")) return;
           onDragStart(node, group, event);
         }}
         className={cn(
-          "group/row relative flex h-7 items-center gap-0.5 pr-1.5",
-          selected ? "bg-sel" : "hover:bg-n95",
+          "group/row relative flex h-7 items-center gap-0.5 pr-1.5 transition-colors data-[selection-flash=true]:bg-brand/15",
+          selected ? "font-medium" : "hover:bg-n95",
           draggable && "cursor-grab active:cursor-grabbing",
           dragging && "opacity-40",
         )}
@@ -542,7 +899,7 @@ function RowMenu({
   );
 }
 
-function AddMenu({ addable }: { addable: AddableSection[] }) {
+function AddMenu({ addable, onAddCustomSection }: { addable: AddableSection[]; onAddCustomSection: () => void }) {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
@@ -550,7 +907,7 @@ function AddMenu({ addable }: { addable: AddableSection[] }) {
           type="button"
           aria-label="Add a section"
           title="Add a section"
-          disabled={!addable.length}
+          disabled={!addable.length && !onAddCustomSection}
           className="grid size-6 place-items-center rounded-[5px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45 disabled:pointer-events-none disabled:opacity-35"
         >
           <Plus className="size-3.5" aria-hidden="true" />
@@ -571,6 +928,10 @@ function AddMenu({ addable }: { addable: AddableSection[] }) {
               {entry.title}
             </DropdownMenu.Item>
           ))}
+          {addable.length ? <div className="my-1 h-px bg-n92" /> : null}
+          <DropdownMenu.Item onSelect={onAddCustomSection} className="flex h-8 cursor-default items-center gap-1.5 rounded-[6px] px-2 text-[10.5px] text-content outline-none hover:bg-n95 focus:bg-n95">
+            <Plus className="size-3.5 text-n35" />Add custom section
+          </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

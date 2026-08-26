@@ -35,13 +35,13 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
     : "/compose";
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center px-6 py-16">
+    <main className="marketing-site flex min-h-dvh flex-col items-center justify-center px-6 py-16">
       <Link href="/" className="mb-8">
         <Mark />
       </Link>
 
       <div className="w-full max-w-[380px] rounded-card border border-line bg-paper p-7 shadow-card">
-        <h1 className="text-[22px]">Sign in to Folio</h1>
+        <h1 className="text-[22px]">Sign in to Northstar</h1>
         <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
           Your Career Vault is waiting.
         </p>

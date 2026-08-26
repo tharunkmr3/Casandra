@@ -35,7 +35,7 @@ export async function AppHeader() {
 
         <div className="ml-auto flex items-center gap-3">
           <span className="hidden text-[12.5px] text-faint sm:block">
-            folio.app/r/{profile?.handle}
+            nsthq.com/r/{profile?.handle}
           </span>
           <form action={signOut}>
             <Button variant="ghost" size="sm" type="submit">

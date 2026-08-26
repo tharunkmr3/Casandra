@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowDownAZ, CalendarDays, Check, ChevronsUpDown, Clock3, CreditCard, GripVertical, Home, IdCard, ListFilter, LogOut, PanelLeft, Search, SquarePen, UserRound, Trash2, X } from "lucide-react";
+import { ArrowDownAZ, CalendarDays, Check, ChevronsUpDown, Clock3, CreditCard, GripVertical, Home, IdCard, ListFilter, LogOut, PanelLeft, Plus, Search, SquarePen, UserRound, Trash2, X } from "lucide-react";
 import type { ScoredAchievement } from "@/lib/engine/compose";
 import type { AccountIdentity, ComposedResume, Profile, ProfileSummary, Resume, Vault } from "@/lib/types";
 import { cn, resumeLabel } from "@/lib/utils";
@@ -17,6 +17,8 @@ import { NewResumeDialog } from "./new-resume-dialog";
 import { ProfileModal } from "./profile-modal";
 import { CompanyMark } from "./company-mark";
 import { FitScoreDonut } from "./fit-score-donut";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { CreateProfileModal } from "./create-profile-modal";
 
 const TARGET_EDITOR_COLUMNS = "grid grid-cols-[120px_minmax(0,1fr)] items-start gap-4";
 const TARGET_EDITOR_VALUE_PADDING = "px-2.5";
@@ -100,22 +102,8 @@ export function TargetPanel({ account, profiles, activeProfile, vault, resume, r
     return () => window.removeEventListener("open-target-editor", open);
   }, []);
   const currentIndex = orderedResumes.findIndex((item) => item.id === resume.id);
-  const [query, setQuery] = useState("");
-  const needle = query.trim().toLowerCase();
-  const matchesQuery = (name: string, targetRole: string) =>
-    !needle || name.toLowerCase().includes(needle) || targetRole.toLowerCase().includes(needle);
-  // The slices stay anchored to the unfiltered indices — the current resume's
-  // card sits physically between them — so filtering only ever thins each side
-  // out. Dropping the current resume from view can therefore never make the
-  // resumes above it fall below it.
-  const beforeCurrent = (currentIndex > 0 ? orderedResumes.slice(0, currentIndex) : [])
-    .filter((item) => matchesQuery(resumeLabel(item), item.target_role));
-  const afterCurrent = (currentIndex >= 0 && currentIndex < orderedResumes.length - 1 ? orderedResumes.slice(currentIndex + 1) : [])
-    .filter((item) => matchesQuery(resumeLabel(item), item.target_role));
-  // The current card renders the live, still-uncommitted role, so it is matched
-  // against what the user can actually read rather than the saved row.
-  const currentMatches = matchesQuery(resumeLabel(resume), role);
-  const noMatches = Boolean(needle) && !currentMatches && !beforeCurrent.length && !afterCurrent.length;
+  const beforeCurrent = currentIndex > 0 ? orderedResumes.slice(0, currentIndex) : [];
+  const afterCurrent = currentIndex >= 0 && currentIndex < orderedResumes.length - 1 ? orderedResumes.slice(currentIndex + 1) : [];
   const deleteButton = (item: Resume) => {
     const name = resumeLabel(item);
     return <button type="button" aria-label={`Delete resume for ${name}`} title={`Delete ${name}`} onClick={(event) => { event.preventDefault(); event.stopPropagation(); if (navigationTimer.current) clearTimeout(navigationTimer.current); setDeleteError(null); setResumeToDelete(item); }} className="absolute right-1 top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-[5px] text-n35 opacity-0 outline-none transition-colors hover:bg-white/70 hover:text-content focus-visible:bg-white/70 focus-visible:text-content focus-visible:ring-2 focus-visible:ring-brand/35 group-hover:opacity-100 group-focus-within:opacity-100">
@@ -195,6 +183,7 @@ export function TargetPanel({ account, profiles, activeProfile, vault, resume, r
               <button type="button" onClick={onShowAll} aria-label="Home" title="Home" className={cn(RAIL_ITEM, allView ? "bg-sel text-content" : RAIL_ITEM_IDLE)}>
                 <Home className="size-3.5" aria-hidden="true" />
               </button>
+              <ResumeSearchMenu resumes={orderedResumes} onOpenResume={onOpenResume} compact />
               <NewResumeDialog
                 profileId={activeProfile.id}
                 trigger={
@@ -229,6 +218,9 @@ export function TargetPanel({ account, profiles, activeProfile, vault, resume, r
                 </div>
               </TooltipProvider>
             </div>
+            <div className="mt-2 shrink-0 border-t border-n92 pt-2">
+              <ThemeToggle compact />
+            </div>
           </div>
         </div>
         {/* --- expanded ---------------------------------------------------- */}
@@ -244,7 +236,6 @@ export function TargetPanel({ account, profiles, activeProfile, vault, resume, r
               <button type="button" onClick={onShowAll} className={cn(SIDEBAR_ITEM, allView ? "bg-sel text-content" : SIDEBAR_ITEM_IDLE)}>
                 <Home className="size-3.5 text-n35" aria-hidden="true" />
                 <span>Home</span>
-                <span className="ml-auto rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] tabular-nums text-n35">{resumes.length}</span>
               </button>
               <NewResumeDialog
                 profileId={activeProfile.id}
@@ -264,23 +255,7 @@ export function TargetPanel({ account, profiles, activeProfile, vault, resume, r
                   </button>
                 }
               />
-            </div>
-            <div className="relative mt-2 shrink-0">
-              <Search className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-n35" aria-hidden="true" />
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setQuery(""); } }}
-                aria-label="Search resumes"
-                placeholder="Search resumes"
-                className="h-7 w-full rounded-[6px] border border-n92 bg-n98 pl-[26px] pr-[26px] text-[11px] text-content outline-none transition-colors placeholder:text-n80 hover:bg-n95 focus-visible:border-brand focus-visible:bg-n100 focus-visible:ring-2 focus-visible:ring-brand/45 [&::-webkit-search-cancel-button]:appearance-none"
-              />
-              {query ? (
-                <button type="button" onClick={() => setQuery("")} aria-label="Clear resume search" title="Clear search" className="absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-[5px] text-n35 outline-none transition-colors hover:bg-n92 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45">
-                  <X className="size-3" aria-hidden="true" />
-                </button>
-              ) : null}
+              <ResumeSearchMenu resumes={orderedResumes} onOpenResume={onOpenResume} />
             </div>
             <div className="mb-2 mt-4 flex shrink-0 items-center justify-between gap-2">
               <h2 className="text-[12px] font-medium">Resumes</h2>
@@ -320,21 +295,16 @@ export function TargetPanel({ account, profiles, activeProfile, vault, resume, r
               </DropdownMenu.Root>
             </div>
             <div className="-mx-0.5 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain px-0.5">
-              {noMatches ? (
-                <p role="status" className="px-2 py-3 text-[11px] leading-snug text-n35">No resumes match “{query.trim()}”.</p>
-              ) : null}
               {beforeCurrent.length ? <div className="space-y-0.5">{beforeCurrent.map(resumeNavigationCard)}</div> : null}
-              {currentMatches ? (
-                <div data-target-card className={cn("group relative w-full rounded-[6px] transition-colors", allView ? "hover:bg-n95 focus-within:bg-n95" : "bg-sel/55 hover:bg-sel/75 focus-within:bg-sel/75")}>
-                  <button type="button" onClick={() => onOpenResume(resume.id)} aria-current="page" aria-label={`Open current resume for ${resumeLabel(resume)}, ${role || "no target role"}`} className="w-full rounded-[6px] px-2 py-1.5 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand/45">
-                    <span className="flex h-5 items-center gap-2">
-                      <CompanyMark company={company} />
-                      <span className="flex min-w-0 flex-1 items-center gap-1.5"><span onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); openCompanyEditor(resume.id); }} className="min-w-0 truncate text-[11px] font-medium leading-tight text-content">{resumeLabel(resume)}</span><span title={role || "No target role"} aria-hidden="true" className="hidden max-w-[72px] shrink truncate text-[9px] leading-tight text-n35 group-hover:block group-focus-within:block">{role || "No target role"}</span></span>
-                    </span>
-                  </button>
-                  {deleteButton({ ...resume, target_company: company, target_role: role })}
-                </div>
-              ) : null}
+              <div data-target-card className={cn("group relative w-full rounded-[6px] transition-colors", allView ? "hover:bg-n95 focus-within:bg-n95" : "bg-sel/55 hover:bg-sel/75 focus-within:bg-sel/75")}>
+                <button type="button" onClick={() => onOpenResume(resume.id)} aria-current="page" aria-label={`Open current resume for ${resumeLabel(resume)}, ${role || "no target role"}`} className="w-full rounded-[6px] px-2 py-1.5 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand/45">
+                  <span className="flex h-5 items-center gap-2">
+                    <CompanyMark company={company} />
+                    <span className="flex min-w-0 flex-1 items-center gap-1.5"><span onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); openCompanyEditor(resume.id); }} className="min-w-0 truncate text-[11px] font-medium leading-tight text-content">{resumeLabel(resume)}</span><span title={role || "No target role"} aria-hidden="true" className="hidden max-w-[72px] shrink truncate text-[9px] leading-tight text-n35 group-hover:block group-focus-within:block">{role || "No target role"}</span></span>
+                  </span>
+                </button>
+                {deleteButton({ ...resume, target_company: company, target_role: role })}
+              </div>
               {afterCurrent.length ? (
                 <div className="mt-0.5 space-y-0.5" aria-label="Other resumes">
                   {afterCurrent.map(resumeNavigationCard)}
@@ -356,6 +326,7 @@ export function TargetPanel({ account, profiles, activeProfile, vault, resume, r
                   <span>Sign out</span>
                 </button>
               </form>
+              <ThemeToggle />
             </nav>
           </div>
         </div>
@@ -412,12 +383,76 @@ export function TargetPanel({ account, profiles, activeProfile, vault, resume, r
   );
 }
 
+/** A search command belongs in navigation, not as a field that displaces it. */
+function ResumeSearchMenu({ resumes, onOpenResume, compact = false }: {
+  resumes: Resume[];
+  onOpenResume: (id: string) => void;
+  compact?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const matches = resumes.filter((item) =>
+    !needle || `${resumeLabel(item)} ${item.target_role}`.toLowerCase().includes(needle),
+  );
+  const trigger = compact ? (
+    <button type="button" aria-label="Search resumes" className={cn(RAIL_ITEM, RAIL_ITEM_IDLE)}>
+      <Search className="size-3.5" aria-hidden="true" />
+    </button>
+  ) : (
+    <button type="button" className={cn(SIDEBAR_ITEM, SIDEBAR_ITEM_IDLE)}>
+      <Search className="size-3.5 text-n35" aria-hidden="true" />
+      <span>Search</span>
+    </button>
+  );
+
+  return (
+    <DropdownMenu.Root open={open} onOpenChange={(next) => { setOpen(next); if (!next) setQuery(""); }}>
+      {compact ? (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild><DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger></TooltipTrigger>
+            <TooltipContent side="right" className={RAIL_TOOLTIP}>Search resumes</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      ) : <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>}
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content side="right" align="start" sideOffset={8} className="z-[80] w-[250px] rounded-[9px] border border-n92 bg-n100 p-1.5 shadow-lift outline-none">
+          <div className="relative px-0.5 pb-1.5">
+            <Search className="pointer-events-none absolute left-2.5 top-[9px] size-3 text-n35" aria-hidden="true" />
+            <input autoFocus type="search" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } }} placeholder="Search resumes" aria-label="Search resumes" className="h-7 w-full rounded-[6px] border border-n92 bg-n95 pl-7 pr-2 text-[11px] text-content outline-none placeholder:text-n80 focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/45" />
+          </div>
+          <div className="max-h-[260px] overflow-y-auto overscroll-contain px-0.5">
+            {matches.length ? matches.map((item) => (
+              <DropdownMenu.Item key={item.id} onSelect={() => { onOpenResume(item.id); setOpen(false); }} className="flex h-8 cursor-pointer items-center gap-2 rounded-[6px] px-2 text-[10.5px] text-content outline-none data-[highlighted]:bg-n95">
+                <CompanyMark company={item.target_company || item.title || ""} />
+                <span className="min-w-0 flex-1 truncate">{resumeLabel(item)}</span>
+                {item.target_role ? <span className="max-w-[76px] truncate text-[9.5px] text-n35">{item.target_role}</span> : null}
+              </DropdownMenu.Item>
+            )) : <p className="px-2 py-3 text-[10.5px] text-n35">No resumes found.</p>}
+          </div>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
 /** Sits at the top of the sidebar so switching profiles is the first move available. */
-function ProfileMenu({ account, profiles, activeProfile, collapsed = false }: { account: AccountIdentity; profiles: ProfileSummary[]; activeProfile: Profile; collapsed?: boolean }) {
+export function ProfileMenu({ account, profiles, activeProfile, collapsed = false }: { account: AccountIdentity; profiles: ProfileSummary[]; activeProfile: Profile; collapsed?: boolean }) {
+  const [creatingProfile, setCreatingProfile] = useState(false);
+  const [switchingProfile, startProfileSwitch] = useTransition();
+  const selectProfile = (profileId: string) => {
+    const formData = new FormData();
+    formData.set("profile_id", profileId);
+    startProfileSwitch(async () => {
+      await switchProfile(formData);
+    });
+  };
   const displayName = activeProfile.full_name || account.name;
   const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "A";
   const avatar = <span className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-n92 text-[10px] font-semibold text-n25" style={account.avatarUrl ? { backgroundImage: `url(${account.avatarUrl})`, backgroundPosition: "center", backgroundSize: "cover" } : undefined}>{account.avatarUrl ? <span className="sr-only">Account avatar</span> : initials}</span>;
-  return <DropdownMenu.Root>
+  return <>
+    <DropdownMenu.Root>
     <DropdownMenu.Trigger asChild>
       {collapsed ? (
         <button type="button" aria-label={`Switch profile, currently ${displayName}`} title={`${displayName} — switch profile`} className={cn(RAIL_ITEM, "rounded-full hover:opacity-80")}>{avatar}</button>
@@ -433,9 +468,24 @@ function ProfileMenu({ account, profiles, activeProfile, collapsed = false }: { 
       <DropdownMenu.Label className="px-2 py-1.5"><span className="block truncate text-[11px] font-medium text-content">{account.name}</span><span className="block truncate text-[9.5px] text-n35">{account.email}</span></DropdownMenu.Label>
       <DropdownMenu.Separator className="my-1 h-px bg-n92" />
       <DropdownMenu.Label className="px-2 py-1 text-[9px] font-medium uppercase tracking-wide text-n35">Profiles</DropdownMenu.Label>
-      {profiles.map((profile) => <form key={profile.id} action={switchProfile}><input type="hidden" name="profile_id" value={profile.id} /><DropdownMenu.Item asChild><button type="submit" className="flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-left outline-none hover:bg-n95 focus:bg-n95"><span className="min-w-0 flex-1 truncate text-[11px] text-content">{profile.full_name || profile.handle}</span><Check className={cn("size-3.5", profile.id === activeProfile.id ? "opacity-100" : "opacity-0")} aria-hidden="true" /><span className="sr-only">{profile.id === activeProfile.id ? "Current profile" : "Switch profile"}</span></button></DropdownMenu.Item></form>)}
+      {profiles.map((profile) => (
+        <DropdownMenu.Item
+          key={profile.id}
+          disabled={switchingProfile}
+          onSelect={() => selectProfile(profile.id)}
+          className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-[6px] px-2 text-left outline-none hover:bg-n95 focus:bg-n95 data-[disabled]:cursor-wait data-[disabled]:opacity-60"
+        >
+          <span className="min-w-0 flex-1 truncate text-[11px] text-content">{profile.full_name || profile.handle}</span>
+          <Check className={cn("size-3.5", profile.id === activeProfile.id ? "opacity-100" : "opacity-0")} aria-hidden="true" />
+          <span className="sr-only">{profile.id === activeProfile.id ? "Current profile" : "Switch profile"}</span>
+        </DropdownMenu.Item>
+      ))}
+      <DropdownMenu.Separator className="my-1 h-px bg-n92" />
+      <DropdownMenu.Item onSelect={() => setCreatingProfile(true)} className="flex h-8 cursor-pointer items-center gap-2 rounded-[6px] px-2 text-[11px] font-medium text-content outline-none hover:bg-n95 focus:bg-n95"><Plus className="size-3.5 text-n35" aria-hidden="true" /><span>Add profile</span></DropdownMenu.Item>
     </DropdownMenu.Content></DropdownMenu.Portal>
-  </DropdownMenu.Root>;
+    </DropdownMenu.Root>
+    <CreateProfileModal open={creatingProfile} onOpenChange={setCreatingProfile} />
+  </>;
 }
 
 function TargetValueField({ label, value, onCommit, multiline = false, initialEditing = false }: { label: string; value: string; onCommit: (value: string) => void; multiline?: boolean; initialEditing?: boolean }) {

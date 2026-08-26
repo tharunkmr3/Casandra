@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -13,6 +14,7 @@ import {
 import { Mark } from "@/components/mark";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { HomeHeader } from "@/components/marketing/home-header";
 import { LiveDemo } from "@/components/marketing/live-demo";
 import {
   EditorVisual,
@@ -33,12 +35,12 @@ const BEHAVIOR_TINTS: Record<string, { chip: string; dot: string }> = {
 
 export default function Landing() {
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="marketing-site flex min-h-dvh flex-col">
       {/* ================= nav ================= */}
-      <header className="sticky top-0 z-50 px-4 pt-4">
-        <nav className="mx-auto flex h-14 w-full max-w-[1080px] items-center gap-6 rounded-pill border border-line bg-paper/90 px-5 shadow-card backdrop-blur-md">
+      <HomeHeader>
+        <nav className="mx-auto flex h-16 w-full max-w-[1120px] items-center gap-7 px-5">
           <Link href="/">
-            <Mark />
+            <Mark className="[&_img]:h-[18px]" />
           </Link>
 
           <div className="hidden items-center gap-1 md:flex">
@@ -49,78 +51,104 @@ export default function Landing() {
           </div>
 
           <div className="ml-auto flex items-center gap-2">
-            <Button variant="ghost" size="sm" asChild>
+            <Button variant="ghost" size="sm" className="home-header-login" asChild>
               <Link href="/sign-in">Log in</Link>
             </Button>
-            <Button size="sm" asChild>
+            <Button size="sm" className="home-header-start" asChild>
               <Link href="/sign-in">Start free</Link>
             </Button>
           </div>
         </nav>
-      </header>
+      </HomeHeader>
 
       <main className="flex-1">
         {/* ================= hero ================= */}
-        <section className="relative overflow-hidden px-5 pt-20 pb-14 text-center sm:pt-24">
-          {/* soft colour behind the headline */}
+        <section
+          id="home-hero"
+          className="relative overflow-hidden px-5 pb-16 pt-28 text-center sm:pt-32"
+        >
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[560px]"
+            className="pointer-events-none absolute inset-0 z-0 bg-cover bg-center"
+            style={{
+              backgroundImage: "url('/images/mesh_bg.avif')",
+            }}
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 z-0"
             style={{
               background:
-                "radial-gradient(58% 52% at 50% 0%, #dbe8ff 0%, rgba(219,232,255,0) 72%), " +
-                "radial-gradient(34% 40% at 84% 10%, #fbdcea 0%, rgba(251,220,234,0) 72%), " +
-                "radial-gradient(32% 38% at 14% 14%, #d5f2e2 0%, rgba(213,242,226,0) 72%)",
+                "linear-gradient(180deg, rgba(1, 37, 29, 0.08) 0%, rgba(1, 37, 29, 0.24) 56%, var(--color-canvas) 100%)",
             }}
           />
 
           <div className="relative z-10">
+            <Badge
+              variant="accent"
+              size="md"
+              className="mb-6 border border-white/20 bg-white/10 text-white shadow-sm backdrop-blur-md"
+            >
+              <Sparkles className="size-3" />
+              One vault. A different resume for every role.
+            </Badge>
 
-          <Badge variant="accent" size="md" className="mb-6">
-            <Sparkles className="size-3" />
-            One vault. A different resume for every role.
-          </Badge>
+            <h1 className="mx-auto max-w-[16ch] text-[clamp(2.6rem,7vw,4.5rem)] text-white">
+              Your career, beautifully presented
+            </h1>
 
-          <h1 className="mx-auto max-w-[16ch] text-[clamp(2.6rem,7vw,4.5rem)]">
-            Your career, beautifully presented
-          </h1>
+            <p className="mx-auto mt-5 max-w-[54ch] text-[16px] leading-relaxed text-white/80 sm:text-[17px]">
+              Northstar keeps every achievement, metric and project in one Career
+              Vault, then composes the strongest resume for the specific job
+              you&rsquo;re applying to. Immaculate for people. Boring for parsers.
+            </p>
 
-          <p className="mx-auto mt-5 max-w-[54ch] text-[16px] leading-relaxed text-muted sm:text-[17px]">
-            Folio keeps every achievement, metric and project in one Career
-            Vault, then composes the strongest resume for the specific job
-            you&rsquo;re applying to. Immaculate for people. Boring for parsers.
-          </p>
-
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Button size="lg" asChild>
-              <Link href="/sign-in">
-                Build my Folio
-                <ArrowRight className="size-4" />
-              </Link>
-            </Button>
-            <Button variant="secondary" size="lg" asChild>
-              <a href="#how">See it compose</a>
-            </Button>
-          </div>
-
-          {/* colour-chip capability row, in the spirit of Acctual's fee row */}
-          <div className="mt-9 flex flex-wrap items-center justify-center gap-x-7 gap-y-3">
-            {[
-              ["Five layout behaviors", "text-blue-ink", "bg-blue-wash"],
-              ["Two layers, one source", "text-lilac-ink", "bg-lilac-wash"],
-              ["Layout, never content", "text-mint-ink", "bg-mint-wash"],
-            ].map(([label, ink, wash]) => (
-              <span
-                key={label}
-                className={cn("inline-flex items-center gap-2 text-[13.5px] font-medium", ink)}
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <Button size="lg" className="bg-white text-ink hover:bg-white/90" asChild>
+                <Link href="/sign-in">
+                  Build with Northstar
+                  <ArrowRight className="size-4" />
+                </Link>
+              </Button>
+              <Button
+                variant="secondary"
+                size="lg"
+                className="border-white/25 bg-white/10 text-white hover:bg-white/15"
+                asChild
               >
-                <span className={cn("grid size-5 place-items-center rounded-pill", wash)}>
-                  <Check className="size-3" />
+                <a href="#how">See it compose</a>
+              </Button>
+            </div>
+
+            {/* colour-chip capability row, in the spirit of Acctual's fee row */}
+            <div className="mt-9 flex flex-wrap items-center justify-center gap-x-7 gap-y-3">
+              {["Five layout behaviors", "Two layers, one source", "Layout, never content"].map((label) => (
+                <span
+                  key={label}
+                  className="inline-flex items-center gap-2 text-[13.5px] font-medium text-white/85"
+                >
+                  <span className="grid size-5 place-items-center rounded-pill bg-white/10">
+                    <Check className="size-3" />
+                  </span>
+                  {label}
                 </span>
-                {label}
-              </span>
-            ))}
-          </div>
+              ))}
+            </div>
+
+            <div className="relative mx-auto mt-14 w-full max-w-[1180px] sm:mt-16">
+              <div className="overflow-hidden rounded-card border border-white/20 bg-paper shadow-[0_32px_100px_rgba(1,25,20,0.42)]">
+                <Image
+                  src="/images/appscreenshot.png"
+                  alt="Northstar resume editor showing career content beside a live resume preview"
+                  width={2150}
+                  height={1488}
+                  priority
+                  unoptimized
+                  sizes="(max-width: 640px) calc(100vw - 40px), (max-width: 1280px) calc(100vw - 40px), 1180px"
+                  className="h-auto w-full"
+                />
+              </div>
+            </div>
           </div>
         </section>
 
@@ -139,7 +167,7 @@ export default function Landing() {
               better question is what your career can actually prove.&rdquo;
             </blockquote>
             <figcaption className="mt-5 text-[13px] text-faint">
-              The idea Folio is built on
+              The idea Northstar is built on
             </figcaption>
           </figure>
         </section>
@@ -165,7 +193,7 @@ export default function Landing() {
                 tint="lilac"
                 icon={<Target className="size-4" />}
                 title="Targeted selection"
-                body="Paste a posting. Folio ranks your evidence against it and shows you exactly why each line earned its spot."
+                body="Paste a posting. Northstar ranks your evidence against it and shows you exactly why each line earned its spot."
               />
               <FeatureCard
                 tint="pink"
@@ -223,7 +251,7 @@ export default function Landing() {
                 <Check className="size-4 text-mint-ink" />
               </span>
               <p className="text-[14.5px] leading-relaxed text-mint-ink">
-                <strong className="font-semibold">Folio takes the other route.</strong>{" "}
+                <strong className="font-semibold">Northstar takes the other route.</strong>{" "}
                 Write your career down once as evidence, and let every
                 application compose itself from that — beautiful for the person
                 reading it, plain for the machine parsing it.
@@ -248,7 +276,7 @@ export default function Landing() {
               tint="pink"
               kicker="The career editor"
               title="Not “improve this bullet with AI”"
-              body="Vague work becomes credible evidence by being interrogated, not reworded. Impact, ownership, scope and timeframe are separate fields — so Folio knows exactly which one your claim is missing, and asks for it."
+              body="Vague work becomes credible evidence by being interrogated, not reworded. Impact, ownership, scope and timeframe are separate fields — so Northstar knows exactly which one your claim is missing, and asks for it."
               visual={<EditorVisual />}
             />
 
@@ -333,7 +361,7 @@ export default function Landing() {
                 tint="blue"
                 icon={<Link2 className="size-4" />}
                 title="The human layer"
-                sub="folio.app/r/you/stripe"
+                sub="nsthq.com/r/you/stripe"
                 points={[
                   "An immaculate one-page resume, first impression intact.",
                   "Reads identically to the PDF — no surprises between the two.",
@@ -371,7 +399,7 @@ export default function Landing() {
               {[
                 [
                   "Will a fancy resume break the ATS?",
-                  "That worry is the reason Folio has two layers. The download is a single column of plain semantic text — real headings, real list items, no tables, no text boxes, no images of text. The interactive version only exists on the share link, where a human is reading it.",
+                  "That worry is the reason Northstar has two layers. The download is a single column of plain semantic text — real headings, real list items, no tables, no text boxes, no images of text. The interactive version only exists on the share link, where a human is reading it.",
                 ],
                 [
                   "Is this just an AI resume writer?",
@@ -379,11 +407,11 @@ export default function Landing() {
                 ],
                 [
                   "What makes the Career Vault different from a master resume?",
-                  "A master resume is still prose you copy from. The vault stores each achievement as fields — impact, baseline, reach, ownership, team size, timeframe, tags. That is what lets Folio rank it against a specific posting and recompile it differently for every application.",
+                  "A master resume is still prose you copy from. The vault stores each achievement as fields — impact, baseline, reach, ownership, team size, timeframe, tags. That is what lets Northstar rank it against a specific posting and recompile it differently for every application.",
                 ],
                 [
                   "Do I have to write everything up front?",
-                  "No. Add one achievement and Folio will tell you what it is missing and what each answer is worth. The vault gets stronger as you use it, which is the point — it is meant to outlast any single job search.",
+                  "No. Add one achievement and Northstar will tell you what it is missing and what each answer is worth. The vault gets stronger as you use it, which is the point — it is meant to outlast any single job search.",
                 ],
                 [
                   "What happens to a link after I edit my resume?",
@@ -463,13 +491,13 @@ export default function Landing() {
           />
           <FooterCol
             title="Example"
-            links={[["A published Folio", "/r/tharun/stripe"]]}
+            links={[["A published resume", "/r/tharun/stripe"]]}
           />
         </div>
 
         <div className="mx-auto mt-12 flex w-full max-w-[1080px] flex-wrap items-center gap-3 border-t border-line pt-6">
           <p className="text-[12.5px] text-faint">
-            © {new Date().getFullYear()} Folio
+            © {new Date().getFullYear()} Northstar
           </p>
           <p className="ml-auto text-[12.5px] text-faint">
             Your career, beautifully presented.
@@ -486,7 +514,7 @@ function NavItem({ href, children }: { href: string; children: React.ReactNode }
   return (
     <a
       href={href}
-      className="rounded-pill px-3 py-1.5 text-[13.5px] text-muted transition-colors hover:bg-sunken hover:text-ink"
+      className="home-header-nav rounded-pill px-3 py-1.5 text-[13.5px] text-muted transition-colors hover:bg-sunken hover:text-ink"
     >
       {children}
     </a>

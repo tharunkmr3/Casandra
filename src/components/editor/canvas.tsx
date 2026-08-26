@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Plus } from "lucide-react";
 import { ResumeDocument, type CanvasApi } from "@/components/resume-document";
 import { usePageFlow } from "./use-page-flow";
 import type { Page } from "@/lib/engine/paginate";
@@ -9,8 +8,8 @@ import { Toolbar, type ToolId } from "./toolbar";
 import { resolveEscape } from "./canvas-selection";
 import type { Templates } from "@/lib/templates";
 import type { ComposedResume } from "@/lib/types";
-import { CompanyMark } from "./company-mark";
 import { PANEL_HEADER } from "./editor-ui";
+import { ShareMenu } from "./share-menu";
 import { cn } from "@/lib/utils";
 import { FitScoreDonut } from "./fit-score-donut";
 
@@ -39,6 +38,12 @@ const HEADER_TO_PAGE = 26;
 const FOCUS_MARGIN = 48;
 const OVERVIEW_MARGIN = 72;
 const VIEWPORT_PAD = 44;
+const PAGE_FLOW_ROUNDING: Record<Templates["doc"], number> = {
+  "swiss-grid": 10,
+  "editorial-index": 28,
+  ledger: 0,
+  "atelier-columns": 0,
+};
 
 const MIN_SCALE = 0.06;
 const MAX_SCALE = 2;
@@ -59,7 +64,7 @@ type RowMetrics = {
   height: number;
   pageLeft: number;
   pageWidth: number;
-  /** Right edge of the last real page, excluding the add-page placeholder. */
+  /** Right edge of the last content-generated page. */
   pagesRight: number;
 };
 type Metrics = { worldW: number; worldH: number; rows: Record<string, RowMetrics> };
@@ -71,7 +76,6 @@ type CanvasDoc = {
   title: string;
   doc: ComposedResume;
   templates: Templates;
-  pageCount?: number;
 };
 
 const EMPTY_METRICS: Metrics = { worldW: 1, worldH: 1, rows: {} };
@@ -106,9 +110,8 @@ const rowBounds = (metrics: Metrics, id: string): Bounds | null => {
 /**
  * Keeps the camera over `bounds` and no further. Along an axis where the
  * bounded region is smaller than the viewport there is nothing to pan, so the
- * region is pinned instead — centred vertically, and to the leading edge
- * horizontally, because a left-aligned wall of documents reads as a shelf
- * while a centred one drifts as you add resumes.
+ * region is pinned instead. The overview stays leading-aligned like a shelf;
+ * a focused resume is centred like the document it is.
  */
 const clampCamera = (
   camera: Camera,
@@ -116,6 +119,7 @@ const clampCamera = (
   vw: number,
   vh: number,
   pad = VIEWPORT_PAD,
+  centerSmallX = false,
 ): Camera => {
   const k = Math.min(MAX_SCALE, Math.max(MIN_SCALE, camera.k));
   const w = (bounds.right - bounds.left) * k;
@@ -123,7 +127,7 @@ const clampCamera = (
   const originX = -bounds.left * k;
   const originY = -bounds.top * k;
   const x = w + pad * 2 <= vw
-    ? originX + pad
+    ? originX + (centerSmallX ? (vw - w) / 2 : pad)
     : Math.min(originX + pad, Math.max(originX + vw - w - pad, camera.x));
   const y = h + pad * 2 <= vh
     ? originY + (vh - h) / 2
@@ -141,10 +145,10 @@ export function Canvas({
   allView = false,
   onAllView,
   onResumeTitle,
-  onAddPage,
   resumeId,
   onOpenResume,
   onReorderResumes,
+  publicUrl,
   tool,
   onTool,
   toolbar,
@@ -158,10 +162,10 @@ export function Canvas({
   allView?: boolean;
   onAllView?: () => void;
   onResumeTitle?: (id: string, title: string) => void;
-  onAddPage?: (id: string) => void;
   resumeId?: string;
   onOpenResume?: (id: string) => void;
   onReorderResumes?: (ids: string[]) => void;
+  publicUrl: string;
   tool: ToolId;
   onTool: (tool: ToolId) => void;
   /** Everything the toolbar needs that only the editor knows. */
@@ -177,27 +181,105 @@ export function Canvas({
   const animatingRef = useRef(false);
 
   const [scale, setScale] = useState(0.3);
+  const [zoomEditing, setZoomEditing] = useState(false);
+  const [zoomDraft, setZoomDraft] = useState("30");
   const [pagesById, setPagesById] = useState<Record<string, Page[]>>({});
   // Which resume is selected as a whole. Only meaningful zoomed out, where a
   // row reads as a section rather than as the document you are working in.
   const [selectedSection, setSelectedSection] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; index: number } | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const floatingToolbarRef = useRef<HTMLDivElement>(null);
+  const [floatingToolbarPosition, setFloatingToolbarPosition] = useState<{
+    left: number;
+    top: number;
+    placement: "above" | "below";
+  } | null>(null);
+  const floatingToolbarContextRef = useRef({
+    selected: canvas.selected,
+    selectedIds: canvas.selectedIds,
+    overview: allView,
+  });
+  const floatingToolbarFrameRef = useRef<number | null>(null);
 
   const documents = allDocuments?.length
     ? allDocuments
-    : [{ id: resumeId ?? "current", title: doc.target.company, doc, templates, pageCount: 1 }];
+    : [{ id: resumeId ?? "current", title: doc.target.company, doc, templates }];
   const activeId = resumeId ?? documents[0].id;
   const overview = allView;
   const activeTitle = documents.find((item) => item.id === activeId)?.title
     ?? doc.target.company
     ?? "Untitled resume";
+  const floatingToolbarAvailable = Boolean(
+    toolbar.link ||
+    toolbar.format ||
+    toolbar.onCopy ||
+    toolbar.onPaste ||
+    toolbar.onDuplicate ||
+    toolbar.onDelete ||
+    toolbar.onHide ||
+    toolbar.onMoveUp ||
+    toolbar.onMoveDown
+  );
 
   /* Text is written where it is read, so the document stays editable in place.
      What the canvas will not do is reshape itself — no grips, no handles, no
      insertion points — because structure and geometry are managed in the
      panels, and that is what keeps a designed template in shape. */
   const editableCanvas: CanvasApi = { ...canvas, layoutLocked: true, tool };
+
+  const syncFloatingToolbar = useCallback(() => {
+    if (floatingToolbarFrameRef.current !== null) {
+      cancelAnimationFrame(floatingToolbarFrameRef.current);
+      floatingToolbarFrameRef.current = null;
+    }
+    const viewport = viewportRef.current;
+    const stage = stageRef.current;
+    const toolbarElement = floatingToolbarRef.current;
+    const context = floatingToolbarContextRef.current;
+    const selectedIds = context.selectedIds?.length
+      ? context.selectedIds
+      : context.selected
+        ? [context.selected]
+        : [];
+    if (!viewport || !stage || !toolbarElement || context.overview || !selectedIds.length) {
+      setFloatingToolbarPosition(null);
+      return;
+    }
+    floatingToolbarFrameRef.current = requestAnimationFrame(() => {
+      floatingToolbarFrameRef.current = null;
+      const viewportRect = viewport.getBoundingClientRect();
+      const activeRow = stage.querySelector<HTMLElement>(
+        `[data-canvas-row="${CSS.escape(activeId)}"]`,
+      );
+      const rects = selectedIds
+        .map((id) => activeRow?.querySelector<HTMLElement>(`[data-canvas-id="${CSS.escape(id)}"]`)?.getBoundingClientRect())
+        .filter((rect): rect is DOMRect => Boolean(rect))
+        .filter((rect) => rect.bottom > viewportRect.top && rect.top < viewportRect.bottom && rect.right > viewportRect.left && rect.left < viewportRect.right);
+      if (!rects.length) {
+        setFloatingToolbarPosition(null);
+        return;
+      }
+      const target = rects.reduce((bounds, rect) => ({
+        left: Math.min(bounds.left, rect.left),
+        right: Math.max(bounds.right, rect.right),
+        top: Math.min(bounds.top, rect.top),
+        bottom: Math.max(bounds.bottom, rect.bottom),
+      }), { left: rects[0].left, right: rects[0].right, top: rects[0].top, bottom: rects[0].bottom });
+      const toolbarRect = toolbarElement.getBoundingClientRect();
+      const halfWidth = toolbarRect.width / 2;
+      const left = Math.min(
+        viewportRect.width - halfWidth - 10,
+        Math.max(halfWidth + 10, (target.left + target.right) / 2 - viewportRect.left),
+      );
+      const roomAbove = target.top - viewportRect.top;
+      const placement = roomAbove >= toolbarRect.height + 18 ? "above" : "below";
+      const top = placement === "above"
+        ? target.top - viewportRect.top - 10
+        : target.bottom - viewportRect.top + 10;
+      setFloatingToolbarPosition({ left, top, placement });
+    });
+  }, [activeId]);
 
   /* ---------------------------------------------------------------- camera */
 
@@ -208,6 +290,37 @@ export function Canvas({
     stage.style.transition = animated ? `transform ${ms}ms ${EASE}` : "none";
     stage.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${k})`;
     stage.style.setProperty("--inv-k", String(1 / k));
+    syncFloatingToolbar();
+  }, [syncFloatingToolbar]);
+
+  useLayoutEffect(() => {
+    floatingToolbarContextRef.current = {
+      selected: canvas.selected,
+      selectedIds: canvas.selectedIds,
+      overview,
+    };
+    syncFloatingToolbar();
+  }, [canvas.selected, canvas.selectedIds, overview, syncFloatingToolbar]);
+
+  useLayoutEffect(() => {
+    syncFloatingToolbar();
+    const viewport = viewportRef.current;
+    const toolbarElement = floatingToolbarRef.current;
+    if (!viewport || !toolbarElement) return;
+    const observer = new ResizeObserver(syncFloatingToolbar);
+    observer.observe(viewport);
+    observer.observe(toolbarElement);
+    window.addEventListener("resize", syncFloatingToolbar);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", syncFloatingToolbar);
+    };
+  }, [syncFloatingToolbar, toolbar.selectionLabel, canvas.selected]);
+
+  useEffect(() => () => {
+    if (floatingToolbarFrameRef.current !== null) {
+      cancelAnimationFrame(floatingToolbarFrameRef.current);
+    }
   }, []);
 
   const measure = useCallback(() => {
@@ -259,6 +372,8 @@ export function Canvas({
       bounds,
       vw,
       vh,
+      VIEWPORT_PAD,
+      true,
     );
   }, [overviewCamera]);
 
@@ -271,7 +386,14 @@ export function Canvas({
   const moveCamera = useCallback((next: Camera, animated: boolean, ms = ZOOM_MS) => {
     const { vw, vh } = viewportSize();
     const overviewPad = intentRef.current.mode === "overview" ? OVERVIEW_MARGIN : VIEWPORT_PAD;
-    cameraRef.current = clampCamera(next, activeBounds(metricsRef.current), vw, vh, overviewPad);
+    cameraRef.current = clampCamera(
+      next,
+      activeBounds(metricsRef.current),
+      vw,
+      vh,
+      overviewPad,
+      intentRef.current.mode === "focus",
+    );
     applyCamera(animated, ms);
     setScale(cameraRef.current.k);
     if (animationTimer.current) clearTimeout(animationTimer.current);
@@ -284,6 +406,31 @@ export function Canvas({
     }
   }, [applyCamera, activeBounds]);
 
+  const setZoomPercent = useCallback((percent: number) => {
+    if (!Number.isFinite(percent)) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const camera = cameraRef.current;
+    const k = Math.min(MAX_SCALE, Math.max(MIN_SCALE, percent / 100));
+    const px = viewport.clientWidth / 2;
+    const py = viewport.clientHeight / 2;
+    intentRef.current = { ...intentRef.current, panned: true };
+    moveCamera(
+      {
+        k,
+        x: px - ((px - camera.x) / camera.k) * k,
+        y: py - ((py - camera.y) / camera.k) * k,
+      },
+      false,
+    );
+  }, [moveCamera]);
+
+  const finishZoomEdit = useCallback(() => {
+    const next = Number.parseFloat(zoomDraft);
+    if (Number.isFinite(next)) setZoomPercent(next);
+    setZoomEditing(false);
+  }, [setZoomPercent, zoomDraft]);
+
   const cameraFor = useCallback((intent: Intent, metrics: Metrics) =>
     intent.mode === "overview" ? overviewCamera(metrics) : focusCamera(metrics, intent.id),
   [overviewCamera, focusCamera]);
@@ -291,7 +438,7 @@ export function Canvas({
   /**
    * The one entry point every zoom request goes through. It records the intent
    * as well as the camera, because the world keeps settling after the request:
-   * fonts arrive, documents grow, pages get added. Re-deriving from the intent
+   * fonts arrive and content creates more pages. Re-deriving from the intent
    * is what keeps the camera pinned to the resume it was aimed at.
    */
   const goTo = useCallback((mode: "overview" | "focus", id: string, animated: boolean) => {
@@ -327,7 +474,7 @@ export function Canvas({
   }, [allView, activeId, goTo]);
 
   /* --- the world keeps moving under the camera; follow it ---
-     A resume grows as it is edited, fonts land late, a page gets added. Unless
+     A resume grows as it is edited, fonts land late, or content adds a page. Unless
      the reader has taken over by panning, snap back onto the current intent so
      the focused document never drifts out from under the viewport. */
   const resync = useCallback(() => {
@@ -358,8 +505,8 @@ export function Canvas({
     return () => observer.disconnect();
   }, [resync]);
 
-  /* --- reordering or adding a page moves rows without resizing the world --- */
-  const worldSignature = documents.map((item) => `${item.id}:${item.pageCount ?? 1}`).join("|");
+  /* --- reordering documents moves rows without necessarily resizing the world --- */
+  const worldSignature = documents.map((item) => item.id).join("|");
   useEffect(() => {
     resync();
   }, [worldSignature, resync]);
@@ -399,7 +546,7 @@ export function Canvas({
     if (!viewport) return;
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target as HTMLElement | null;
-      if (!target?.closest(".print-doc")) return;
+      if (!target?.closest(".print-doc") || target.matches(".print-doc")) return;
       const view = viewport.getBoundingClientRect();
       const rect = target.getBoundingClientRect();
       const margin = 72;
@@ -526,30 +673,93 @@ export function Canvas({
         ) : (
           <>
             <span aria-hidden="true" className="text-n80">/</span>
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent("open-target-editor"))}
-              aria-label={`Open target editor for ${activeTitle}, ${doc.target.role || "no target role"}`}
-              title="Open target editor"
-              className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[6px] px-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand/45"
-            >
-              <CompanyMark company={doc.target.company} />
-              <span className="min-w-0 shrink-0 truncate text-[12px] font-semibold tracking-[-0.01em] text-content">{activeTitle}</span>
-              {doc.target.role ? (
-                <span className="min-w-0 truncate text-[11px] text-n35">{doc.target.role}</span>
-              ) : null}
-            </button>
+            <div className="flex h-9 min-w-0 flex-1 items-center px-2">
+              <div className="flex min-w-0 flex-col items-start justify-center leading-none">
+                <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                  <span className="min-w-0 shrink truncate text-[12px] font-semibold tracking-[-0.01em] text-content">{activeTitle}</span>
+                  {doc.target.role ? (
+                    <span className="min-w-0 truncate text-[10.5px] text-n35">{doc.target.role}</span>
+                  ) : null}
+                </span>
+              </div>
+            </div>
           </>
         )}
 
-        <div className="ml-auto flex shrink-0 items-center gap-3 pl-3">
+        <div className="ml-auto flex shrink-0 items-center gap-2 pl-3">
           {overview ? null : (
-            <span className="flex items-center gap-1.5 text-[11px] text-n35">
-              Score:
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("open-target-editor"))}
+              aria-label={`Open target editor. Fit score ${fitScore} out of 100 for ${activeTitle}`}
+              title="Open target editor"
+              className="flex h-7 items-center gap-1.5 rounded-[5px] px-1.5 text-[10.5px] text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45"
+            >
+              <span>Score</span>
               <FitScoreDonut score={fitScore} compact decorative />
-            </span>
+            </button>
           )}
-          <span className="text-[10.5px] tabular-nums text-n35">{Math.round(scale * 100)}%</span>
+          {!overview && toolbar.selectionLabel ? (
+            <span className="max-w-24 truncate text-[10.5px] text-n35">{toolbar.selectionLabel}</span>
+          ) : null}
+          {zoomEditing ? (
+            <label className="flex h-7 items-center rounded-[5px] border border-brand/55 bg-white px-1 focus-within:ring-2 focus-within:ring-brand/25">
+              <span className="sr-only">Zoom percentage</span>
+              <input
+                autoFocus
+                type="number"
+                min={Math.round(MIN_SCALE * 100)}
+                max={Math.round(MAX_SCALE * 100)}
+                step={1}
+                value={zoomDraft}
+                onFocus={(event) => event.currentTarget.select()}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setZoomDraft(next);
+                  const percent = Number.parseFloat(next);
+                  if (Number.isFinite(percent)) setZoomPercent(percent);
+                }}
+                onBlur={finishZoomEdit}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                    event.preventDefault();
+                    const current = Number.parseFloat(zoomDraft);
+                    const base = Number.isFinite(current) ? current : Math.round(scale * 100);
+                    const step = event.shiftKey ? 10 : 1;
+                    const next = Math.min(
+                      Math.round(MAX_SCALE * 100),
+                      Math.max(Math.round(MIN_SCALE * 100), base + (event.key === "ArrowUp" ? step : -step)),
+                    );
+                    setZoomDraft(String(next));
+                    setZoomPercent(next);
+                  } else if (event.key === "Enter") {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    setZoomDraft(String(Math.round(scale * 100)));
+                    setZoomEditing(false);
+                  }
+                }}
+                className="w-9 bg-transparent text-right text-[10.5px] tabular-nums text-content outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              />
+              <span aria-hidden="true" className="text-[10.5px] text-n35">%</span>
+            </label>
+          ) : (
+            <button
+              type="button"
+              aria-label={`Edit zoom, currently ${Math.round(scale * 100)} percent`}
+              title="Edit zoom percentage"
+              onClick={() => {
+                setZoomDraft(String(Math.round(scale * 100)));
+                setZoomEditing(true);
+              }}
+              className="h-7 rounded-[5px] px-1.5 text-[10.5px] tabular-nums text-n35 outline-none transition-colors hover:bg-n95 hover:text-content focus-visible:ring-2 focus-visible:ring-brand/45"
+            >
+              {Math.round(scale * 100)}%
+            </button>
+          )}
+          {overview ? null : <ShareMenu url={publicUrl} />}
         </div>
       </header>
 
@@ -560,6 +770,7 @@ export function Canvas({
             onTool={onTool}
             templates={templates}
             onTemplates={onTemplates}
+            variant="page"
             {...toolbar}
           />
         </div>
@@ -571,7 +782,21 @@ export function Canvas({
       data-canvas-view={overview ? "overview" : "focus"}
       onKeyDown={(event) => {
         const target = event.target as HTMLElement;
-        if (target.closest("input, textarea, select, [role='menu']")) return;
+        if (target.closest("input, textarea, select, button, a, [contenteditable='true'], [role='textbox'], [role='menu'], [role='slider']")) return;
+
+        if (
+          (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+          !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
+          canvas.selected
+        ) {
+          const moveSelection = event.key === "ArrowUp" ? toolbar.onMoveUp : toolbar.onMoveDown;
+          if (moveSelection) {
+            event.preventDefault();
+            event.stopPropagation();
+            moveSelection();
+            return;
+          }
+        }
 
         // Enter on a selected leaf starts typing, the way it does in every
         // canvas tool. The document owns the caret, so it is told rather than
@@ -609,6 +834,27 @@ export function Canvas({
         tool === "text" && "cursor-text",
       )}
     >
+      {!overview && floatingToolbarAvailable && toolbar.selectionLabel && canvas.selected ? <div
+        className="pointer-events-none absolute z-40 transition-opacity duration-150 ease-out motion-reduce:transition-none"
+        style={{
+          left: floatingToolbarPosition?.left ?? 0,
+          top: floatingToolbarPosition?.top ?? 0,
+          opacity: floatingToolbarPosition ? 1 : 0,
+          transform: floatingToolbarPosition?.placement === "above" ? "translate(-50%, -100%)" : "translate(-50%, 0)",
+        }}
+      >
+        <div ref={floatingToolbarRef} className="pointer-events-auto max-w-[calc(100vw-32px)] overflow-x-auto rounded-[14px] no-scrollbar">
+          <Toolbar
+            tool={tool}
+            onTool={onTool}
+            templates={templates}
+            onTemplates={onTemplates}
+            variant="floating"
+            {...toolbar}
+          />
+        </div>
+      </div> : null}
+
       {/* The measuring bay.
           Each document is rendered once here, unpaginated, at true physical
           size. It has to live outside the stage: `position: fixed` does not
@@ -648,7 +894,6 @@ export function Canvas({
             onSelectSection={() => setSelectedSection(item.id)}
             onOpen={() => openResume(item.id)}
             onTitle={onResumeTitle}
-            onAddPage={onAddPage}
             onHold={(event) => beginReorder(item.id, index, event)}
             dropBefore={dropIndex === index && drag !== null}
             dropAfter={dropIndex === documents.length && index === documents.length - 1 && drag !== null}
@@ -662,8 +907,9 @@ export function Canvas({
 }
 
 /* ==========================================================================
-   One resume in the world: a divider line with its title on the left, then
-   its pages laid out left to right.
+   One resume in the world: a divider line with its title on the left. The
+   overview keeps pages on a shelf; the focused edit view follows document
+   order from top to bottom.
    ========================================================================== */
 
 function ResumeRow({
@@ -680,7 +926,6 @@ function ResumeRow({
   onSelectSection,
   onOpen,
   onTitle,
-  onAddPage,
   onHold,
 }: {
   item: CanvasDoc;
@@ -698,7 +943,6 @@ function ResumeRow({
   onSelectSection: () => void;
   onOpen: () => void;
   onTitle?: (id: string, title: string) => void;
-  onAddPage?: (id: string) => void;
   onHold: (event: React.PointerEvent) => void;
 }) {
   const page = PAGE[item.doc.style?.pageSize ?? "a4"];
@@ -738,7 +982,7 @@ function ResumeRow({
         }}
       >
         <div
-          className={`pointer-events-none absolute inset-x-0 top-1/2 ${selected ? "bg-brand" : "bg-[#d4d4d9]"}`}
+          className={`pointer-events-none absolute inset-x-0 top-1/2 ${selected ? "bg-[var(--canvas-divider-selected)]" : "bg-[var(--canvas-divider)]"}`}
           style={{ height: `calc(${selected ? 2 : 1}px * var(--inv-k))` }}
         />
         {dropBefore ? (
@@ -770,7 +1014,11 @@ function ResumeRow({
         </div>
       </div>
 
-      <div data-canvas-pages className="flex items-start" style={{ gap: PAGE_GAP, marginTop: HEADER_TO_PAGE }}>
+      <div
+        data-canvas-pages
+        className={cn("flex", overview ? "flex-row items-start" : "flex-col items-center")}
+        style={{ gap: PAGE_GAP, marginTop: HEADER_TO_PAGE }}
+      >
         {sheets.map((sheet, sheetIndex) => (
           <div
             key={sheet?.index ?? "unpaginated"}
@@ -791,42 +1039,19 @@ function ResumeRow({
               templates={item.templates}
               canvas={canvas}
               page={sheet?.units}
-              className="rounded-[2px] shadow-page"
+              className="rounded-none shadow-page"
             />
             {overview ? (
               <button
                 type="button"
                 onClick={onOpen}
                 aria-label={sheetIndex === 0 ? `Open ${title}` : `Open ${title}, page ${sheetIndex + 1}`}
-                className="absolute inset-0 z-30 cursor-zoom-in rounded-[2px] outline-none ring-brand/50 transition-shadow hover:ring-2 focus-visible:ring-2"
+                className="absolute inset-0 z-30 cursor-zoom-in rounded-none outline-none ring-brand/50 transition-shadow hover:ring-2 focus-visible:ring-2"
               />
             ) : null}
           </div>
         ))}
 
-        {/* Deliberately blank sheets, for an appendix or a references page. */}
-        {Array.from({ length: Math.max(0, (item.pageCount ?? 1) - 1) }).map((_, blankIndex) => (
-          <div
-            key={`blank-${blankIndex}`}
-            aria-label={`Blank page ${blankIndex + 1}`}
-            className="no-print shrink-0 rounded-[2px] bg-white shadow-page"
-            style={{ width: page.width, height: page.height }}
-          />
-        ))}
-
-        <button
-          type="button"
-          onClick={() => onAddPage?.(item.id)}
-          aria-hidden={!overview}
-          tabIndex={overview ? 0 : -1}
-          className={`no-print flex shrink-0 flex-col items-center justify-center rounded-[2px] border-dashed border-[#b6b6bc] bg-white/25 text-n45 outline-none transition-[opacity,border-color,background-color,color] duration-300 hover:border-brand hover:bg-white/55 hover:text-brand focus-visible:border-brand ${overview ? "opacity-100" : "pointer-events-none opacity-0"}`}
-          style={{ width: page.width, height: page.height, borderWidth: "calc(1.5px * var(--inv-k))", gap: "calc(12px * var(--inv-k))" }}
-        >
-          <span className="grid place-items-center rounded-full border border-current" style={{ width: "calc(44px * var(--inv-k))", height: "calc(44px * var(--inv-k))", borderWidth: "calc(1px * var(--inv-k))" }}>
-            <Plus style={{ width: "calc(20px * var(--inv-k))", height: "calc(20px * var(--inv-k))" }} aria-hidden="true" />
-          </span>
-          <span className="font-medium" style={{ fontSize: "calc(12px * var(--inv-k))" }}>Add page</span>
-        </button>
       </div>
 
       {dropAfter ? (
@@ -852,10 +1077,16 @@ function PageFlowProbe({
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const page = PAGE[item.doc.style?.pageSize ?? "a4"];
+  const pagePaddingVertical = item.doc.style?.pagePaddingVertical ?? item.doc.style?.pagePadding ?? 48;
+  // The legal flow area is the sheet minus the same declared padding at its
+  // top and bottom. A small fixed allowance absorbs fractional line/chrome
+  // rounding; unlike the old extra padding band, it does not scale with the
+  // template margin or create a visibly larger footer.
   usePageFlow({
     hostRef,
-    usableHeight: page.height - (item.doc.style?.pagePadding ?? 48) * 2,
+    usableHeight: page.height - pagePaddingVertical * 2 - (PAGE_FLOW_ROUNDING[item.templates.doc] ?? 0),
     gap: item.doc.style?.sectionGap ?? 12,
+    preferMeasuredWhole: true,
     signature: JSON.stringify([item.doc, item.templates]),
     onPages,
   });
@@ -914,7 +1145,7 @@ function RowHeader({
         onHold(event);
       }}
     >
-      <div className={`flex h-7 items-center gap-1.5 rounded-[7px] pr-3 ${selected ? "bg-brand" : "bg-[var(--canvas-bg)]"} ${overview ? "cursor-grab active:cursor-grabbing" : ""}`}>
+      <div className={`flex h-7 items-center gap-1.5 rounded-[7px] pr-3 ${selected ? "bg-[var(--canvas-title-selected-bg)]" : "bg-[var(--canvas-bg)]"} ${overview ? "cursor-grab active:cursor-grabbing" : ""}`}>
         {editing ? (
           <input
             data-no-drag
@@ -930,7 +1161,7 @@ function RowHeader({
               if (event.key === "Escape") { setDraft(title); setEditing(false); }
             }}
             style={{ width: `${Math.max(8, draft.length + 2)}ch` }}
-            className="h-6 min-w-[8ch] max-w-[42ch] rounded-[5px] border border-brand bg-white px-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-content outline-none ring-2 ring-brand/15"
+            className="h-6 min-w-[8ch] max-w-[42ch] rounded-[5px] border border-brand bg-n100 px-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-content outline-none ring-2 ring-brand/15"
           />
         ) : (
           <button
@@ -955,7 +1186,7 @@ function RowHeader({
             }}
             aria-pressed={overview ? selected : undefined}
             title={overview ? "Select this resume · double-click to rename" : "Rename this resume"}
-            className={`flex h-6 max-w-[42ch] items-center rounded-[5px] px-1.5 text-left text-[12.5px] font-semibold tracking-[-0.01em] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand/40 ${selected ? "text-white" : "text-content hover:bg-white focus-visible:bg-white"}`}
+            className={`flex h-6 max-w-[42ch] items-center rounded-[5px] px-1.5 text-left text-[12.5px] font-semibold tracking-[-0.01em] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand/40 ${selected ? "text-[var(--canvas-title-selected-text)]" : "text-content hover:bg-n95 focus-visible:bg-n95"}`}
           >
             <span className="truncate">{title}</span>
           </button>

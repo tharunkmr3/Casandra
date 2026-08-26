@@ -1,13 +1,13 @@
 "use client";
 
-import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import * as Dialog from "@radix-ui/react-dialog";
-import { FileText, GripVertical, Image as ImageIcon, List, Plus } from "lucide-react";
+import { FileText, Image as ImageIcon, List, Plus } from "lucide-react";
 import { cn, monthYear } from "@/lib/utils";
 import { fontFamilyCss } from "@/lib/fonts";
 import { BEHAVIORS } from "@/lib/engine/behaviors";
-import { DEFAULT_TEMPLATES, sectionTemplate, type Templates } from "@/lib/templates";
+import { DOCUMENT_BASE_FONT_SIZE, DEFAULT_TEMPLATES, RESUME_TYPE_SCALE_REFERENCE, resolveDocTemplate, sectionTemplate, type Templates } from "@/lib/templates";
 import {
   canvasElement,
   placeCaretFromPoint,
@@ -16,6 +16,7 @@ import {
 } from "@/components/editor/canvas-selection";
 import type { Fragment as PageFragment, PlacedUnit } from "@/lib/engine/paginate";
 import type { BlockGeometry, CanvasCustomBlock, ComposedBullet, ComposedResume, SectionKey } from "@/lib/types";
+import { applyTextMark, rebaseTextMarks, textMarkActive, textSegments, type TextMarkKind } from "@/lib/rich-text";
 
 /**
  * One document, two layers, now on a canvas.
@@ -23,11 +24,13 @@ import type { BlockGeometry, CanvasCustomBlock, ComposedBullet, ComposedResume, 
  * The DOM is a single semantic resume, and it reads the same on screen as it
  * does on paper — there is nothing to expand and nothing hidden behind a
  * control. When a `canvas` API is supplied the blocks become selectable,
- * resizable and reorderable, but only within the fixed flow, so the document
- * can never be dragged into something a parser cannot read.
+ * editable and selectable within the fixed flow. Reordering stays deliberate
+ * through the keyboard and toolbar rather than direct canvas dragging.
  */
 
 export type { BlockGeometry } from "@/lib/types";
+
+export type CanvasTextSelection = { id: string; start: number; end: number; textLength: number };
 
 /* ==========================================================================
    Page flow
@@ -48,6 +51,8 @@ type PageSlice = {
   visible: Set<string>;
   /** Which piece of a split block this page carries. */
   fragments: Map<string, PageFragment>;
+  /** Visual text lines carried by a split wrapped canvas item. */
+  lines: Map<string, { start: number; end: number; total: number; lineHeight: number }>;
 };
 
 const PageSliceContext = createContext<PageSlice | null>(null);
@@ -56,15 +61,32 @@ const PageSliceContext = createContext<PageSlice | null>(null);
 export function pageSlice(units: PlacedUnit[]): PageSlice {
   const visible = new Set<string>();
   const fragments = new Map<string, PageFragment>();
+  const lines = new Map<string, { start: number; end: number; total: number; lineHeight: number }>();
   const walk = (list: PlacedUnit[]) => {
     for (const unit of list) {
       visible.add(unit.id);
       fragments.set(unit.id, unit.fragment);
+      const placedLines = unit.children
+        ?.map((child) => {
+          const match = child.id.match(/^__flow-line:.*:(\d+):(\d+):([\d.]+)$/);
+          return match
+            ? { index: Number(match[1]), total: Number(match[2]), lineHeight: Number(match[3]) }
+            : null;
+        })
+        .filter((line): line is NonNullable<typeof line> => line !== null);
+      if (placedLines?.length) {
+        lines.set(unit.id, {
+          start: Math.min(...placedLines.map((line) => line.index)),
+          end: Math.max(...placedLines.map((line) => line.index)) + 1,
+          total: placedLines[0].total,
+          lineHeight: placedLines[0].lineHeight,
+        });
+      }
       if (unit.children) walk(unit.children);
     }
   };
   walk(units);
-  return { visible, fragments };
+  return { visible, fragments, lines };
 }
 
 /**
@@ -74,9 +96,9 @@ export function pageSlice(units: PlacedUnit[]): PageSlice {
  */
 function useFragment(id: string) {
   const slice = useContext(PageSliceContext);
-  if (!slice) return { render: true, fragment: undefined as PageFragment | undefined };
-  if (!slice.visible.has(id)) return { render: false, fragment: undefined };
-  return { render: true, fragment: slice.fragments.get(id) };
+  if (!slice) return { render: true, fragment: undefined as PageFragment | undefined, lines: undefined };
+  if (!slice.visible.has(id)) return { render: false, fragment: undefined, lines: undefined };
+  return { render: true, fragment: slice.fragments.get(id), lines: slice.lines.get(id) };
 }
 
 export type CanvasApi = {
@@ -96,8 +118,10 @@ export type CanvasApi = {
   tool?: "select" | "text";
   selected: string | null;
   selectedIds?: string[];
+  textSelection?: CanvasTextSelection | null;
   onSelect: (id: string | null) => void;
   onToggleSelect?: (id: string) => void;
+  onTextSelection?: (selection: CanvasTextSelection | null) => void;
   geometry: Record<string, BlockGeometry>;
   /** Optimistic values shared by inline and inspector editors until source refresh. */
   textValues?: Record<string, string>;
@@ -253,9 +277,12 @@ function CustomBlockView({ block, canvas }: { block: CanvasCustomBlock; canvas?:
   // User-provided arbitrary remote URLs cannot use next/image without a broad unsafe host allowlist.
   // eslint-disable-next-line @next/next/no-img-element
   if (block.kind === "image") return <figure><img src={block.url} alt={block.alt ?? ""} className="max-h-64 w-full object-contain" /></figure>;
-  if (block.kind === "section") return <section><h2 className="resume-secondary mb-3 border-b border-[#e5e9ee] pb-1.5 text-[calc(10.5px*var(--resume-type-scale))] font-semibold uppercase tracking-[0.11em] text-[#6b7686] print:text-black"><Editable id={`custom:${block.id}:title`} value={block.title ?? "Untitled section"} canvas={canvas} onCommit={(title) => canvas?.onEditCustom?.(block.id, { title })} /></h2></section>;
+  if (block.kind === "section") return <section><h2 className="resume-secondary mb-3 border-b border-[#e5e9ee] pb-1.5 text-[calc(10.5px*var(--resume-type-scale))] font-semibold uppercase tracking-[0.11em] text-[#6b7686] print:text-black"><Editable id={`custom:${block.id}:title`} value={block.title ?? "Untitled section"} canvas={canvas} onCommit={(title) => canvas?.onEditCustom?.(block.id, { title })} /></h2>{block.text !== undefined ? <Editable as="p" id={`custom:${block.id}:text`} value={block.text} canvas={canvas} onCommit={(text) => canvas?.onEditCustom?.(block.id, { text })} className="text-[calc(12.5px*var(--resume-type-scale))] leading-[1.55]" /> : null}</section>;
   if (block.kind === "list") return <ul className="list-disc pl-[1.1em] text-[calc(12.5px*var(--resume-type-scale))] leading-[1.55]">{(block.items ?? []).map((text, index) => <li key={index}><Editable id={`custom:${block.id}:item:${index}`} value={text} canvas={canvas} onCommit={(next) => canvas?.onEditCustom?.(block.id, { items: (block.items ?? []).map((item, itemIndex) => itemIndex === index ? next : item) })} /></li>)}</ul>;
-  return <Editable as="p" id={`custom:${block.id}:text`} value={block.text ?? ""} canvas={canvas} onCommit={(text) => canvas?.onEditCustom?.(block.id, { text })} className="text-[calc(12.5px*var(--resume-type-scale))] leading-[1.55]" />;
+  return <section>
+    {block.title ? <h2 className="resume-secondary mb-3 border-b border-[#e5e9ee] pb-1.5 text-[calc(10.5px*var(--resume-type-scale))] font-semibold uppercase tracking-[0.11em] text-[#6b7686] print:text-black"><Editable id={`custom:${block.id}:title`} value={block.title} canvas={canvas} onCommit={(title) => canvas?.onEditCustom?.(block.id, { title })} /></h2> : null}
+    <Editable as="p" id={`custom:${block.id}:text`} value={block.text ?? ""} canvas={canvas} onCommit={(text) => canvas?.onEditCustom?.(block.id, { text })} className="text-[calc(12.5px*var(--resume-type-scale))] leading-[1.55]" />
+  </section>;
 }
 
 function NestedInsertedBlocks({ afterId, blocks, canvas, seen = new Set<string>() }: { afterId: string; blocks: CanvasCustomBlock[]; canvas?: CanvasApi; seen?: Set<string> }) {
@@ -305,86 +332,12 @@ function focusCaretAtEnd(target: HTMLElement) {
   selection?.addRange(range);
 }
 
-function DragGrip({
-  id,
-  canvas,
-  outlineOffset,
-}: {
-  id: string;
-  canvas: CanvasApi;
-  outlineOffset: number;
-}) {
-  return (
-    <button
-      type="button"
-      data-reorder-grip
-      aria-label="Drag to reorder"
-      onClick={(event) => event.stopPropagation()}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const source = event.currentTarget.closest<HTMLElement>("[data-canvas-id]");
-        if (!source?.parentElement) return;
-
-        let target: HTMLElement | null = null;
-        let after = false;
-        const clearTarget = () => {
-          if (target) target.style.removeProperty("box-shadow");
-          target = null;
-        };
-        const move = (pointer: PointerEvent) => {
-          const next = document
-            .elementFromPoint(pointer.clientX, pointer.clientY)
-            ?.closest<HTMLElement>("[data-canvas-id]") ?? null;
-          if (
-            !next ||
-            next === source ||
-            next.parentElement !== source.parentElement
-          ) {
-            clearTarget();
-            return;
-          }
-
-          if (target !== next) clearTarget();
-          target = next;
-          const rect = next.getBoundingClientRect();
-          const sourceRect = source.getBoundingClientRect();
-          const horizontal = Math.min(rect.bottom, sourceRect.bottom) > Math.max(rect.top, sourceRect.top);
-          after = horizontal
-            ? pointer.clientX > rect.left + rect.width / 2
-            : pointer.clientY > rect.top + rect.height / 2;
-          target.style.boxShadow = horizontal
-            ? `inset ${after ? "-2px" : "2px"} 0 0 0 #3b82f6`
-            : `inset 0 ${after ? "-2px" : "2px"} 0 0 #3b82f6`;
-        };
-        const up = () => {
-          const targetId = target?.dataset.canvasId;
-          clearTarget();
-          window.removeEventListener("pointermove", move);
-          window.removeEventListener("pointerup", up);
-          window.removeEventListener("pointercancel", up);
-          if (targetId) {
-            const moving = canvas.selectedIds?.includes(id)
-              ? canvas.selectedIds
-              : [id];
-            if (moving.length > 1) canvas.onMoveMany?.(moving, targetId, after);
-            else canvas.onMove(id, targetId, after);
-          }
-        };
-
-        window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", up);
-        window.addEventListener("pointercancel", up);
-      }}
-      style={{ right: `calc(100% + ${outlineOffset}px)` }}
-      className="group no-print absolute top-0 z-10 flex size-6 touch-none cursor-grab items-start justify-end rounded-[4px] text-white active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-1"
-    >
-      <span data-drag-grip-visual className="grid h-5 w-4 place-items-center rounded-l-[4px] rounded-r-none bg-[#3b82f6] shadow-[0_1px_2px_rgb(13_17_27/0.16)] group-hover:bg-[#2563eb]">
-        <GripVertical className="size-4" aria-hidden="true" />
-      </span>
-    </button>
-  );
+/** Keep user-entered web addresses as real absolute links in screen and PDF output. */
+function normalizeLinkHref(value: string | undefined) {
+  const href = value?.trim();
+  if (!href) return undefined;
+  if (/^(?:https?:|mailto:|tel:)/i.test(href)) return href;
+  return `https://${href}`;
 }
 
 /**
@@ -539,7 +492,7 @@ function Block({
       data-canvas-id={id}
       onClick={(e) => {
         e.stopPropagation();
-        if ((e.shiftKey || e.ctrlKey || e.metaKey) && canvas.onToggleSelect) {
+        if (e.shiftKey && canvas.onToggleSelect) {
           e.preventDefault();
           canvas.onToggleSelect(id);
           return;
@@ -605,7 +558,6 @@ function Block({
 
       {selected && !canvas.layoutLocked ? (
         <>
-          <DragGrip id={id} canvas={canvas} outlineOffset={0} />
           {/* width handle */}
           <button
             type="button"
@@ -683,7 +635,6 @@ function CanvasItem({
   children,
   className,
   geometry,
-  reorderable = true,
   as: As = "div",
 }: {
   id: string;
@@ -691,19 +642,27 @@ function CanvasItem({
   children: React.ReactNode;
   className?: string;
   geometry?: BlockGeometry;
-  reorderable?: boolean;
   as?: "div" | "article" | "li";
 }) {
-  const { render, fragment } = useFragment(id);
+  const { render, fragment, lines } = useFragment(id);
   const groupGeometry = canvas?.geometry[id] ?? geometry;
   const groupSpacing = fragmentSpacing(outerSpacing(groupGeometry), fragment);
   const style = {
     paddingTop: groupSpacing.before || undefined,
     paddingBottom: groupSpacing.after || undefined,
     "--canvas-child-gap": `${groupGeometry?.childGap ?? 0}px`,
+    ...(lines && (lines.start > 0 || lines.end < lines.total)
+      ? {
+          height: `${(lines.end - lines.start) * lines.lineHeight}px`,
+          overflow: "clip",
+          "--flow-line-start": lines.start,
+          "--flow-line-offset": `${lines.start * lines.lineHeight}px`,
+        }
+      : null),
   } as React.CSSProperties;
+  const splitsLines = Boolean(lines && (lines.start > 0 || lines.end < lines.total));
   if (!render) return null;
-  if (!canvas) return <As data-canvas-item={id} data-fragment={fragment} className={className} style={style}>{children}</As>;
+  if (!canvas) return <As data-canvas-item={id} data-fragment={fragment} data-flow-lines={splitsLines ? "true" : undefined} data-flow-line-start={splitsLines ? lines?.start : undefined} className={className} style={style}>{children}</As>;
   const selected = namesSelection(id, canvas.selected, canvas.selectedIds);
 
   return (
@@ -711,6 +670,8 @@ function CanvasItem({
       data-canvas-item={id}
       data-canvas-node="group"
       data-fragment={fragment}
+      data-flow-lines={splitsLines ? "true" : undefined}
+      data-flow-line-start={splitsLines ? lines?.start : undefined}
       data-group-layout={groupGeometry?.layout ?? "single"}
       style={style}
       data-canvas-id={id}
@@ -719,7 +680,7 @@ function CanvasItem({
       role="group"
       aria-label={`Resume group ${id.replace(/[:_-]+/g, " ")}`}
       onClick={(event) => {
-        if ((event.shiftKey || event.ctrlKey || event.metaKey) && canvas.onToggleSelect) {
+        if (event.shiftKey && canvas.onToggleSelect) {
           event.preventDefault();
           event.stopPropagation();
           canvas.onToggleSelect(id);
@@ -733,7 +694,7 @@ function CanvasItem({
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
         event.stopPropagation();
-        if ((event.shiftKey || event.ctrlKey || event.metaKey) && canvas.onToggleSelect) canvas.onToggleSelect(id);
+        if (event.shiftKey && canvas.onToggleSelect) canvas.onToggleSelect(id);
         else canvas.onSelect(id);
       }}
       className={cn(
@@ -743,10 +704,91 @@ function CanvasItem({
       )}
     >
       {children}
-      {selected && reorderable && !canvas.layoutLocked ? <DragGrip id={id} canvas={canvas} outlineOffset={0} /> : null}
     </As>
   );
 }
+
+const textSelectionOffsets = (root: HTMLElement) => {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null;
+  const prefix = range.cloneRange();
+  prefix.selectNodeContents(root);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  const start = prefix.toString().length;
+  return { start, end: start + range.toString().length };
+};
+
+const textBoundary = (root: HTMLElement, offset: number) => {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let remaining = Math.max(0, offset);
+  let node = walker.nextNode();
+  while (node) {
+    const length = node.textContent?.length ?? 0;
+    if (remaining <= length) return { node, offset: remaining };
+    remaining -= length;
+    node = walker.nextNode();
+  }
+  return { node: root, offset: root.childNodes.length };
+};
+
+const restoreTextSelection = (root: HTMLElement, start: number, end: number) => {
+  const selection = window.getSelection();
+  if (!selection) return;
+  const from = textBoundary(root, start);
+  const to = textBoundary(root, end);
+  const range = document.createRange();
+  range.setStart(from.node, from.offset);
+  range.setEnd(to.node, to.offset);
+  selection.removeAllRanges();
+  selection.addRange(range);
+};
+
+const selectTextClickUnit = (
+  root: HTMLElement,
+  x: number,
+  y: number,
+  clicks: number,
+) => {
+  const text = root.textContent ?? "";
+  if (!text) return;
+  if (clicks >= 4) {
+    restoreTextSelection(root, 0, text.length);
+    return;
+  }
+
+  // Start with the browser's caret hit-testing so nested rich-text spans map
+  // back to the exact character the user clicked.
+  placeCaretFromPoint(root, x, y);
+  const offset = textSelectionOffsets(root)?.start ?? 0;
+  const segmenter = typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "sentence" })
+    : null;
+  let start = 0;
+  let end = text.length;
+
+  if (segmenter) {
+    for (const segment of segmenter.segment(text)) {
+      const segmentEnd = segment.index + segment.segment.length;
+      if (offset >= segment.index && offset <= segmentEnd) {
+        start = segment.index;
+        end = segmentEnd;
+        break;
+      }
+    }
+  } else {
+    const before = text.slice(0, offset);
+    const boundary = [...before.matchAll(/[.!?]+\s+/g)].at(-1);
+    start = boundary ? (boundary.index ?? 0) + boundary[0].length : 0;
+    const after = text.slice(offset).match(/[.!?]+(?:\s+|$)/);
+    end = after?.index === undefined ? text.length : offset + after.index + after[0].trimEnd().length;
+  }
+
+  while (start < end && /\s/.test(text[start])) start += 1;
+  while (end > start && /\s/.test(text[end - 1])) end -= 1;
+  restoreTextSelection(root, start, end);
+};
 
 /** Inline-editable text, used for the few genuinely single-value fields. */
 function Editable({
@@ -776,6 +818,10 @@ function Editable({
     fontFamily: resolvedGeometry?.fontFamily ? fontFamilyCss(resolvedGeometry.fontFamily) : undefined,
     fontWeight: resolvedGeometry?.fontWeight,
     fontStyle: resolvedGeometry?.fontStyle,
+    textDecoration: [
+      resolvedGeometry?.textDecoration === "underline" ? "underline" : null,
+      resolvedGeometry?.textStrike ? "line-through" : null,
+    ].filter(Boolean).join(" ") || undefined,
     lineHeight: resolvedGeometry?.lineHeight,
     letterSpacing: resolvedGeometry?.letterSpacing,
     "--resume-leaf-letter-spacing": resolvedGeometry?.letterSpacing !== undefined
@@ -784,7 +830,34 @@ function Editable({
     textTransform: resolvedGeometry?.textTransform,
     textAlign: resolvedGeometry?.alignment,
   } as React.CSSProperties;
-  const selected = canvas?.selected === blockId;
+  const selected = namesSelection(blockId, canvas?.selected ?? null, canvas?.selectedIds);
+
+  const captureTextSelection = () => {
+    const element = elementRef.current;
+    if (!element || !canvas?.onTextSelection) return null;
+    const range = textSelectionOffsets(element);
+    const next = range && range.start !== range.end
+      ? { id: blockId, ...range, textLength: displayValue.length }
+      : null;
+    canvas.onTextSelection(next);
+    return next;
+  };
+
+  const formatTextSelection = (kind: TextMarkKind) => {
+    const range = captureTextSelection() ?? (canvas?.textSelection?.id === blockId ? canvas.textSelection : null);
+    if (!canvas || !range || range.start === range.end) return false;
+    const geometry = canvas.geometry[blockId] ?? resolvedGeometry ?? DEFAULT_GEOMETRY;
+    const active = textMarkActive(geometry.textMarks, range.start, range.end, kind);
+    canvas.onGeometry(blockId, {
+      ...geometry,
+      textMarks: applyTextMark(geometry.textMarks, range.start, range.end, kind, !active, displayValue.length),
+    });
+    requestAnimationFrame(() => {
+      const element = elementRef.current;
+      if (element) restoreTextSelection(element, range.start, range.end);
+    });
+    return true;
+  };
   useEffect(() => {
     const element = elementRef.current;
     if (!element || !canvas || !onCommit) return;
@@ -796,11 +869,45 @@ function Editable({
     element.addEventListener("canvas-edit-request", edit);
     return () => element.removeEventListener("canvas-edit-request", edit);
   }, [blockId, canvas, onCommit]);
+  const editing = Boolean(canvas && selected && editingRequested);
+  useEffect(() => {
+    const onTextSelection = canvas?.onTextSelection;
+    if (!editing || !onTextSelection) return;
+    const capture = () => {
+      const element = elementRef.current;
+      if (!element) return;
+      const range = textSelectionOffsets(element);
+      onTextSelection(range && range.start !== range.end
+        ? { id: blockId, ...range, textLength: displayValue.length }
+        : null);
+    };
+    document.addEventListener("selectionchange", capture);
+    return () => document.removeEventListener("selectionchange", capture);
+  }, [blockId, canvas, displayValue.length, editing]);
+  useLayoutEffect(() => {
+    const range = canvas?.textSelection;
+    const element = elementRef.current;
+    if (!editing || !element || range?.id !== blockId) return;
+    restoreTextSelection(element, range.start, range.end);
+  }, [blockId, canvas?.textSelection, editing, resolvedGeometry?.textMarks]);
+  const markedContent = textSegments(displayValue, resolvedGeometry?.textMarks).map((segment) => (
+    <span
+      key={`${segment.start}:${segment.end}`}
+      style={{
+        fontWeight: segment.bold ? 700 : undefined,
+        fontStyle: segment.italic ? "italic" : undefined,
+        textDecoration: [segment.underline ? "underline" : null, segment.strike ? "line-through" : null]
+          .filter(Boolean)
+          .join(" ") || undefined,
+      }}
+    >
+      {segment.text}
+    </span>
+  ));
   // `displayValue`, not `value`: the panels commit optimistically and only
   // refresh the vault behind that, so rendering the source here would make
   // every edit appear to do nothing until the round-trip landed.
-  if (!canvas || !onCommit) return <As className={className} style={style}>{displayValue}</As>;
-  const editing = selected && editingRequested && canvas.tool !== "select";
+  if (!canvas || !onCommit) return <As data-canvas-leaf="editable" className={className} style={style}>{markedContent}</As>;
 
   return (
     <As
@@ -814,16 +921,27 @@ function Editable({
       spellCheck={false}
       role="textbox"
       aria-label={`Edit ${id}`}
+      onMouseDown={(event) => {
+        if (!editing || event.detail < 3) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onClick={(e: React.MouseEvent<HTMLElement>) => {
-        // While editing, a click is just the caret moving.
+        if ((e.metaKey || e.ctrlKey) && e.currentTarget.closest("a[href]")) return;
+        // Native double click selects a word. Higher click counts use the
+        // requested sentence/paragraph hierarchy.
         if (editing) {
           e.stopPropagation();
+          if (e.detail >= 3) {
+            e.preventDefault();
+            selectTextClickUnit(e.currentTarget, e.clientX, e.clientY, e.detail);
+          }
           return;
         }
         e.preventDefault();
         e.stopPropagation();
         setEditingRequested(false);
-        if ((e.shiftKey || e.ctrlKey || e.metaKey) && canvas.onToggleSelect) {
+        if (e.shiftKey && canvas.onToggleSelect) {
           canvas.onToggleSelect(blockId);
           return;
         }
@@ -846,7 +964,10 @@ function Editable({
         if (next) canvas.onSelect(next);
       }}
       onDoubleClick={(event: React.MouseEvent<HTMLElement>) => {
-        if (editing) return;
+        if (editing) {
+          event.stopPropagation();
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         const drill = resolveDoubleClick(event.target, canvas.selected);
@@ -867,10 +988,33 @@ function Editable({
         setEditingRequested(false);
       }}
       onInput={(event: React.FormEvent<HTMLElement>) => {
-        canvas.onDraftText?.(id, event.currentTarget.textContent ?? "");
+        const next = event.currentTarget.textContent ?? "";
+        canvas.onDraftText?.(id, next);
+        if (resolvedGeometry?.textMarks?.length) {
+          canvas.onGeometry(blockId, {
+            ...(canvas.geometry[blockId] ?? resolvedGeometry ?? DEFAULT_GEOMETRY),
+            textMarks: rebaseTextMarks(resolvedGeometry.textMarks, displayValue, next),
+          });
+        }
       }}
       onKeyDown={(e: React.KeyboardEvent) => {
         e.stopPropagation();
+        const key = e.key.toLowerCase();
+        const mark = (e.metaKey || e.ctrlKey) && !e.altKey
+          ? key === "b"
+            ? "bold"
+            : key === "i"
+              ? "italic"
+              : key === "u"
+                ? "underline"
+                : key === "x" && e.shiftKey
+                  ? "strike"
+                  : null
+          : null;
+        if (mark && formatTextSelection(mark)) {
+          e.preventDefault();
+          return;
+        }
         if (!selected && (e.key === "Enter" || e.key === "F2")) {
           e.preventDefault();
           setEditingRequested(true);
@@ -886,15 +1030,20 @@ function Editable({
           (e.currentTarget as HTMLElement).blur();
         }
       }}
+      onPointerUp={captureTextSelection}
+      onMouseUp={captureTextSelection}
+      onSelect={captureTextSelection}
+      onKeyUp={captureTextSelection}
       className={cn(
         className,
-        "cursor-default select-none caret-transparent bg-transparent outline-none",
+        "cursor-default select-none caret-transparent bg-transparent outline outline-1 outline-transparent",
+        selected && !editing && "outline-offset-2 outline-[#3b82f6]",
         "data-[editing=true]:focus:cursor-text data-[editing=true]:focus:select-text data-[editing=true]:focus:caret-current",
         "rounded-[2px] data-[editing=true]:focus:bg-[#3b82f6]/8 data-[editing=true]:focus:ring-1 data-[editing=true]:focus:ring-[#3b82f6]/40",
       )}
       style={style}
     >
-      {displayValue}
+      {markedContent}
     </As>
   );
 }
@@ -952,7 +1101,7 @@ const BulletList = ({
   scope: string;
 }) =>
   bullets.length ? (
-    <ul data-canvas-children className={cn("flex list-disc flex-col pl-[1.1em]", className)} style={childGapStyle(6)}>
+    <ul data-canvas-children className={cn("flex list-disc flex-col pl-[1.1em]", className)} style={childGapStyle(8)}>
       {bullets.map((b) => {
         const occurrenceId = `point:${b.id}:${scope}`;
         return <Fragment key={occurrenceId}>
@@ -985,14 +1134,14 @@ function ContactLeaf({
 }) {
   const [editRequested, setEditRequested] = useState(false);
   const ref = useRef<HTMLElement>(null);
-  const editing = editRequested && canvas?.tool !== "select";
-  const selected = canvas?.selected === selectionId;
+  const editing = editRequested;
+  const selected = namesSelection(selectionId, canvas?.selected ?? null, canvas?.selectedIds);
   const displayValue = canvas?.textValues?.[selectionId] ?? value;
   const effectiveHref = selectionId === "profileLink:email"
     ? `mailto:${displayValue}`
     : selectionId === "profileLink:website"
-      ? displayValue
-      : href;
+      ? normalizeLinkHref(displayValue)
+      : normalizeLinkHref(href);
   const As = effectiveHref ? "a" : "span";
 
   const focusEditor = () => {
@@ -1000,7 +1149,6 @@ function ContactLeaf({
     if (target) focusCaretAtEnd(target);
   };
   const enterEditor = () => {
-    if (canvas?.tool === "select") return;
     flushSync(() => setEditRequested(true));
     focusEditor();
   };
@@ -1026,21 +1174,57 @@ function ContactLeaf({
       role={effectiveHref ? undefined : canvas ? "button" : undefined}
       tabIndex={canvas ? 0 : undefined}
       aria-label={canvas ? `${editing ? "Edit" : "Select"} profile ${label}` : undefined}
+      onMouseDown={(event) => {
+        if (!editing || event.detail < 3) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onClick={(event) => {
         if (!canvas) return;
-        if (effectiveHref && (event.ctrlKey || event.metaKey)) {
+        // Opening is an explicit modified gesture. A normal click selects the
+        // link so its URL can be edited in the floating toolbar. Classify the
+        // interaction from the selection id rather than the URL: a new link
+        // has no href yet, but still needs to open the same editor immediately.
+        if (selectionId.startsWith("profileLink:") && canvas.tool !== "text" && !editing) {
+          if (!effectiveHref || (!event.metaKey && !event.ctrlKey)) {
+            event.preventDefault();
+            canvas.onSelect(selectionId);
+          }
           event.stopPropagation();
           return;
         }
-        if (editing) return;
+        if (editing) {
+          event.stopPropagation();
+          if (event.detail >= 3) {
+            event.preventDefault();
+            selectTextClickUnit(event.currentTarget, event.clientX, event.clientY, event.detail);
+          }
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
+        if (canvas.tool === "text") {
+          const { clientX, clientY } = event;
+          flushSync(() => {
+            canvas.onSelect(selectionId);
+            setEditRequested(true);
+          });
+          requestAnimationFrame(() => {
+            const target = ref.current;
+            if (target) placeCaretFromPoint(target, clientX, clientY);
+          });
+          return;
+        }
         if (event.detail !== 1) return;
         const next = resolveClick(event.target, canvas.selected);
         if (next) canvas.onSelect(next);
       }}
       onDoubleClick={(event) => {
-        if (!canvas || editing) return;
+        if (!canvas) return;
+        if (editing) {
+          event.stopPropagation();
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         const drill = resolveDoubleClick(event.target, canvas.selected);
@@ -1085,10 +1269,10 @@ function ContactLeaf({
         }
       }}
       className={cn(
-        "rounded-[2px] cursor-default select-none bg-transparent outline-none",
+        "rounded-[2px] cursor-default select-none bg-transparent outline outline-1 outline-transparent",
         effectiveHref && "text-accent-ink underline-offset-2 hover:underline print:text-black",
-        canvas && !effectiveHref && "hover:outline hover:outline-1 hover:outline-[#3b82f6]/30",
-        selected && !editing && "outline outline-1 outline-offset-2 outline-[#3b82f6]",
+        canvas && !effectiveHref && !selected && "hover:outline-[#3b82f6]/30",
+        selected && !editing && "outline-offset-2 outline-[#3b82f6]",
         editing && "cursor-text select-text bg-[#3b82f6]/8 ring-1 ring-[#3b82f6]/40 caret-current",
       )}
     >
@@ -1154,7 +1338,7 @@ function Header({
     doc.blocks?.["profileContact:row"] ??
     { width: 100, spaceAfter: 0 };
   const variantContactAlignment =
-    variant === "centered" ? "center" : variant === "split" ? "right" : "left";
+    variant === "centered" ? "center" : variant === "split" || variant === "atelier-masthead" ? "right" : "left";
   const profileAlignment =
     canvas?.geometry.profile?.alignment ?? doc.blocks?.profile?.alignment;
   const defaultContactAlignment =
@@ -1170,6 +1354,8 @@ function Header({
       href: link.url,
     })),
   ];
+  const posterContactOrder = ["location", "phone", "email", "website"];
+  const indexContactOrder = ["website", "email", "phone", "location"];
   const orderedContactItems = contactGeometry.itemOrder?.length
     ? [...allContactItems].sort((a, b) => {
         const aIndex = contactGeometry.itemOrder?.indexOf(a.id) ?? -1;
@@ -1177,7 +1363,21 @@ function Header({
         return (aIndex < 0 ? Number.MAX_SAFE_INTEGER : aIndex) -
           (bIndex < 0 ? Number.MAX_SAFE_INTEGER : bIndex);
       })
-    : allContactItems;
+    : variant === "poster-grid"
+      ? [...allContactItems].sort((a, b) => {
+          const aIndex = posterContactOrder.indexOf(a.id);
+          const bIndex = posterContactOrder.indexOf(b.id);
+          return (aIndex < 0 ? Number.MAX_SAFE_INTEGER : aIndex) -
+            (bIndex < 0 ? Number.MAX_SAFE_INTEGER : bIndex);
+        })
+      : variant === "index-grid"
+        ? [...allContactItems].sort((a, b) => {
+            const aIndex = indexContactOrder.indexOf(a.id);
+            const bIndex = indexContactOrder.indexOf(b.id);
+            return (aIndex < 0 ? Number.MAX_SAFE_INTEGER : aIndex) -
+              (bIndex < 0 ? Number.MAX_SAFE_INTEGER : bIndex);
+          })
+      : allContactItems;
 
   const contacts = (
     <div
@@ -1239,6 +1439,9 @@ function Header({
       }}
       className={cn(
         "relative flex w-full max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-[2px] text-[calc(11.5px*var(--resume-type-scale))] text-[#6b7686] print:text-black",
+        variant === "poster-grid" && "resume-poster-contact flex-col items-start gap-0.5 text-left",
+        variant === "index-grid" && "resume-index-contact flex-col items-start gap-0 text-left",
+        variant === "atelier-masthead" && "resume-atelier-contact flex-col items-end gap-1 text-right",
         canvas && "cursor-default outline outline-1 outline-transparent hover:outline-[#3b82f6]/30",
         canvas?.selected === "profileContact:row" &&
           "outline outline-1 outline-offset-2 outline-[#3b82f6]",
@@ -1248,13 +1451,13 @@ function Header({
       )}
     >
       {orderedContactItems.map((item, index) => {
-        const linkId = item.href?.startsWith("mailto:")
+        const selectionId = item.id === "email"
           ? "profileLink:email"
           : item.id === "website"
             ? "profileLink:website"
-            : `profileLink:${item.id.replace(/^link:/, "")}`;
-        const contactId = `profileContact:${item.id}`;
-        const selectionId = item.href ? linkId : contactId;
+            : item.id.startsWith("link:")
+              ? `profileLink:${item.id.slice(5)}`
+              : `profileContact:${item.id}`;
         const commit = (next: string) => {
           if (!canvas) return;
           if (item.id.startsWith("link:")) {
@@ -1283,6 +1486,102 @@ function Header({
       })}
     </div>
   );
+
+  if (variant === "ledger-masthead") {
+    const contactCode: Record<string, string> = {
+      email: "E",
+      phone: "T",
+      location: "L",
+      website: "",
+    };
+    return (
+      <header data-canvas-children className="resume-ledger-header" style={childGapStyle()}>
+        <div className="resume-ledger-intro min-w-0">
+          {name}
+          {headline}
+          {doc.summary ? (
+            <Editable
+              id="summary"
+              as="p"
+              value={doc.summary}
+              canvas={canvas}
+              onCommit={(value) => canvas?.onEditField("summary", value)}
+              geometry={canvas?.geometry["text:summary"] ?? doc.blocks?.["text:summary"]}
+              className="resume-ledger-summary"
+            />
+          ) : null}
+        </div>
+        <div data-canvas-id="profileContact:row" data-canvas-node="group" className="resume-ledger-contact min-w-0">
+          {orderedContactItems.map((item) => {
+            const selectionId = item.id === "email"
+              ? "profileLink:email"
+              : item.id === "website"
+                ? "profileLink:website"
+                : item.id.startsWith("link:")
+                  ? `profileLink:${item.id.slice(5)}`
+                  : `profileContact:${item.id}`;
+            return (
+              <div key={item.id} className="resume-ledger-contact-row">
+                <span aria-hidden className="resume-ledger-contact-code">{contactCode[item.id] ?? ""}</span>
+                <ContactLeaf
+                  selectionId={selectionId}
+                  label={item.id.replace(/^link:/, "")}
+                  value={item.value ?? ""}
+                  href={item.href}
+                  canvas={canvas}
+                  onCommit={(next) => {
+                    if (!canvas) return;
+                    if (item.id.startsWith("link:")) canvas.onEditLinkLabel(item.id.slice(5), next);
+                    else canvas.onEditContact(item.id as "location" | "email" | "phone" | "website", next);
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </header>
+    );
+  }
+
+  if (variant === "atelier-masthead") {
+    return (
+      <header data-canvas-children className="resume-atelier-header" style={childGapStyle()}>
+        <div className="resume-atelier-kicker">
+          <span>Resume</span>
+          <span aria-hidden />
+        </div>
+        <div className="resume-atelier-identity min-w-0">
+          {name}
+          {headline}
+        </div>
+        <div className="resume-atelier-contact-wrap min-w-0">{contacts}</div>
+      </header>
+    );
+  }
+
+  if (variant === "index-grid") {
+    return (
+      <header data-canvas-children className="resume-index-header grid items-start" style={childGapStyle()}>
+        <div className="min-w-0">
+          {name}
+          {headline}
+        </div>
+        <div className="min-w-0">{contacts}</div>
+      </header>
+    );
+  }
+
+  if (variant === "poster-grid") {
+    return (
+      <header data-canvas-children className="resume-poster-header grid grid-cols-[minmax(0,1fr)_145px] items-start gap-x-8" style={childGapStyle()}>
+        <div className="min-w-0">
+          {name}
+          {headline}
+        </div>
+        <div className="w-full">{contacts}</div>
+      </header>
+    );
+  }
 
   if (variant === "split") {
     return (
@@ -1334,16 +1633,16 @@ function SummaryBlock({ doc, variant, canvas }: { doc: ComposedResume; variant: 
     />
   );
 
-  if (variant === "labelled") {
+  if (variant === "labelled" || variant === "about-me") {
     return (
-      <section data-canvas-children className="flex flex-col" style={childGapStyle()}>
-        <SectionHeading id="summary" canvas={canvas} geometry={doc.blocks?.["text:heading:summary"]}>Summary</SectionHeading>
+      <section data-canvas-children className="flex flex-col py-2" style={childGapStyle()}>
+        <SectionHeading id="summary" canvas={canvas} geometry={doc.blocks?.["text:heading:summary"]}>{doc.sectionTitles?.summary || (variant === "about-me" ? "About me" : "Summary")}</SectionHeading>
         {text}
       </section>
     );
   }
 
-  return <section data-canvas-children className="flex flex-col" style={childGapStyle()}>{text}</section>;
+  return <section data-canvas-children className="flex flex-col py-2" style={childGapStyle()}>{text}</section>;
 }
 
 function ExperienceBlock({
@@ -1360,7 +1659,7 @@ function ExperienceBlock({
 
   return (
     <section>
-      <SectionHeading id="experience" canvas={canvas} geometry={doc.blocks?.["text:heading:experience"]}>Experience</SectionHeading>
+      <SectionHeading id="experience" canvas={canvas} geometry={doc.blocks?.["text:heading:experience"]}>{doc.sectionTitles?.experience || "Experience"}</SectionHeading>
       <ItemInsertionBoundary afterId="experience:start" doc={doc} canvas={canvas} />
       <div data-canvas-children className="flex flex-col" style={childGapStyle(compact ? 10 : 16)}>
         {doc.roles.map((role) => {
@@ -1374,12 +1673,54 @@ function ExperienceBlock({
               {editRole("dates", role.dates)}
             </span>
           );
-
           return (
             <Fragment key={role.id}>
             <CanvasItem id={`role:${role.id}`} canvas={canvas}
-              geometry={doc.blocks?.[`role:${role.id}`]} as="article">
-              {variant === "dates-led" ? (
+              geometry={doc.blocks?.[`role:${role.id}`]} as="article"
+              className={variant === "description-grid" ? "resume-index-entry" : variant === "ledger-pairs" ? "resume-ledger-role" : undefined}>
+              {variant === "ledger-pairs" ? (
+                <>
+                  <div className="resume-ledger-record-head">
+                    <div className="resume-ledger-record-dates">{editRole("dates", role.dates)}</div>
+                    <h3 className="resume-secondary">
+                      {editRole("title", role.title)}
+                      <span className="block">{editRole("company", role.company)}</span>
+                    </h3>
+                  </div>
+                  {role.location ? (
+                    <div className="resume-ledger-detail-row">
+                      <span className="resume-ledger-detail-label">Location</span>
+                      <div>{editRole("location", role.location)}</div>
+                    </div>
+                  ) : null}
+                  <div className="resume-ledger-detail-row">
+                    <span className="resume-ledger-detail-label">Description</span>
+                    <BulletList
+                      bullets={role.bullets}
+                      className="resume-ledger-bullets"
+                      canvas={canvas}
+                      blocks={doc.blocks}
+                      customBlocks={doc.customBlocks}
+                      scope={`role:${role.id}`}
+                    />
+                  </div>
+                </>
+              ) : variant === "description-grid" ? (
+                <div className="resume-index-meta">
+                  <h3 className="resume-secondary font-semibold text-ink print:text-black">
+                    {editRole("title", role.title)}
+                    <span className="block font-semibold text-ink print:text-black">
+                      {editRole("company", role.company)}
+                    </span>
+                  </h3>
+                  {role.location ? (
+                    <div className="resume-index-location">
+                      {editRole("location", role.location)}
+                    </div>
+                  ) : null}
+                  <div className="resume-index-dates">{editRole("dates", role.dates)}</div>
+                </div>
+              ) : variant === "dates-led" ? (
                 <>
                   <div className="tabular text-[calc(11px*var(--resume-type-scale))] uppercase tracking-[0.08em] text-[#6b7686] print:text-black">
                     {editRole("dates", role.dates)}
@@ -1434,14 +1775,16 @@ function ExperienceBlock({
                 </>
               )}
 
-              <BulletList
-                bullets={role.bullets}
-                className={compact ? "mt-1" : "mt-2"}
-                canvas={canvas}
-                blocks={doc.blocks}
-                customBlocks={doc.customBlocks}
-                scope={`role:${role.id}`}
-              />
+              {variant !== "ledger-pairs" ? (
+                <BulletList
+                  bullets={role.bullets}
+                  className={variant === "description-grid" ? "resume-index-description" : compact ? "mt-1" : "mt-2"}
+                  canvas={canvas}
+                  blocks={doc.blocks}
+                  customBlocks={doc.customBlocks}
+                  scope={`role:${role.id}`}
+                />
+              ) : null}
 
             </CanvasItem>
             <ItemInsertionBoundary afterId={`role:${role.id}`} doc={doc} canvas={canvas} />
@@ -1450,6 +1793,45 @@ function ExperienceBlock({
         })}
       </div>
     </section>
+  );
+}
+
+function ProjectUrl({ projectId, url, className, canvas, geometry }: { projectId: string; url: string; className?: string; canvas?: CanvasApi; geometry?: BlockGeometry }) {
+  const flowId = `projectUrl:${projectId}`;
+  const selectionId = `text:project:${projectId}:url`;
+  const { render, fragment } = useFragment(flowId);
+  if (!url || !render) return null;
+  const resolvedGeometry = canvas?.geometry[selectionId] ?? geometry ?? DEFAULT_GEOMETRY;
+  const label = resolvedGeometry.textValue?.trim() || url.replace(/^https?:\/\//, "");
+  return (
+    <div data-canvas-item={flowId} data-fragment={fragment}>
+      <a
+        className={className}
+        href={normalizeLinkHref(url)}
+        target="_blank"
+        rel="noreferrer noopener"
+        onClickCapture={canvas && canvas.tool !== "text" ? (event) => {
+          if (event.metaKey || event.ctrlKey) return;
+          event.preventDefault();
+          event.stopPropagation();
+          canvas.onSelect(selectionId);
+        } : undefined}
+        onClick={canvas ? (event) => {
+          event.stopPropagation();
+          if (event.metaKey || event.ctrlKey) return;
+          event.preventDefault();
+          canvas.onSelect(selectionId);
+        } : undefined}
+      >
+        <Editable
+          id={`project:${projectId}:url`}
+          value={label}
+          canvas={canvas}
+          geometry={resolvedGeometry}
+          onCommit={(textValue) => canvas?.onGeometry(selectionId, { ...resolvedGeometry, textValue })}
+        />
+      </a>
+    </div>
   );
 }
 
@@ -1466,7 +1848,7 @@ function ProjectsBlock({
 
   return (
     <section>
-      <SectionHeading id="projects" canvas={canvas} geometry={doc.blocks?.["text:heading:projects"]}>Selected work</SectionHeading>
+      <SectionHeading id="projects" canvas={canvas} geometry={doc.blocks?.["text:heading:projects"]}>{doc.sectionTitles?.projects || "Selected work"}</SectionHeading>
       <ItemInsertionBoundary afterId="projects:start" doc={doc} canvas={canvas} />
       <div data-canvas-children className="flex flex-col" style={childGapStyle(variant === "compact" ? 6 : 14)}>
         {doc.projects.map((p) => {
@@ -1475,6 +1857,77 @@ function ProjectsBlock({
               geometry={doc.blocks?.[`text:project:${p.id}:${field}`]}
               onCommit={(next) => canvas?.onEditText(`project:${p.id}:${field}`, next)} />
           );
+          if (variant === "ledger-pairs") {
+            return (
+              <Fragment key={p.id}>
+              <CanvasItem id={`project:${p.id}`} canvas={canvas}
+                geometry={doc.blocks?.[`project:${p.id}`]} as="article"
+                className="resume-ledger-role">
+                <div className="resume-ledger-record-head">
+                  <div className="resume-ledger-record-dates">{p.dates ? editProject("dates", p.dates) : null}</div>
+                  <h3 className="resume-secondary">
+                    {editProject("name", p.name)}
+                    {p.yourRole ? <span className="block">{editProject("your_role", p.yourRole)}</span> : null}
+                  </h3>
+                </div>
+                {p.summary ? (
+                  <div className="resume-ledger-detail-row">
+                    <span className="resume-ledger-detail-label">Summary</span>
+                    <p>{editProject("summary", p.summary)}</p>
+                  </div>
+                ) : null}
+                <div className="resume-ledger-detail-row">
+                  <span className="resume-ledger-detail-label">Description</span>
+                  <div>
+                    <BulletList
+                      bullets={p.bullets}
+                      className="resume-ledger-bullets"
+                      canvas={canvas}
+                      blocks={doc.blocks}
+                      customBlocks={doc.customBlocks}
+                      scope={`project:${p.id}`}
+                    />
+                    <ProjectUrl projectId={p.id} url={p.url} className="resume-ledger-url" canvas={canvas} geometry={doc.blocks?.[`text:project:${p.id}:url`]} />
+                  </div>
+                </div>
+              </CanvasItem>
+              <ItemInsertionBoundary afterId={`project:${p.id}`} doc={doc} canvas={canvas} />
+              </Fragment>
+            );
+          }
+          if (variant === "description-grid") {
+            return (
+              <Fragment key={p.id}>
+              <CanvasItem id={`project:${p.id}`} canvas={canvas}
+                geometry={doc.blocks?.[`project:${p.id}`]} as="article"
+                className="resume-index-entry">
+                <div className="resume-index-meta">
+                  <h3 className="resume-secondary font-semibold text-ink print:text-black">
+                    {editProject("name", p.name)}
+                    {p.yourRole ? (
+                      <span className="block font-semibold text-ink print:text-black">
+                        {editProject("your_role", p.yourRole)}
+                      </span>
+                    ) : null}
+                  </h3>
+                  {p.dates ? <div className="resume-index-dates">{editProject("dates", p.dates)}</div> : null}
+                </div>
+                <div data-canvas-children className="resume-index-description">
+                  {p.summary ? <p>{editProject("summary", p.summary)}</p> : null}
+                  <BulletList
+                    bullets={p.bullets}
+                    canvas={canvas}
+                    blocks={doc.blocks}
+                    customBlocks={doc.customBlocks}
+                    scope={`project:${p.id}`}
+                  />
+                  <ProjectUrl projectId={p.id} url={p.url} canvas={canvas} geometry={doc.blocks?.[`text:project:${p.id}:url`]} />
+                </div>
+              </CanvasItem>
+              <ItemInsertionBoundary afterId={`project:${p.id}`} doc={doc} canvas={canvas} />
+              </Fragment>
+            );
+          }
           if (variant === "compact") {
             return (
               <Fragment key={p.id}>
@@ -1522,17 +1975,6 @@ function ProjectsBlock({
                 ) : null}
               </div>
 
-              {variant === "linked" && p.url ? (
-                <a
-                  href={p.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="text-[calc(11.5px*var(--resume-type-scale))] text-accent-ink underline-offset-2 hover:underline print:text-black"
-                >
-                  {p.url.replace(/^https?:\/\//, "")}
-                </a>
-              ) : null}
-
               {p.summary ? (
                 <p className="mt-1 text-[calc(12.5px*var(--resume-type-scale))] leading-[1.55] text-[#22282f] print:text-black">
                   {editProject("summary", p.summary)}
@@ -1548,16 +1990,16 @@ function ProjectsBlock({
                 scope={`project:${p.id}`}
               />
 
-              {variant !== "linked" && p.url ? (
-                <a
-                  href={p.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="mt-1 inline-block text-[calc(11.5px*var(--resume-type-scale))] text-accent-ink underline-offset-2 hover:underline print:text-black"
-                >
-                  {p.url.replace(/^https?:\/\//, "")}
-                </a>
-              ) : null}
+              <ProjectUrl
+                projectId={p.id}
+                url={p.url}
+                canvas={canvas}
+                geometry={doc.blocks?.[`text:project:${p.id}:url`]}
+                className={cn(
+                  "mt-1 inline-block text-[calc(11.5px*var(--resume-type-scale))] text-accent-ink underline-offset-2 hover:underline print:text-black",
+                  variant === "linked" && "underline",
+                )}
+              />
             </CanvasItem>
             <ItemInsertionBoundary afterId={`project:${p.id}`} doc={doc} canvas={canvas} />
             </Fragment>
@@ -1580,7 +2022,7 @@ function SkillsBlock({ doc, variant, canvas }: { doc: ComposedResume; variant: s
   if (variant === "flat") {
     return (
       <section data-canvas-children className="flex flex-col" style={childGapStyle()}>
-        <SectionHeading id="skills" canvas={canvas} geometry={doc.blocks?.["text:heading:skills"]}>Skills</SectionHeading>
+        <SectionHeading id="skills" canvas={canvas} geometry={doc.blocks?.["text:heading:skills"]}>{doc.sectionTitles?.skills || "Skills"}</SectionHeading>
         <p className="text-[calc(12.5px*var(--resume-type-scale))] leading-[1.5] text-[#22282f] print:text-black">
           {doc.skills.flatMap((g) => g.items).map((item, index, all) => (
             <Fragment key={item}>{skill(item)}{index < all.length - 1 ? ", " : ""}</Fragment>
@@ -1590,9 +2032,65 @@ function SkillsBlock({ doc, variant, canvas }: { doc: ComposedResume; variant: s
     );
   }
 
+  if (variant === "ledger-row") {
+    return (
+      <section>
+        <SectionHeading id="skills" canvas={canvas} geometry={doc.blocks?.["text:heading:skills"]}>{doc.sectionTitles?.skills || "Skills"}</SectionHeading>
+        <dl data-canvas-children className="resume-ledger-skill-grid" style={childGapStyle()}>
+          {doc.skills.map((g) => (
+            <CanvasItem key={g.group} id={`skillGroup:${encodeURIComponent(g.group)}`} canvas={canvas}
+              geometry={doc.blocks?.[`skillGroup:${encodeURIComponent(g.group)}`]}
+              className="resume-ledger-skill">
+              <dt className="resume-secondary">{g.group}</dt>
+              <dd>{g.items.map((item, index) => <Fragment key={item}>{skill(item)}{index < g.items.length - 1 ? <br /> : null}</Fragment>)}</dd>
+            </CanvasItem>
+          ))}
+        </dl>
+      </section>
+    );
+  }
+
+  if (variant === "atelier-groups") {
+    return (
+      <section>
+        <SectionHeading id="skills" canvas={canvas} geometry={doc.blocks?.["text:heading:skills"]}>{doc.sectionTitles?.skills || "Skills"}</SectionHeading>
+        <dl data-canvas-children className="resume-atelier-skills" style={childGapStyle(14)}>
+          {doc.skills.map((g) => (
+            <CanvasItem key={g.group} id={`skillGroup:${encodeURIComponent(g.group)}`} canvas={canvas}
+              geometry={doc.blocks?.[`skillGroup:${encodeURIComponent(g.group)}`]}>
+              <dt className="resume-secondary">{g.group}</dt>
+              <dd>
+                <ul>
+                  {g.items.map((item) => <li key={item}>{skill(item)}</li>)}
+                </ul>
+              </dd>
+            </CanvasItem>
+          ))}
+        </dl>
+      </section>
+    );
+  }
+
+  if (variant === "matrix") {
+    return (
+      <section>
+        <SectionHeading id="skills" canvas={canvas} geometry={doc.blocks?.["text:heading:skills"]}>{doc.sectionTitles?.skills || "Skills"}</SectionHeading>
+        <dl data-canvas-children className="resume-index-skill-matrix" style={childGapStyle()}>
+          {doc.skills.map((g) => (
+            <CanvasItem key={g.group} id={`skillGroup:${encodeURIComponent(g.group)}`} canvas={canvas}
+              geometry={doc.blocks?.[`skillGroup:${encodeURIComponent(g.group)}`]}>
+              <dt className="sr-only">{g.group}</dt>
+              <dd>{g.items.map((item) => <span className="block" key={item}>{skill(item)}</span>)}</dd>
+            </CanvasItem>
+          ))}
+        </dl>
+      </section>
+    );
+  }
+
   return (
     <section>
-      <SectionHeading id="skills" canvas={canvas} geometry={doc.blocks?.["text:heading:skills"]}>Skills</SectionHeading>
+      <SectionHeading id="skills" canvas={canvas} geometry={doc.blocks?.["text:heading:skills"]}>{doc.sectionTitles?.skills || "Skills"}</SectionHeading>
       <dl
         data-canvas-children
         className={cn(
@@ -1603,7 +2101,7 @@ function SkillsBlock({ doc, variant, canvas }: { doc: ComposedResume; variant: s
         {doc.skills.map((g) => (
           <CanvasItem key={g.group} id={`skillGroup:${encodeURIComponent(g.group)}`} canvas={canvas}
             geometry={doc.blocks?.[`skillGroup:${encodeURIComponent(g.group)}`]}
-            reorderable={false} className="flex gap-2 text-[calc(12.5px*var(--resume-type-scale))] leading-[1.5]">
+            className="flex gap-2 text-[calc(12.5px*var(--resume-type-scale))] leading-[1.5]">
             <dt className="resume-secondary shrink-0 font-semibold text-ink print:text-black">
               {g.group}:
             </dt>
@@ -1620,9 +2118,9 @@ function EducationBlock({ doc, variant, canvas }: { doc: ComposedResume; variant
 
   return (
     <section>
-      <SectionHeading id="education" canvas={canvas} geometry={doc.blocks?.["text:heading:education"]}>Education</SectionHeading>
+      <SectionHeading id="education" canvas={canvas} geometry={doc.blocks?.["text:heading:education"]}>{doc.sectionTitles?.education || "Education"}</SectionHeading>
       <ItemInsertionBoundary afterId="education:start" doc={doc} canvas={canvas} />
-      <div data-canvas-children className="flex flex-col" style={childGapStyle(variant === "compact" ? 2 : 6)}>
+      <div data-canvas-children className={variant === "ledger-pairs" ? "resume-ledger-education-grid" : "flex flex-col"} style={childGapStyle(variant === "compact" ? 2 : 6)}>
         {doc.education.map((e) => {
           const editEducation = (field: "school" | "degree" | "field" | "dates", value: string) => (
             <Editable
@@ -1639,25 +2137,65 @@ function EducationBlock({ doc, variant, canvas }: { doc: ComposedResume; variant
               id={`education:${e.id}`}
               canvas={canvas}
               geometry={doc.blocks?.[`education:${e.id}`]}
-              reorderable={false}
-              className="flex items-baseline justify-between gap-4"
+              className={cn(
+                "flex items-baseline justify-between gap-4",
+                variant === "degree-led" && "resume-degree-led flex-col items-start gap-0",
+                variant === "stacked-detail" && "resume-index-education flex-col items-start gap-0",
+                variant === "ledger-pairs" && "resume-ledger-education",
+              )}
             >
+              {variant === "ledger-pairs" ? (
+                <>
+                  <div className="resume-ledger-record-dates">{editEducation("dates", e.dates)}</div>
+                  <div>
+                    <span className="resume-secondary block font-semibold text-ink print:text-black">{editEducation("school", e.school)}</span>
+                    {e.degree || e.field ? <span className="block">{e.degree ? editEducation("degree", e.degree) : null}{e.degree && e.field ? ", " : null}{e.field ? editEducation("field", e.field) : null}</span> : null}
+                  </div>
+                </>
+              ) : (
               <div className="text-[calc(12.5px*var(--resume-type-scale))] text-[#22282f] print:text-black">
-                <span className="resume-secondary font-semibold text-ink print:text-black">
-                  {editEducation("school", e.school)}
-                </span>
-                {e.degree || e.field ? (
+                {variant === "stacked-detail" ? (
+                  <>
+                    <span className="resume-secondary block font-semibold text-ink print:text-black">
+                      {editEducation("school", e.school)}
+                    </span>
+                    {e.degree || e.field ? (
+                      <span className="block">
+                        {e.degree ? editEducation("degree", e.degree) : null}
+                        {e.degree && e.field ? ", " : null}
+                        {e.field ? editEducation("field", e.field) : null}
+                      </span>
+                    ) : null}
+                    <span className="resume-index-dates block">{editEducation("dates", e.dates)}</span>
+                  </>
+                ) : variant === "degree-led" ? (
+                  <>
+                    <span className="resume-secondary font-semibold text-ink print:text-black">
+                      {e.degree ? editEducation("degree", e.degree) : e.field ? editEducation("field", e.field) : editEducation("school", e.school)}
+                    </span>
+                    {e.degree && e.field ? <>{", "}{editEducation("field", e.field)}</> : null}
+                    {(e.degree || e.field) && e.school ? <>{", "}{editEducation("school", e.school)}</> : null}
+                  </>
+                ) : <>
+                  <span className="resume-secondary font-semibold text-ink print:text-black">
+                    {editEducation("school", e.school)}
+                  </span>
+                  {e.degree || e.field ? (
                   <>
                     {" — "}
                     {e.degree ? editEducation("degree", e.degree) : null}
                     {e.degree && e.field ? ", " : null}
                     {e.field ? editEducation("field", e.field) : null}
                   </>
-                ) : null}
+                  ) : null}
+                </>}
               </div>
-              <span className="tabular shrink-0 text-[calc(11.5px*var(--resume-type-scale))] text-[#6b7686] print:text-black">
-                {editEducation("dates", e.dates)}
-              </span>
+              )}
+              {variant === "stacked-detail" || variant === "ledger-pairs" ? null : (
+                <span className="tabular shrink-0 text-[calc(11.5px*var(--resume-type-scale))] text-[#6b7686] print:text-black">
+                  {editEducation("dates", e.dates)}
+                </span>
+              )}
             </CanvasItem>
             <ItemInsertionBoundary afterId={`education:${e.id}`} doc={doc} canvas={canvas} />
             </Fragment>
@@ -1691,10 +2229,12 @@ export function ResumeDocument({
   page?: PlacedUnit[];
 }) {
   const spec = BEHAVIORS[doc.behavior];
+  const activeTemplate = resolveDocTemplate(templates.doc);
   const t = (k: Parameters<typeof sectionTemplate>[1]) => sectionTemplate(templates, k);
+  const summaryVariant = t("summary");
 
   const bodies: Record<SectionKey, React.ReactNode> = {
-    summary: <SummaryBlock doc={doc} variant={t("summary")} canvas={canvas} />,
+    summary: summaryVariant === "embedded" ? null : <SummaryBlock doc={doc} variant={summaryVariant} canvas={canvas} />,
     experience: (
       <ExperienceBlock doc={doc} variant={t("experience")} canvas={canvas} />
     ),
@@ -1709,7 +2249,9 @@ export function ResumeDocument({
   // behavior's default order.
   const order = (doc.order ?? spec.layout.order) as SectionKey[];
   const pageGap = doc.style?.sectionGap ?? 12;
-  const pagePadding = doc.style?.pagePadding ?? 48;
+  const legacyPagePadding = doc.style?.pagePadding ?? 48;
+  const pagePaddingHorizontal = doc.style?.pagePaddingHorizontal ?? legacyPagePadding;
+  const pagePaddingVertical = doc.style?.pagePaddingVertical ?? legacyPagePadding;
   const pageSize = doc.style?.pageSize ?? "a4";
   // A paginated page is exactly one sheet; an unpaginated one grows.
   const sheet = pageSize === "letter"
@@ -1721,9 +2263,10 @@ export function ResumeDocument({
   const slice = useMemo(() => (page ? pageSlice(page) : null), [page]);
   const primaryFont = doc.style?.primaryFont ?? doc.style?.font ?? "sans";
   const secondaryFont = doc.style?.secondaryFont ?? primaryFont;
-  const baseFontSize = doc.style?.baseFontSize ?? 12.5;
+  const baseFontSize = doc.style?.baseFontSize ?? DOCUMENT_BASE_FONT_SIZE;
   const pageLetterSpacing = doc.style?.letterSpacing ?? 0;
   const displayLetterSpacing = doc.style?.displayLetterSpacing ?? 0;
+  const textColor = doc.style?.textColor;
   const googleFonts = [...new Set([primaryFont, secondaryFont]
     .filter((font) => font.startsWith("google:"))
     .map((font) => font.slice(7)))];
@@ -1743,14 +2286,51 @@ export function ResumeDocument({
     });
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!canvas || !canvas.selected) return;
+
+    // Formatting shortcuts act on the selected canvas text leaf (or leaves),
+    // including when the leaf itself has focus. This keeps the familiar
+    // editor shortcuts independent of whichever toolbar surface is visible.
+    const formatKey = (e.metaKey || e.ctrlKey) && !e.altKey
+      ? e.key.toLowerCase()
+      : null;
+    if (formatKey === "b" || formatKey === "i" || formatKey === "u" || (formatKey === "x" && e.shiftKey)) {
+      const selectedIds = canvas.selectedIds?.length
+        ? canvas.selectedIds
+        : [canvas.selected];
+      const textIds = selectedIds.filter((id) => id.startsWith("text:"));
+      if (textIds.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        const primary = canvas.geometry[textIds[0]] ?? doc.blocks?.[textIds[0]] ?? DEFAULT_GEOMETRY;
+        const active = formatKey === "b"
+          ? (primary.fontWeight ?? 400) >= 600
+          : formatKey === "i"
+            ? primary.fontStyle === "italic"
+            : formatKey === "u"
+              ? primary.textDecoration === "underline"
+              : Boolean(primary.textStrike);
+        for (const id of textIds) {
+          const geometry = canvas.geometry[id] ?? doc.blocks?.[id] ?? DEFAULT_GEOMETRY;
+          canvas.onGeometry(id, formatKey === "b"
+            ? { ...geometry, fontWeight: active ? undefined : 700 }
+            : formatKey === "i"
+              ? { ...geometry, fontStyle: active ? undefined : "italic" }
+              : formatKey === "u"
+                ? { ...geometry, textDecoration: active ? undefined : "underline" }
+                : { ...geometry, textStrike: active ? undefined : true });
+        }
+        return;
+      }
+    }
+
     // Every branch below moves or resizes something, which is the panels' job
     // now; arrow keys fall through to the browser.
-    if (!canvas || !canvas.selected || canvas.layoutLocked) return;
+    if (canvas.layoutLocked) return;
 
     const target = e.target as HTMLElement;
     if (
       target !== e.currentTarget &&
-      !target.closest("[data-reorder-grip]") &&
       target.closest("[contenteditable='true'], input, textarea, select, button, a, [role='slider']")
     ) {
       return;
@@ -1827,6 +2407,16 @@ export function ResumeDocument({
     canvas.onReorder(canvas.selected, dir);
   };
 
+  const renderSection = (key: SectionKey) =>
+    bodies[key] ? (
+      <Fragment key={key}>
+        <Block id={key} canvas={canvas} geometry={doc.blocks?.[key]}>{bodies[key]}</Block>
+        <InsertionPoint afterId={key} canvas={canvas} />
+        {renderInsertedAfter(key)}
+      </Fragment>
+    ) : null;
+  const renderAtelierSection = (key: SectionKey) => order.includes(key) ? renderSection(key) : null;
+
   return (
     <>
       {googleFonts.length ? (
@@ -1838,18 +2428,30 @@ export function ResumeDocument({
       <article
       tabIndex={canvas ? 0 : undefined}
       onKeyDown={canvas ? onKeyDown : undefined}
+      onClickCapture={canvas ? (event) => {
+        // The canvas is an editing surface: an ordinary click must stay in the
+        // document so it can select or edit. Opening a destination is an
+        // explicit modified gesture, matching design tools on macOS/Windows.
+        if ((event.target as HTMLElement).closest("a") && !event.metaKey && !event.ctrlKey) {
+          event.preventDefault();
+        }
+      } : undefined}
       onMouseDownCapture={canvas ? (event) => {
         // Browser word selection starts on the second mousedown, before the
-        // dblclick event. Cancel only that native default across the resume
-        // page; keep the event itself flowing to the editor hierarchy.
-        if (event.detail > 1) event.preventDefault();
+        // dblclick event. Cancel it while drilling in Select mode, but leave
+        // active text editors to the browser's native word selection.
+        if (event.detail > 1 && !(event.target as HTMLElement).closest('[data-editing="true"]')) {
+          event.preventDefault();
+        }
       } : undefined}
-      onDoubleClickCapture={canvas ? (event) => event.preventDefault() : undefined}
+      onDoubleClickCapture={canvas ? (event) => {
+        if (!(event.target as HTMLElement).closest('[data-editing="true"]')) event.preventDefault();
+      } : undefined}
       onClick={canvas ? (event) => {
         const target = event.target as HTMLElement;
         if (
           target.closest(
-            "[data-block], [data-canvas-item], [data-reorder-grip], [role='slider'], a, button, input, textarea, select, [contenteditable='true']",
+            "[data-block], [data-canvas-item], [role='slider'], a, button, input, textarea, select, [contenteditable='true']",
           )
         ) {
           return;
@@ -1860,18 +2462,26 @@ export function ResumeDocument({
         background: bgColor(doc.style?.background),
         fontFamily: fontFamilyCss(primaryFont),
         "--resume-secondary": fontFamilyCss(secondaryFont),
-        "--resume-type-scale": baseFontSize / 12.5,
+        "--resume-type-scale":
+          (baseFontSize / RESUME_TYPE_SCALE_REFERENCE) * (activeTemplate.presentation?.textScale ?? 1),
+        "--atelier-page-gap": `${pageGap}px`,
         "--resume-display-tracking": `${displayLetterSpacing}px`,
+        "--resume-font-color": textColor,
         letterSpacing: pageLetterSpacing ? `${pageLetterSpacing}px` : undefined,
-        padding: pagePadding,
+        paddingTop: pagePaddingVertical,
+        paddingRight: pagePaddingHorizontal,
+        paddingBottom: pagePaddingVertical,
+        paddingLeft: pagePaddingHorizontal,
         ...pageDimensions,
       } as React.CSSProperties}
       data-page-size={pageSize}
+      data-template={activeTemplate.id}
       className={cn(
         "print-doc relative mx-auto box-border overflow-hidden text-ink outline-none",
         canvas && "select-none",
         displayLetterSpacing !== 0 && "resume-display-tracking",
-        "rounded-card shadow-paper",
+        textColor && "resume-custom-font-color",
+        "rounded-none shadow-paper",
         googleFonts.length ? undefined : DOC_FONT[primaryFont],
         className,
       )}
@@ -1889,15 +2499,19 @@ export function ResumeDocument({
         <InsertionPoint afterId="profile" canvas={canvas} />
         {renderInsertedAfter("profile")}
 
-        {order.map((key) =>
-          bodies[key] ? (
-            <Fragment key={key}>
-              <Block id={key} canvas={canvas} geometry={doc.blocks?.[key]}>{bodies[key]}</Block>
-              <InsertionPoint afterId={key} canvas={canvas} />
-              {renderInsertedAfter(key)}
-            </Fragment>
-          ) : null,
-        )}
+        {activeTemplate.id === "atelier-columns" ? (
+          <div className="resume-atelier-rails">
+            <aside className="resume-atelier-left">
+              {renderAtelierSection("education")}
+              {renderAtelierSection("skills")}
+            </aside>
+            <main className="resume-atelier-right">
+              {renderAtelierSection("summary")}
+              {renderAtelierSection("experience")}
+              {renderAtelierSection("projects")}
+            </main>
+          </div>
+        ) : order.map(renderSection)}
       </div>
       </PageSliceContext.Provider>
       </article>

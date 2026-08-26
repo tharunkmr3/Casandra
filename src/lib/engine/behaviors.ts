@@ -1,4 +1,4 @@
-import type { Achievement, LayoutBehavior, Project, Skill } from "@/lib/types";
+import type { Achievement, LayoutBehavior, Project, SectionKey, Skill } from "@/lib/types";
 
 /**
  * A layout behavior is not a template. It is a set of *priorities*: what the
@@ -94,7 +94,7 @@ export const BEHAVIORS: Record<LayoutBehavior, BehaviorSpec> = {
       showSummary: true,
       showProjects: false,
       showSkills: true,
-      order: ["summary", "experience", "skills", "education"],
+      order: ["summary", "experience", "education", "skills"],
       nameScale: "xl",
     },
     fit: (a) =>
@@ -123,7 +123,7 @@ export const BEHAVIORS: Record<LayoutBehavior, BehaviorSpec> = {
       showSummary: true,
       showProjects: true,
       showSkills: true,
-      order: ["summary", "experience", "projects", "skills", "education"],
+      order: ["summary", "experience", "projects", "education", "skills"],
       nameScale: "lg",
     },
     fit: (a) => {
@@ -157,7 +157,7 @@ export const BEHAVIORS: Record<LayoutBehavior, BehaviorSpec> = {
       showSummary: true,
       showProjects: true,
       showSkills: true,
-      order: ["summary", "experience", "projects", "skills", "education"],
+      order: ["summary", "experience", "projects", "education", "skills"],
       nameScale: "md",
     },
     fit: (a) => {
@@ -221,7 +221,7 @@ export const BEHAVIORS: Record<LayoutBehavior, BehaviorSpec> = {
       showSummary: true,
       showProjects: true,
       showSkills: true,
-      order: ["summary", "experience", "projects", "skills", "education"],
+      order: ["summary", "experience", "projects", "education", "skills"],
       nameScale: "lg",
     },
     fit: (a) => scopeSignal(a) * 0.5 + (a.metric_value !== null ? 0.5 : 0),
@@ -235,3 +235,34 @@ export const BEHAVIORS: Record<LayoutBehavior, BehaviorSpec> = {
 };
 
 export const BEHAVIOR_LIST = Object.values(BEHAVIORS);
+
+/**
+ * Section order v2 places Skills after Education in every behavior that shows
+ * both. Rows saved before this version often persisted the former default as
+ * if it were a user choice, so migrate only that exact legacy sequence. Once
+ * a resume is saved at v2, an intentional move back above Education is kept.
+ */
+export const SECTION_ORDER_VERSION = 2;
+
+export function migrateSectionOrder(
+  behavior: LayoutBehavior,
+  sections?: { order?: SectionKey[]; orderVersion?: number },
+): SectionKey[] {
+  const stored = sections?.order ?? [];
+  if (!stored.length || sections?.orderVersion === SECTION_ORDER_VERSION) return stored;
+
+  const currentDefault = BEHAVIORS[behavior].layout.order as SectionKey[];
+  const legacyDefault = [...currentDefault];
+  const educationIndex = legacyDefault.indexOf("education");
+  const skillsIndex = legacyDefault.indexOf("skills");
+  if (educationIndex >= 0 && skillsIndex > educationIndex) {
+    [legacyDefault[educationIndex], legacyDefault[skillsIndex]] = [
+      legacyDefault[skillsIndex],
+      legacyDefault[educationIndex],
+    ];
+  }
+
+  const isLegacyDefault = stored.length === legacyDefault.length &&
+    stored.every((key, index) => key === legacyDefault[index]);
+  return isLegacyDefault ? [...currentDefault] : stored;
+}

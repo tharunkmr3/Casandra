@@ -52,6 +52,11 @@ export type DocTemplate = {
   cover: CoverTreatment;
   presentation?: {
     page?: Partial<DocStyle>;
+    /**
+     * Calibration for the template's authored hierarchy. This keeps readable
+     * body copy at the shared baseline without flattening display typography.
+     */
+    textScale?: number;
     group?: Partial<GroupPresentationDefaults>;
     groups?: Record<string, Partial<GroupPresentationDefaults>>;
   };
@@ -67,11 +72,23 @@ export type GroupPresentationDefaults = {
   layout: "single" | "split-right" | "split-left";
 };
 
+/**
+ * Body size is a document rule, not a template styling choice. It is also the
+ * reference for the Text & spacing control, so 100% is the former 120% size.
+ */
+export const DOCUMENT_BASE_FONT_SIZE = 15;
+
+/**
+ * The authored template CSS uses this physical scale reference. It stays
+ * stable when the editor's displayed percentage baseline is reframed.
+ */
+export const RESUME_TYPE_SCALE_REFERENCE = 12.5;
+
 export const DEFAULT_PAGE_PRESENTATION: DocStyle = {
   font: "sans",
   primaryFont: "sans",
   secondaryFont: "serif",
-  baseFontSize: 11.75,
+  baseFontSize: DOCUMENT_BASE_FONT_SIZE,
   letterSpacing: 0,
   displayLetterSpacing: -0.1,
   background: "#ffffff",
@@ -118,6 +135,30 @@ export const SECTION_TEMPLATES: Record<BlockKey, SectionTemplate[]> = {
       description: "Name and contact only — no role line.",
       category: "Header",
     },
+    {
+      id: "poster-grid",
+      name: "Poster grid",
+      description: "Oversized name and role at left, with contact details stacked at right.",
+      category: "Header",
+    },
+    {
+      id: "index-grid",
+      name: "Index grid",
+      description: "Compact identity at left with contact details in the adjacent column.",
+      category: "Header",
+    },
+    {
+      id: "ledger-masthead",
+      name: "Ledger masthead",
+      description: "A ruled serif masthead with the introduction and contact register side by side.",
+      category: "Technical",
+    },
+    {
+      id: "atelier-masthead",
+      name: "Atelier masthead",
+      description: "A fashion-editorial nameplate with a resume kicker, long rules, and right-aligned contact details.",
+      category: "Editorial",
+    },
   ],
 
   summary: [
@@ -138,6 +179,18 @@ export const SECTION_TEMPLATES: Record<BlockKey, SectionTemplate[]> = {
       name: "Lede",
       description: "Set slightly larger, as a standfirst.",
       category: "Statement",
+    },
+    {
+      id: "embedded",
+      name: "Embedded",
+      description: "Places the summary inside the masthead instead of creating a separate section.",
+      category: "Technical",
+    },
+    {
+      id: "about-me",
+      name: "About me",
+      description: "A labelled personal statement using the editorial About me heading.",
+      category: "Editorial",
     },
   ],
 
@@ -166,6 +219,18 @@ export const SECTION_TEMPLATES: Record<BlockKey, SectionTemplate[]> = {
       description: "A dated spine down the page.",
       category: "Timelines",
     },
+    {
+      id: "description-grid",
+      name: "Description grid",
+      description: "Role details and supporting descriptions sit in adjacent columns.",
+      category: "Editorial",
+    },
+    {
+      id: "ledger-pairs",
+      name: "Ledger pairs",
+      description: "Dense ruled role records paired across two columns.",
+      category: "Technical",
+    },
   ],
 
   projects: [
@@ -186,6 +251,18 @@ export const SECTION_TEMPLATES: Record<BlockKey, SectionTemplate[]> = {
       name: "Linked",
       description: "Foregrounds the URL for portfolio and open-source work.",
       category: "Features",
+    },
+    {
+      id: "description-grid",
+      name: "Description grid",
+      description: "Project metadata and evidence sit in adjacent columns.",
+      category: "Editorial",
+    },
+    {
+      id: "ledger-pairs",
+      name: "Ledger pairs",
+      description: "Compact project records paired across two columns.",
+      category: "Technical",
     },
   ],
 
@@ -208,6 +285,24 @@ export const SECTION_TEMPLATES: Record<BlockKey, SectionTemplate[]> = {
       description: "A single comma-separated line, no groups.",
       category: "Basic",
     },
+    {
+      id: "matrix",
+      name: "Matrix",
+      description: "Four compact vertical skill lists across the page.",
+      category: "Editorial",
+    },
+    {
+      id: "ledger-row",
+      name: "Ledger row",
+      description: "Small labelled skill groups distributed across a ruled row.",
+      category: "Technical",
+    },
+    {
+      id: "atelier-groups",
+      name: "Atelier groups",
+      description: "Compact uppercase skill categories with one clean bulleted list per group.",
+      category: "Editorial",
+    },
   ],
 
   education: [
@@ -223,6 +318,24 @@ export const SECTION_TEMPLATES: Record<BlockKey, SectionTemplate[]> = {
       description: "One line per qualification.",
       category: "Basic",
     },
+    {
+      id: "degree-led",
+      name: "Degree first",
+      description: "Qualification and school lead, with dates on the following line.",
+      category: "Editorial",
+    },
+    {
+      id: "stacked-detail",
+      name: "Stacked detail",
+      description: "School, qualification and date are stacked into a compact record.",
+      category: "Editorial",
+    },
+    {
+      id: "ledger-pairs",
+      name: "Ledger pairs",
+      description: "Dated qualifications paired across a ruled row.",
+      category: "Technical",
+    },
   ],
 };
 
@@ -233,7 +346,7 @@ export const SECTION_TEMPLATES: Record<BlockKey, SectionTemplate[]> = {
  * because the product promise is that the PDF and the share link are the same
  * document.
  */
-export const DOC_TEMPLATES: DocTemplate[] = [
+const DOCUMENT_TEMPLATE_CATALOG: DocTemplate[] = [
   {
     id: "minimal",
     name: "Minimal",
@@ -257,7 +370,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
         font: "sans",
         primaryFont: "sans",
         secondaryFont: "serif",
-        baseFontSize: 11.75,
+        baseFontSize: DOCUMENT_BASE_FONT_SIZE,
         letterSpacing: 0,
         displayLetterSpacing: -0.1,
         background: "#ffffff",
@@ -301,7 +414,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
         font: "serif",
         primaryFont: "serif",
         secondaryFont: "serif",
-        baseFontSize: 11.5,
+        baseFontSize: DOCUMENT_BASE_FONT_SIZE,
         letterSpacing: 0,
         displayLetterSpacing: 0.2,
         background: "#ffffff",
@@ -342,7 +455,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
         font: "sans",
         primaryFont: "sans",
         secondaryFont: "open-runde",
-        baseFontSize: 11.25,
+        baseFontSize: DOCUMENT_BASE_FONT_SIZE,
         letterSpacing: 0,
         displayLetterSpacing: -0.45,
         background: "#ffffff",
@@ -384,7 +497,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
         font: "open-runde",
         primaryFont: "open-runde",
         secondaryFont: "mono",
-        baseFontSize: 11.5,
+        baseFontSize: DOCUMENT_BASE_FONT_SIZE,
         letterSpacing: 0.05,
         displayLetterSpacing: -0.2,
         background: "#fdfbf7",
@@ -404,47 +517,206 @@ export const DOC_TEMPLATES: DocTemplate[] = [
   },
 
   {
-    id: "ledger",
-    name: "Ledger",
+    id: "swiss-grid",
+    name: "Swiss Grid",
     description:
-      "Dense two-column skills and compact entries. Fits a long career on one page.",
-    category: "Technical",
+      "Warm ivory paper, an oversized tracked masthead, and a disciplined label-to-content grid.",
+    category: "Modernist",
     sections: {
-      profile: "split",
+      profile: "poster-grid",
       summary: "labelled",
-      experience: "compact",
-      projects: "compact",
+      experience: "title-led",
+      projects: "standard",
       skills: "columns",
-      education: "compact",
+      education: "degree-led",
     },
     cover: {
-      variant: "stacked",
-      art: { kind: "corner", color: "#0f766e", placement: "bottom" },
+      variant: "editorial",
+      art: { kind: "none", color: "#111111", placement: "full" },
     },
     presentation: {
+      textScale: 0.7,
       page: {
         font: "sans",
         primaryFont: "sans",
-        secondaryFont: "mono",
-        baseFontSize: 10.75,
-        letterSpacing: 0,
-        displayLetterSpacing: 0.1,
-        background: "#ffffff",
-        band: "bottom",
-        bandColor: "#0f766e",
-        sectionGap: 11,
-        pagePadding: 40,
-        pageSize: "letter",
+        secondaryFont: "sans",
+        baseFontSize: DOCUMENT_BASE_FONT_SIZE,
+        letterSpacing: -0.08,
+        displayLetterSpacing: 0,
+        background: "#f2f1e8",
+        band: "none",
+        bandColor: "#111111",
+        sectionGap: 38,
+        pagePadding: 49,
+        pagePaddingHorizontal: 49,
+        pagePaddingVertical: 49,
+        pageSize: "a4",
       },
-      group: { layout: "single", childGap: 0 },
+      group: { layout: "single", childGap: 0, alignment: "left" },
       groups: {
-        profile: { spaceAfter: 4 },
+        profile: { spaceAfter: 18 },
         summary: { spaceAfter: 2 },
-        skills: { childGap: 2 },
+        experience: { childGap: 15 },
+        projects: { childGap: 12 },
+        skills: { childGap: 8 },
+        education: { childGap: 8 },
+      },
+    },
+  },
+
+  {
+    id: "editorial-index",
+    name: "Editorial Index",
+    description:
+      "Generous white margins and a precise three-column index for role context and supporting evidence.",
+    category: "Editorial",
+    sections: {
+      profile: "index-grid",
+      summary: "labelled",
+      experience: "description-grid",
+      projects: "description-grid",
+      skills: "matrix",
+      education: "stacked-detail",
+    },
+    cover: {
+      variant: "editorial",
+      art: { kind: "none", color: "#111111", placement: "full" },
+    },
+    presentation: {
+      textScale: 1.05,
+      page: {
+        font: "sans",
+        primaryFont: "sans",
+        secondaryFont: "sans",
+        baseFontSize: DOCUMENT_BASE_FONT_SIZE,
+        letterSpacing: -0.04,
+        displayLetterSpacing: 0,
+        background: "#ffffff",
+        band: "none",
+        bandColor: "#111111",
+        sectionGap: 46,
+        pagePadding: 52,
+        pagePaddingHorizontal: 84,
+        pagePaddingVertical: 52,
+        pageSize: "a4",
+      },
+      group: { layout: "single", childGap: 0, alignment: "left" },
+      groups: {
+        profile: { spaceAfter: 2 },
+        summary: { spaceAfter: 0 },
+        experience: { childGap: 27 },
+        projects: { childGap: 27 },
+        skills: { childGap: 0 },
+        education: { childGap: 22 },
+      },
+    },
+  },
+
+  {
+    id: "ledger",
+    name: "Technical Ledger",
+    description:
+      "A dense ruled serif system with paired records for long technical careers.",
+    category: "Technical",
+    sections: {
+      profile: "ledger-masthead",
+      summary: "embedded",
+      experience: "ledger-pairs",
+      projects: "ledger-pairs",
+      skills: "ledger-row",
+      education: "ledger-pairs",
+    },
+    cover: {
+      variant: "stacked",
+      art: { kind: "none", color: "#111111", placement: "full" },
+    },
+    presentation: {
+      textScale: 1.16,
+      page: {
+        font: "google:STIX Two Text",
+        primaryFont: "google:STIX Two Text",
+        secondaryFont: "google:STIX Two Text",
+        baseFontSize: DOCUMENT_BASE_FONT_SIZE,
+        letterSpacing: -0.03,
+        displayLetterSpacing: 0,
+        background: "#f1f1f0",
+        band: "none",
+        bandColor: "#111111",
+        sectionGap: 0,
+        pagePadding: 24,
+        pagePaddingHorizontal: 24,
+        pagePaddingVertical: 24,
+        pageSize: "a4",
+      },
+      group: { layout: "single", childGap: 0, alignment: "left" },
+      groups: {
+        profile: { spaceAfter: 0 },
+        summary: { spaceAfter: 0 },
+        experience: { childGap: 0 },
+        projects: { childGap: 0 },
+        skills: { childGap: 0 },
+        education: { childGap: 0 },
+      },
+    },
+  },
+  {
+    id: "atelier-columns",
+    name: "Atelier Columns",
+    description:
+      "A crisp monochrome résumé with a fashion-editorial masthead and asymmetric sidebar grid.",
+    category: "Editorial",
+    sections: {
+      profile: "atelier-masthead",
+      summary: "about-me",
+      experience: "title-led",
+      projects: "standard",
+      skills: "atelier-groups",
+      education: "stacked-detail",
+    },
+    cover: {
+      variant: "editorial",
+      art: { kind: "none", color: "#171717", placement: "full" },
+    },
+    presentation: {
+      // Atelier has a deliberately generous editorial scale.
+      textScale: 1.2,
+      page: {
+        font: "google:Funnel Sans",
+        primaryFont: "google:Funnel Sans",
+        secondaryFont: "google:Funnel Sans",
+        baseFontSize: DOCUMENT_BASE_FONT_SIZE,
+        letterSpacing: -0.04,
+        displayLetterSpacing: 0.15,
+        background: "#ffffff",
+        band: "none",
+        bandColor: "#171717",
+        sectionGap: 0,
+        pagePadding: 56,
+        pagePaddingHorizontal: 56,
+        pagePaddingVertical: 56,
+        pageSize: "a4",
+      },
+      group: { layout: "single", childGap: 0, alignment: "left" },
+      groups: {
+        profile: { spaceAfter: 0 },
+        summary: { spaceAfter: 0 },
+        experience: { childGap: 18 },
+        projects: { childGap: 14 },
+        skills: { childGap: 10 },
+        education: { childGap: 14 },
       },
     },
   },
 ];
+
+/**
+ * Only the deliberately supported templates are exposed to the product.
+ * Keeping the historical catalogue private preserves a readable migration
+ * trail without turning the picker back into a marketplace.
+ */
+export const DOC_TEMPLATES: DocTemplate[] = DOCUMENT_TEMPLATE_CATALOG.filter(
+  (template) => template.id === "swiss-grid" || template.id === "editorial-index" || template.id === "ledger" || template.id === "atelier-columns",
+);
 
 export type TemplateCustomization = {
   page: DocStyle;
@@ -475,16 +747,21 @@ export type Templates = {
   customizations?: Record<string, TemplateCustomization>;
 };
 
-export const DEFAULT_TEMPLATES: Templates = { doc: "minimal", sections: {} };
+export const DEFAULT_TEMPLATES: Templates = { doc: "swiss-grid", sections: {} };
 
-/** Legacy or unknown ids render as Minimal without invalidating stored data. */
+/** Legacy or unknown ids render as Swiss Grid without invalidating stored data. */
 export function resolveDocTemplate(id: string | undefined): DocTemplate {
   return DOC_TEMPLATES.find((item) => item.id === id) ?? DOC_TEMPLATES[0];
 }
 
 export function templatePageDefaults(t: Templates | undefined): DocStyle {
   const active = resolveDocTemplate((t ?? DEFAULT_TEMPLATES).doc);
-  return { ...DEFAULT_PAGE_PRESENTATION, ...active.presentation?.page };
+  return {
+    ...DEFAULT_PAGE_PRESENTATION,
+    ...active.presentation?.page,
+    // Do not let a template supply a competing body-size scale.
+    baseFontSize: DOCUMENT_BASE_FONT_SIZE,
+  };
 }
 
 export function templateGroupDefaults(t: Templates | undefined, id: string): GroupPresentationDefaults {

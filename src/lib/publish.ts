@@ -43,7 +43,7 @@ export async function syncSnapshots(
       return supabase
         .from("resumes")
         .update({
-          composed: compose(result.vault, {
+          composed: compose(r.master_snapshot ?? result.vault, {
             behavior: r.behavior,
             company: r.target_company,
             role: r.target_role,

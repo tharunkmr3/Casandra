@@ -2,12 +2,15 @@
 
 import { createContext, useContext, useRef, useState, useTransition, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { BriefcaseBusiness, ChevronDown, ChevronUp, Copy, Eye, EyeOff, FolderKanban, GraduationCap, GripVertical, Link2, Plus, Sparkles, SquareDashed, Trash2, UserRound, X } from "lucide-react";
+import { BriefcaseBusiness, ChevronDown, ChevronUp, Copy, Eye, EyeOff, FolderKanban, GraduationCap, GripVertical, Plus, Sparkles, SquareDashed, Trash2, Upload, UserRound, X } from "lucide-react";
 import { EMPTY_PROFILE_EXTRAS, type Achievement, type ProfileExtras, type ProfileField, type Vault } from "@/lib/types";
+import type { ProfileImportDraft } from "@/lib/profile-import";
 import { cn, dateRange } from "@/lib/utils";
-import { clearSkillGroup, createProfileRecord, deleteAchievement, deleteProfileRecord, duplicateCanvasItem, moveProfileRecord, moveSkill, updateLink, updateProfile, updateProfileExtras, updateStructuredText } from "@/app/(app)/vault/actions";
+import { clearSkillGroup, createProfileRecord, deleteAchievement, deleteProfileRecord, duplicateCanvasItem, importResumeIntoProfile, moveProfileRecord, moveSkill, updateLink, updateProfile, updateProfileExtras, updateStructuredText } from "@/app/(app)/vault/actions";
+import { freezeProfileResumes } from "@/app/(app)/compose/actions";
 import { TextArea, TextBox } from "./editor-ui";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { ProfileImportPanel } from "./profile-import-panel";
 
 /**
  * The vault, editable in place. Every targeted resume is composed from these
@@ -38,8 +41,8 @@ const FIELD_HOVER_CONTROL = "grid size-6 place-items-center rounded-[6px] text-n
 const FieldVisibilityContext = createContext<{ hiddenIds: string[]; toggle: (id: string) => void } | null>(null);
 
 const SECTIONS = [
+  ["import", "Import resume", Upload],
   ["profile", "Profile", UserRound],
-  ["links", "Links", Link2],
   ["experience", "Experience", BriefcaseBusiness],
   ["projects", "Projects", FolderKanban],
   ["education", "Education", GraduationCap],
@@ -52,13 +55,27 @@ export function ProfileModal({ vault, trigger }: { vault: Vault; trigger: ReactN
   /** A built-in section key, or a custom section's id. */
   const [section, setSection] = useState<string>("profile");
   const [extras, setExtras] = useState<ProfileExtras>(() => normalizeExtras(vault.profile.extras));
+  const [open, setOpen] = useState(false);
   const [, startTransition] = useTransition();
   const profileId = vault.profile.id;
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) return;
+    // Preserve legacy resumes before this master profile can be edited.
+    const fd = new FormData();
+    fd.set("profile_id", profileId);
+    startTransition(() => { void freezeProfileResumes(fd); });
+  };
 
   const post = (action: (data: FormData) => Promise<void>, entries: Record<string, string>) => {
     const fd = new FormData();
     for (const [key, value] of Object.entries(entries)) fd.set(key, value);
-    startTransition(() => { void action(fd); });
+    // Opening pre-warms this once, while serialising here makes the guarantee
+    // hold even if someone changes a field immediately after the modal opens.
+    const freeze = new FormData();
+    freeze.set("profile_id", profileId);
+    startTransition(() => { void freezeProfileResumes(freeze).then(() => action(fd)); });
   };
   const saveProfile = (field: string, value: string) =>
     post(updateProfile, { profile_id: profileId, [field]: value });
@@ -142,12 +159,20 @@ export function ProfileModal({ vault, trigger }: { vault: Vault; trigger: ReactN
   const duplicateDescription = (id: string) =>
     post(duplicateCanvasItem, { profile_id: profileId, kind: "achievement", source_id: id, target_id: id });
   const removeDescription = (id: string) => post(deleteAchievement, { id });
-  const removeRecord = (kind: "role" | "project" | "education" | "skill", id: string) =>
+  const removeRecord = (kind: "role" | "project" | "education" | "skill" | "link", id: string) =>
     post(deleteProfileRecord, { profile_id: profileId, kind, id });
   const moveSkillTo = (id: string, groupId: string, beforeId = "") =>
     post(moveSkill, { profile_id: profileId, id, group_id: groupId, before_id: beforeId });
-  const moveRecord = (kind: "role" | "project" | "education", id: string, beforeId = "") =>
+  const moveRecord = (kind: "role" | "project" | "education" | "link", id: string, beforeId = "") =>
     post(moveProfileRecord, { profile_id: profileId, kind, id, before_id: beforeId });
+  const applyResume = async (draft: ProfileImportDraft) => {
+    const formData = new FormData();
+    formData.set("profile_id", profileId);
+    formData.set("draft", JSON.stringify(draft));
+    const result = await importResumeIntoProfile(formData);
+    if (result.ok) setSection("profile");
+    return result;
+  };
 
   const descriptionsFor = (predicate: (item: Achievement) => boolean) =>
     vault.achievements.filter(predicate).map((item, index) => {
@@ -169,15 +194,15 @@ export function ProfileModal({ vault, trigger }: { vault: Vault; trigger: ReactN
   const builtIn = SECTIONS.find(([id]) => id === section);
   const panelTitle = custom?.title ?? extras.sectionTitles[section] ?? builtIn?.[1] ?? "Untitled section";
   const savePanelTitle = (title: string) => custom ? renameSection(custom.id, title) : renameBuiltInSection(section, title);
-  const addLabel = section === "experience" ? "Add experience"
-    : section === "links" ? "Add link"
+  const addLabel = section === "profile" ? "Add link"
+    : section === "experience" ? "Add experience"
       : section === "projects" ? "Add project"
         : section === "education" ? "Add education"
           : section === "skills" ? "Add skill section"
             : null;
   const addFromHeader = () => {
-    if (section === "experience") addRecord("role");
-    else if (section === "links") addRecord("link");
+    if (section === "profile") addRecord("link");
+    else if (section === "experience") addRecord("role");
     else if (section === "projects") addRecord("project");
     else if (section === "education") addRecord("education");
     else if (section === "skills") addSkillGroup();
@@ -185,13 +210,12 @@ export function ProfileModal({ vault, trigger }: { vault: Vault; trigger: ReactN
 
   const body = custom ? null : (() => {
     switch (section as SectionId) {
+      case "import":
+        return <ProfileImportPanel description="Add missing details and new records from another resume. Existing profile values stay in place, and matching roles, projects, education, links, and skills are skipped." actionLabel="Add to profile" onApply={applyResume} />;
       case "profile":
         return (
-          <Records
-            items={[vault.profile]}
-            empty="No profile yet."
-            render={(profile) => (
-              <>
+          <>
+            <Records items={[vault.profile]} empty="No profile yet." render={(profile) => <>
                 <Field label="Name" value={profile.full_name} onSave={(value) => saveProfile("full_name", value)} />
                 <Field label="Headline" value={profile.headline} onSave={(value) => saveProfile("headline", value)} />
                 <Field label="Summary" value={profile.summary} multiline rows={5} onSave={(value) => saveProfile("summary", value)} />
@@ -199,22 +223,15 @@ export function ProfileModal({ vault, trigger }: { vault: Vault; trigger: ReactN
                 <Field label="Email" value={profile.email} onSave={(value) => saveProfile("email", value)} />
                 <Field label="Phone" value={profile.phone} onSave={(value) => saveProfile("phone", value)} />
                 <Field label="Website" value={profile.website} onSave={(value) => saveProfile("website", value)} />
-              </>
-            )}
-          />
-        );
-      case "links":
-        return (
-          <Records
-            items={vault.links}
-            empty="No links yet."
-            render={(link) => (
-              <>
-                <Field label="Label" value={link.label} onSave={(value) => saveLink(link.id, "label", value)} />
+            </>} />
+            <div className="mt-3 border-t border-n92 pt-3">
+              <h3 className="mb-2 px-1.5 text-[11px] font-medium text-content">Links</h3>
+              <Records items={vault.links} empty="No links yet." onMove={(id, beforeId) => moveRecord("link", id, beforeId)} showMoveHandle render={(link) => <>
+                <Field label="Label" value={link.label} onSave={(value) => saveLink(link.id, "label", value)} onRemove={() => removeRecord("link", link.id)} removeLabel={`Remove ${link.label || "link"}`} />
                 <Field label="URL" value={link.url} onSave={(value) => saveLink(link.id, "url", value)} />
-              </>
-            )}
-          />
+              </>} />
+            </div>
+          </>
         );
       case "experience":
         return (
@@ -244,6 +261,7 @@ export function ProfileModal({ vault, trigger }: { vault: Vault; trigger: ReactN
               <>
                 <RecordTitleField label="Name" value={project.name} onSave={(value) => saveText("project", project.id, "name", value)} onRemove={() => removeRecord("project", project.id)} collapsed={controls.collapsed} onToggleCollapse={controls.onToggleCollapse} />
                 {!controls.collapsed ? <><Field label="Your role" value={project.your_role} onSave={(value) => saveText("project", project.id, "your_role", value)} />
+                <Field label="URL" value={project.url} onSave={(value) => saveText("project", project.id, "url", value)} />
                 <Field label="Summary" value={project.summary} multiline rows={4} onSave={(value) => saveText("project", project.id, "summary", value)} />
                 <Field label="Dates" value={project.start_date ? dateRange(project.start_date, project.end_date) : ""} hint="Mar 2021 — Present" onSave={(value) => saveText("project", project.id, "dates", value)} />
                 {descriptionsFor((item) => item.project_id === project.id)}
@@ -277,7 +295,7 @@ export function ProfileModal({ vault, trigger }: { vault: Vault; trigger: ReactN
 
   return (
     <TooltipProvider>
-    <Dialog.Root>
+    <Dialog.Root open={open} onOpenChange={handleOpenChange}>
       <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" />
@@ -287,7 +305,7 @@ export function ProfileModal({ vault, trigger }: { vault: Vault; trigger: ReactN
           <header className="flex shrink-0 items-start justify-between border-b border-n92 px-5 py-4">
             <div>
               <Dialog.Title className="text-[18px] font-semibold">Profile</Dialog.Title>
-              <Dialog.Description className="mt-1 text-[11px] text-n35">Your master resume. Every targeted resume is composed from what you keep here, and edits save as you leave each field.</Dialog.Description>
+              <Dialog.Description className="mt-1 max-w-[680px] text-[11px] text-n35">Changes save to your master profile. Existing resumes keep their current content until you choose Update from profile in that resume’s toolbar; new resumes start with the latest information.</Dialog.Description>
             </div>
             <IconTooltip label="Close profile"><Dialog.Close aria-label="Close profile" className="grid size-8 place-items-center rounded-[7px] text-n35 hover:bg-n95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/45"><X className="size-4" /></Dialog.Close></IconTooltip>
           </header>
@@ -303,7 +321,7 @@ export function ProfileModal({ vault, trigger }: { vault: Vault; trigger: ReactN
                       <Icon className="size-3.5 text-n35" aria-hidden="true" />
                       <span>{title || label}</span>
                     </button>
-                    <IconTooltip label={isHidden ? `Show ${title}` : `Hide ${title}`}><button type="button" onClick={() => toggleSectionHidden(id)} aria-label={isHidden ? `Show ${title}` : `Hide ${title}`} className={cn(HOVER_CONTROL, "absolute right-1 top-1")}>{isHidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}</button></IconTooltip>
+                    {id !== "import" ? <IconTooltip label={isHidden ? `Show ${title}` : `Hide ${title}`}><button type="button" onClick={() => toggleSectionHidden(id)} aria-label={isHidden ? `Show ${title}` : `Hide ${title}`} className={cn(HOVER_CONTROL, "absolute right-1 top-1")}>{isHidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}</button></IconTooltip> : null}
                   </div>
                 );
               })}
@@ -331,14 +349,14 @@ export function ProfileModal({ vault, trigger }: { vault: Vault; trigger: ReactN
             <section key={section} className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-4 pt-0">
               <FieldVisibilityContext.Provider value={{ hiddenIds: extras.hiddenFields[section] ?? [], toggle: (id) => toggleFieldHidden(section, id) }}>
               <div className="sticky top-0 z-10 -mx-5 flex min-h-10 items-center gap-2 border-b border-n92 bg-white px-5 py-1">
-                <EditablePanelTitle title={panelTitle} placeholder="Untitled section" ariaLabel="Section title" onSave={savePanelTitle} />
+                {section === "import" ? <h3 className="px-1.5 text-[13px] font-semibold text-content">Import resume</h3> : <EditablePanelTitle title={panelTitle} placeholder="Untitled section" ariaLabel="Section title" onSave={savePanelTitle} />}
                 <div className="ml-auto flex shrink-0 items-center gap-1">
                   {addLabel ? <button type="button" onClick={addFromHeader} className={GHOST_ADD_BUTTON}><Plus className="size-3.5" />{addLabel}</button> : null}
                   {custom ? <IconTooltip label="Remove section"><button type="button" onClick={() => removeSection(custom.id)} aria-label="Remove section" className={cn(ICON_BUTTON, "mt-0")}><Trash2 className="size-3.5" /></button></IconTooltip> : null}
                 </div>
               </div>
               {body}
-              <ExtraFields
+              {section !== "import" ? <ExtraFields
                 fields={extras.fields[section] ?? []}
                 divided={!custom && section !== "profile"}
                 empty={custom ? "No fields yet." : undefined}
@@ -348,7 +366,7 @@ export function ProfileModal({ vault, trigger }: { vault: Vault; trigger: ReactN
                 onDuplicate={(id) => duplicateField(section, id)}
                 onHide={(id) => toggleFieldHidden(section, id)}
                 hiddenIds={extras.hiddenFields[section] ?? []}
-              />
+              /> : null}
               </FieldVisibilityContext.Provider>
             </section>
           </div>
@@ -486,13 +504,14 @@ function ExtraFields({ fields, divided, empty, onAdd, onEdit, onRemove, onDuplic
 
 /** Each record is a block of fields with a rule under it — one per record, not
  *  one per section, so a long list stays legible as separate people/jobs. */
-function Records<T extends { id: string }>({ items, empty, render, addLabel, onAdd, onMove }: {
+function Records<T extends { id: string }>({ items, empty, render, addLabel, onAdd, onMove, showMoveHandle = false }: {
   items: T[];
   empty: string;
   render: (item: T, controls: { collapsed: boolean; onToggleCollapse: () => void }) => ReactNode;
   addLabel?: string;
   onAdd?: () => void;
   onMove?: (id: string, beforeId?: string) => void;
+  showMoveHandle?: boolean;
 }) {
   const [collapsedIds, setCollapsedIds] = useState<string[]>([]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -503,6 +522,7 @@ function Records<T extends { id: string }>({ items, empty, render, addLabel, onA
       {items.map((item, index) => (
         <div key={item.id} draggable={Boolean(onMove)} onDragStart={(event) => { if (!onMove) return; event.dataTransfer.setData("application/x-folio-record", item.id); event.dataTransfer.effectAllowed = "move"; setDraggingId(item.id); }} onDragEnd={() => { setDraggingId(null); setDropId(null); }} onDragOver={(event) => { if (!onMove) return; event.preventDefault(); event.dataTransfer.dropEffect = "move"; if (draggingId !== item.id) setDropId(item.id); }} onDrop={(event) => { if (!onMove) return; event.preventDefault(); const dragged = event.dataTransfer.getData("application/x-folio-record"); if (dragged && dragged !== item.id) onMove(dragged, item.id); setDraggingId(null); setDropId(null); }} className={cn("group/record relative py-3", onMove && "cursor-grab active:cursor-grabbing", draggingId === item.id && "opacity-40", index < items.length - 1 && "border-b border-n92", index === 0 && "pt-0")}>
           {dropId === item.id ? <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] bg-brand" /> : null}
+          {showMoveHandle && onMove ? <IconTooltip label="Drag to reorder"><span aria-hidden="true" className="absolute right-[30px] top-1 grid size-6 cursor-grab place-items-center rounded-[6px] text-n35 opacity-0 transition-opacity group-hover/record:opacity-60 active:cursor-grabbing"><GripVertical className="size-3.5" /></span></IconTooltip> : null}
           {render(item, { collapsed: collapsedIds.includes(item.id), onToggleCollapse: () => setCollapsedIds((current) => current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id]) })}
         </div>
       ))}
@@ -532,13 +552,15 @@ function RecordTitleField({ label, value, onSave, onRemove, collapsed, onToggleC
   );
 }
 
-function Field({ label, value, onSave, multiline = false, rows = 3, hint }: {
+function Field({ label, value, onSave, multiline = false, rows = 3, hint, onRemove, removeLabel }: {
   label: string;
   value: string;
   onSave: (value: string) => void;
   multiline?: boolean;
   rows?: number;
   hint?: string;
+  onRemove?: () => void;
+  removeLabel?: string;
 }) {
   // Uncontrolled: the vault actions revalidate `/compose`, and a controlled
   // value fed from that round trip would fight whatever is being typed.
@@ -557,7 +579,7 @@ function Field({ label, value, onSave, multiline = false, rows = 3, hint }: {
         ) : (
           <TextBox defaultValue={value} aria-label={label} placeholder={hint} className={FIELD_WIDTH} onBlur={(event) => commit(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
         )}
-        <div className={ACTION_RAIL}>{visibility ? <IconTooltip label={`Hide ${label}`}><button type="button" onClick={() => visibility.toggle(label)} aria-label={`Hide ${label}`} className={HOVER_CONTROL}><Eye className="size-3.5" /></button></IconTooltip> : null}</div>
+        <div className={ACTION_RAIL}>{visibility ? <IconTooltip label={`Hide ${label}`}><button type="button" onClick={() => visibility.toggle(label)} aria-label={`Hide ${label}`} className={HOVER_CONTROL}><Eye className="size-3.5" /></button></IconTooltip> : null}{onRemove ? <IconTooltip label={removeLabel ?? `Remove ${label}`}><button type="button" onClick={onRemove} aria-label={removeLabel ?? `Remove ${label}`} className={HOVER_CONTROL}><Trash2 className="size-3.5" /></button></IconTooltip> : null}</div>
       </div>
     </div>
   );

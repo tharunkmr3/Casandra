@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { syncSnapshots } from "@/lib/publish";
-import type { ProfileExtras, ProfileField } from "@/lib/types";
+import { EMPTY_PROFILE_EXTRAS, type ProfileExtras, type ProfileField } from "@/lib/types";
+import type { ProfileImportDraft } from "@/lib/profile-import";
 
 const str = (v: FormDataEntryValue | null) => (v === null ? "" : String(v).trim());
 const numOrNull = (v: FormDataEntryValue | null) => {
@@ -31,6 +32,361 @@ async function ownedProfileId(
   return data?.id ?? null;
 }
 
+const isDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const cleanText = (value: unknown, max = 4000) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const cleanUrl = (value: unknown) => {
+  const text = cleanText(value, 1000);
+  if (!text) return "";
+  try {
+    const url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+    return ["http:", "https:"].includes(url.protocol) ? url.toString() : "";
+  } catch {
+    return "";
+  }
+};
+
+function importDraft(value: unknown): ProfileImportDraft | null {
+  if (!value || typeof value !== "object") return null;
+  const input = value as Partial<ProfileImportDraft>;
+  if (!input.profile || typeof input.profile !== "object") return null;
+  const profile = input.profile as ProfileImportDraft["profile"];
+  return {
+    profile: {
+      full_name: cleanText(profile.full_name, 160),
+      headline: cleanText(profile.headline, 240),
+      summary: cleanText(profile.summary, 5000),
+      location: cleanText(profile.location, 240),
+      email: cleanText(profile.email, 320),
+      phone: cleanText(profile.phone, 100),
+      website: cleanUrl(profile.website),
+    },
+    links: Array.isArray(input.links) ? input.links.slice(0, 30).map((link) => ({
+      label: cleanText(link?.label, 100) || "Website",
+      url: cleanUrl(link?.url),
+    })).filter((link) => link.url) : [],
+    roles: Array.isArray(input.roles) ? input.roles.slice(0, 40).map((role) => ({
+      id: cleanText(role?.id, 100),
+      company: cleanText(role?.company, 240),
+      title: cleanText(role?.title, 240),
+      location: cleanText(role?.location, 240),
+      start_date: isDate(role?.start_date) ? role.start_date : "",
+      end_date: role?.end_date === null ? null : isDate(role?.end_date) ? role.end_date : null,
+      summary: cleanText(role?.summary, 4000),
+      achievements: Array.isArray(role?.achievements) ? role.achievements.slice(0, 30).map((item) => cleanText(item, 2000)).filter(Boolean) : [],
+    })) : [],
+    projects: Array.isArray(input.projects) ? input.projects.slice(0, 40).map((project) => ({
+      id: cleanText(project?.id, 100),
+      name: cleanText(project?.name, 240),
+      your_role: cleanText(project?.your_role, 240),
+      url: cleanUrl(project?.url),
+      summary: cleanText(project?.summary, 4000),
+      start_date: isDate(project?.start_date) ? project.start_date : null,
+      end_date: isDate(project?.end_date) ? project.end_date : null,
+      achievements: Array.isArray(project?.achievements) ? project.achievements.slice(0, 30).map((item) => cleanText(item, 2000)).filter(Boolean) : [],
+    })) : [],
+    education: Array.isArray(input.education) ? input.education.slice(0, 30).map((entry) => ({
+      id: cleanText(entry?.id, 100),
+      school: cleanText(entry?.school, 240),
+      degree: cleanText(entry?.degree, 240),
+      field: cleanText(entry?.field, 240),
+      start_date: isDate(entry?.start_date) ? entry.start_date : null,
+      end_date: isDate(entry?.end_date) ? entry.end_date : null,
+    })) : [],
+    skills: Array.isArray(input.skills) ? input.skills.slice(0, 100).map((skill) => cleanText(skill, 120)).filter(Boolean) : [],
+  };
+}
+
+function linkKind(url: string) {
+  if (/linkedin\.com/i.test(url)) return "linkedin";
+  if (/github\.com/i.test(url)) return "github";
+  if (/dribbble\.com/i.test(url)) return "dribbble";
+  return "other";
+}
+
+/** Create one independent career profile only after its staged draft is valid. */
+export async function createProfile(formData: FormData) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { ok: false as const, error: "Sign in to create a profile." };
+
+  let raw: unknown;
+  try {
+    raw = JSON.parse(str(formData.get("draft")));
+  } catch {
+    return { ok: false as const, error: "The profile draft could not be read." };
+  }
+  const draft = importDraft(raw);
+  if (!draft) return { ok: false as const, error: "The profile draft is incomplete." };
+  if (!draft.profile.full_name) return { ok: false as const, error: "Add a name before creating this profile." };
+
+  const incompleteRole = draft.roles.find((role) =>
+    role.company || role.title || role.start_date || role.achievements.length
+      ? !role.company || !role.title || !role.start_date
+      : false,
+  );
+  if (incompleteRole) return { ok: false as const, error: "Each experience needs a company, title, and start date." };
+  const incompleteEducation = draft.education.find((entry) =>
+    entry.school || entry.degree || entry.field || entry.start_date || entry.end_date ? !entry.school : false,
+  );
+  if (incompleteEducation) return { ok: false as const, error: "Each education entry needs a school." };
+  const incompleteProject = draft.projects.find((project) =>
+    project.name || project.your_role || project.url || project.summary || project.achievements.length ? !project.name : false,
+  );
+  if (incompleteProject) return { ok: false as const, error: "Each project needs a name." };
+
+  const profileId = crypto.randomUUID();
+  const stem = draft.profile.full_name.toLowerCase().normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "").slice(0, 30) || "profile";
+  const handle = `${stem}-${profileId.slice(0, 6)}`.slice(0, 39);
+  const { error: profileError } = await supabase.from("profiles").insert({
+    id: profileId,
+    account_id: user.id,
+    handle,
+    full_name: draft.profile.full_name,
+    headline: draft.profile.headline,
+    summary: draft.profile.summary,
+    location: draft.profile.location,
+    email: draft.profile.email || user.email || "",
+    phone: draft.profile.phone,
+    website: draft.profile.website,
+    extras: EMPTY_PROFILE_EXTRAS,
+  });
+  if (profileError) return { ok: false as const, error: "This profile could not be created. Try again." };
+
+  const rollback = async (message: string) => {
+    await supabase.from("profiles").delete().eq("id", profileId).eq("account_id", user.id);
+    return { ok: false as const, error: message };
+  };
+
+  const links = draft.links.filter((link, index, all) =>
+    link.url && all.findIndex((candidate) => candidate.url.toLowerCase() === link.url.toLowerCase()) === index,
+  ).map((link, index) => ({ profile_id: profileId, kind: linkKind(link.url), label: link.label, url: link.url, sort_index: (index + 1) * 1000 }));
+  if (draft.profile.website && !links.some((link) => link.url === draft.profile.website)) {
+    links.unshift({ profile_id: profileId, kind: "other", label: "Website", url: draft.profile.website, sort_index: 0 });
+  }
+  if (links.length) {
+    const { error } = await supabase.from("links").insert(links);
+    if (error) return rollback("The profile links could not be saved.");
+  }
+
+  const roleRows = draft.roles.filter((role) => role.company && role.title && role.start_date).map((role, index) => ({
+    id: crypto.randomUUID(),
+    sourceId: role.id,
+    profile_id: profileId,
+    company: role.company,
+    title: role.title,
+    location: role.location,
+    start_date: role.start_date,
+    end_date: role.end_date,
+    summary: role.summary,
+    sort_index: (index + 1) * 1000,
+  }));
+  if (roleRows.length) {
+    const { error } = await supabase.from("roles").insert(roleRows.map((row) => ({
+      id: row.id,
+      profile_id: row.profile_id,
+      company: row.company,
+      title: row.title,
+      location: row.location,
+      start_date: row.start_date,
+      end_date: row.end_date,
+      summary: row.summary,
+      sort_index: row.sort_index,
+    })));
+    if (error) return rollback("The profile experience could not be saved.");
+    const achievements = roleRows.flatMap((row, roleIndex) => {
+      const source = draft.roles.find((role) => role.id === row.sourceId);
+      return (source?.achievements ?? []).map((headline, index) => ({
+        profile_id: profileId,
+        role_id: row.id,
+        headline,
+        ownership: "contributed",
+        occurred_on: row.end_date ?? row.start_date,
+        sort_index: (roleIndex + 1) * 1000 + index,
+      }));
+    });
+    if (achievements.length) {
+      const { error } = await supabase.from("achievements").insert(achievements);
+      if (error) return rollback("The profile achievements could not be saved.");
+    }
+  }
+
+  const projectRows = draft.projects.filter((project) => project.name).map((project, index) => ({
+    id: crypto.randomUUID(),
+    sourceId: project.id,
+    profile_id: profileId,
+    name: project.name,
+    your_role: project.your_role,
+    url: project.url,
+    summary: project.summary,
+    start_date: project.start_date,
+    end_date: project.end_date,
+    sort_index: (index + 1) * 1000,
+  }));
+  if (projectRows.length) {
+    const { error } = await supabase.from("projects").insert(projectRows.map((row) => ({
+      id: row.id,
+      profile_id: row.profile_id,
+      name: row.name,
+      your_role: row.your_role,
+      url: row.url,
+      summary: row.summary,
+      start_date: row.start_date,
+      end_date: row.end_date,
+      sort_index: row.sort_index,
+    })));
+    if (error) return rollback("The profile projects could not be saved.");
+    const projectAchievements = projectRows.flatMap((row, projectIndex) => {
+      const source = draft.projects.find((project) => project.id === row.sourceId);
+      return (source?.achievements ?? []).map((headline, index) => ({
+        profile_id: profileId,
+        project_id: row.id,
+        headline,
+        ownership: "contributed",
+        occurred_on: row.end_date ?? row.start_date,
+        sort_index: (projectIndex + 1) * 1000 + index,
+      }));
+    });
+    if (projectAchievements.length) {
+      const { error } = await supabase.from("achievements").insert(projectAchievements);
+      if (error) return rollback("The project achievements could not be saved.");
+    }
+  }
+
+  const education = draft.education.filter((entry) => entry.school).map((entry, index) => ({
+    profile_id: profileId,
+    school: entry.school,
+    degree: entry.degree,
+    field: entry.field,
+    start_date: entry.start_date,
+    end_date: entry.end_date,
+    sort_index: (index + 1) * 1000,
+  }));
+  if (education.length) {
+    const { error } = await supabase.from("education").insert(education);
+    if (error) return rollback("The education details could not be saved.");
+  }
+
+  const seenSkills = new Set<string>();
+  const skills = draft.skills.filter((name) => {
+    const key = name.toLowerCase();
+    if (!name || seenSkills.has(key)) return false;
+    seenSkills.add(key);
+    return true;
+  }).map((name, index) => ({ profile_id: profileId, name, category: "tool", sort_index: (index + 1) * 1000 }));
+  if (skills.length) {
+    const { error } = await supabase.from("skills").insert(skills);
+    if (error) return rollback("The profile skills could not be saved.");
+  }
+
+  const { error: preferenceError } = await supabase.from("account_preferences").upsert({
+    account_id: user.id,
+    active_profile_id: profileId,
+  });
+  if (preferenceError) return rollback("The new profile could not be activated.");
+
+  revalidatePath("/compose", "layout");
+  revalidatePath("/account");
+  return { ok: true as const, profileId };
+}
+
+/** Add resume-derived records to an existing master profile without replacing good data. */
+export async function importResumeIntoProfile(formData: FormData) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { ok: false as const, error: "Sign in to import a resume." };
+  const profileId = await ownedProfileId(supabase, user.id, str(formData.get("profile_id")));
+  if (!profileId) return { ok: false as const, error: "The profile could not be found." };
+
+  let raw: unknown;
+  try {
+    raw = JSON.parse(str(formData.get("draft")));
+  } catch {
+    return { ok: false as const, error: "The imported details could not be read." };
+  }
+  const draft = importDraft(raw);
+  if (!draft) return { ok: false as const, error: "The imported details are incomplete." };
+
+  const [{ data: profile }, { data: links }, { data: roles }, { data: projects }, { data: education }, { data: skills }] = await Promise.all([
+    supabase.from("profiles").select("full_name, headline, summary, location, email, phone, website").eq("id", profileId).single(),
+    supabase.from("links").select("url").eq("profile_id", profileId),
+    supabase.from("roles").select("company, title, start_date").eq("profile_id", profileId),
+    supabase.from("projects").select("name, start_date").eq("profile_id", profileId),
+    supabase.from("education").select("school, degree").eq("profile_id", profileId),
+    supabase.from("skills").select("name").eq("profile_id", profileId),
+  ]);
+  if (!profile) return { ok: false as const, error: "The profile could not be loaded." };
+
+  const profilePatch = Object.fromEntries(Object.entries(draft.profile).filter(([field, value]) =>
+    Boolean(value) && !profile[field as keyof typeof profile],
+  ));
+  if (Object.keys(profilePatch).length) {
+    const { error } = await supabase.from("profiles").update(profilePatch).eq("id", profileId);
+    if (error) return { ok: false as const, error: "The contact details could not be imported." };
+  }
+
+  const existingLinks = new Set((links ?? []).map((item) => item.url.toLowerCase()));
+  const newLinks = draft.links.filter((link) => link.url && !existingLinks.has(link.url.toLowerCase())).map((link, index) => ({
+    profile_id: profileId, kind: linkKind(link.url), label: link.label, url: link.url, sort_index: ((links?.length ?? 0) + index + 1) * 1000,
+  }));
+  if (newLinks.length) {
+    const { error } = await supabase.from("links").insert(newLinks);
+    if (error) return { ok: false as const, error: "Some profile links could not be imported." };
+  }
+
+  const roleKeys = new Set((roles ?? []).map((role) => `${role.company}|${role.title}|${role.start_date}`.toLowerCase()));
+  const newRoles = draft.roles.filter((role) => role.company && role.title && role.start_date && !roleKeys.has(`${role.company}|${role.title}|${role.start_date}`.toLowerCase())).map((role, index) => ({
+    ...role,
+    id: crypto.randomUUID(),
+    profile_id: profileId,
+    sort_index: ((roles?.length ?? 0) + index + 1) * 1000,
+  }));
+  if (newRoles.length) {
+    const { error } = await supabase.from("roles").insert(newRoles.map((role) => ({ id: role.id, profile_id: profileId, company: role.company, title: role.title, location: role.location, start_date: role.start_date, end_date: role.end_date, summary: role.summary, sort_index: role.sort_index })));
+    if (error) return { ok: false as const, error: "Some experience could not be imported." };
+    const achievements = newRoles.flatMap((role, roleIndex) => role.achievements.map((headline, index) => ({ profile_id: profileId, role_id: role.id, headline, ownership: "contributed", occurred_on: role.end_date ?? role.start_date, sort_index: (roleIndex + 1) * 1000 + index })));
+    if (achievements.length) await supabase.from("achievements").insert(achievements);
+  }
+
+  const projectKeys = new Set((projects ?? []).map((project) => `${project.name}|${project.start_date ?? ""}`.toLowerCase()));
+  const newProjects = draft.projects.filter((project) => project.name && !projectKeys.has(`${project.name}|${project.start_date ?? ""}`.toLowerCase())).map((project, index) => ({
+    ...project,
+    id: crypto.randomUUID(),
+    profile_id: profileId,
+    sort_index: ((projects?.length ?? 0) + index + 1) * 1000,
+  }));
+  if (newProjects.length) {
+    const { error } = await supabase.from("projects").insert(newProjects.map((project) => ({ id: project.id, profile_id: profileId, name: project.name, your_role: project.your_role, url: project.url, summary: project.summary, start_date: project.start_date, end_date: project.end_date, sort_index: project.sort_index })));
+    if (error) return { ok: false as const, error: "Some projects could not be imported." };
+    const achievements = newProjects.flatMap((project, projectIndex) => project.achievements.map((headline, index) => ({ profile_id: profileId, project_id: project.id, headline, ownership: "contributed", occurred_on: project.end_date ?? project.start_date, sort_index: (projectIndex + 1) * 1000 + index })));
+    if (achievements.length) await supabase.from("achievements").insert(achievements);
+  }
+
+  const educationKeys = new Set((education ?? []).map((entry) => `${entry.school}|${entry.degree}`.toLowerCase()));
+  const newEducation = draft.education.filter((entry) => entry.school && !educationKeys.has(`${entry.school}|${entry.degree}`.toLowerCase())).map((entry, index) => ({ profile_id: profileId, school: entry.school, degree: entry.degree, field: entry.field, start_date: entry.start_date, end_date: entry.end_date, sort_index: ((education?.length ?? 0) + index + 1) * 1000 }));
+  if (newEducation.length) {
+    const { error } = await supabase.from("education").insert(newEducation);
+    if (error) return { ok: false as const, error: "Some education details could not be imported." };
+  }
+
+  const skillNames = new Set((skills ?? []).map((skill) => skill.name.toLowerCase()));
+  const newSkills = draft.skills.filter((name) => {
+    const key = name.toLowerCase();
+    if (!name || skillNames.has(key)) return false;
+    skillNames.add(key);
+    return true;
+  }).map((name, index) => ({ profile_id: profileId, name, category: "tool", sort_index: ((skills?.length ?? 0) + index + 1) * 1000 }));
+  if (newSkills.length) {
+    const { error } = await supabase.from("skills").insert(newSkills);
+    if (error) return { ok: false as const, error: "Some skills could not be imported." };
+  }
+
+  revalidatePath("/vault");
+  revalidatePath("/compose", "layout");
+  return { ok: true as const };
+}
+
 export async function updateStructuredText(formData: FormData) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -44,7 +400,7 @@ export async function updateStructuredText(formData: FormData) {
 
   const tables: Record<string, { table: string; fields: string[] }> = {
     role: { table: "roles", fields: ["company", "title", "location", "dates"] },
-    project: { table: "projects", fields: ["name", "your_role", "summary", "dates"] },
+    project: { table: "projects", fields: ["name", "your_role", "url", "summary", "dates"] },
     education: { table: "education", fields: ["school", "degree", "field", "dates"] },
     achievement: { table: "achievements", fields: ["headline"] },
     skill: { table: "skills", fields: ["name"] },
@@ -220,7 +576,7 @@ export async function deleteProfileRecord(formData: FormData) {
   const profileId = await ownedProfileId(supabase, user.id, str(formData.get("profile_id")));
   if (!profileId) return;
   const kind = str(formData.get("kind"));
-  const tables: Record<string, string> = { role: "roles", project: "projects", education: "education", skill: "skills" };
+  const tables: Record<string, string> = { role: "roles", project: "projects", education: "education", skill: "skills", link: "links" };
   const table = tables[kind];
   if (!table) return;
   await supabase.from(table).delete().eq("id", str(formData.get("id"))).eq("profile_id", profileId);
@@ -257,7 +613,7 @@ export async function moveProfileRecord(formData: FormData) {
   const profileId = await ownedProfileId(supabase, user.id, str(formData.get("profile_id")));
   if (!profileId) return;
   const kind = str(formData.get("kind"));
-  const table = ({ role: "roles", project: "projects", education: "education" } as Record<string, string>)[kind];
+  const table = ({ role: "roles", project: "projects", education: "education", link: "links" } as Record<string, string>)[kind];
   const id = str(formData.get("id"));
   const beforeId = str(formData.get("before_id"));
   if (!table || !id) return;

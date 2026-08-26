@@ -128,7 +128,7 @@ export function RangeSlider({
         className,
       )}
     >
-      <motion.span aria-hidden className="absolute inset-y-0 left-0 bg-[#dce8ff]" style={{ width: fillWidth }} />
+      <motion.span aria-hidden className="absolute inset-y-0 left-0 bg-[var(--slider-fill)]" style={{ width: fillWidth }} />
       {tickCount > 1 ? (
         <span aria-hidden className="absolute inset-x-2 top-1/2 -translate-y-1/2">
           {Array.from({ length: tickCount }, (_, index) => (
@@ -138,7 +138,7 @@ export function RangeSlider({
       ) : null}
       <motion.span
         aria-hidden
-        className="absolute top-1/2 h-[21px] w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#3b82f6]"
+        className="absolute top-1/2 h-[21px] w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--slider-thumb)]"
         style={{ left: thumbLeft, transformOrigin: "center" }}
         animate={{ scaleY: active ? 1.12 : 1 }}
         transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 30 }}

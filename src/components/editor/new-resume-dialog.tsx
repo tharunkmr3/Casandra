@@ -15,41 +15,40 @@ import { TemplatePagePreview } from "./template-page-preview";
  * rather than in a wizard. The left column is the only scrolling region: the
  * target fields and the footer stay put however many templates there are.
  *
- * Both this dialog and the first-run form share `TemplateChoice`, so there is
- * one picker and one set of posted field names.
+ * `TemplateChoice` stays exported for focused previews and tests, while every
+ * in-product creation path uses this dialog.
  */
 
 const FIELD =
   "mt-1 w-full rounded-[7px] border border-n92 px-2.5 text-[12px] font-normal outline-none focus:border-brand focus:ring-2 focus:ring-brand/15";
 const LABEL = "block text-[11px] font-medium text-content";
 
-const PAGE_CAPTIONS = [
-  ["cover", "Cover"],
-  ["one", "Page 1"],
-  ["two", "Page 2"],
-] as const;
-
 export function TemplateChoice({
   name = "template",
   defaultValue = DEFAULT_TEMPLATES.doc,
   className,
-  captions = true,
   onChoose,
+  display = "list",
+  selectedFirst = false,
 }: {
   name?: string;
   defaultValue?: string;
   className?: string;
-  captions?: boolean;
   /**
    * Called when a template is chosen by click or by Enter/Space. Arrow keys
    * move the highlight without committing, so a picker inside a dialog can
    * close on choice without closing on merely arrowing past something.
    */
   onChoose?: (id: string) => void;
+  /** The compact gallery is used when switching an existing document. */
+  display?: "list" | "gallery";
+  /** Reopening a picker should surface the document's current layout first. */
+  selectedFirst?: boolean;
 }) {
-  const [selected, setSelected] = useState(
-    DOC_TEMPLATES.some((t) => t.id === defaultValue) ? defaultValue : DOC_TEMPLATES[0].id,
-  );
+  const initiallySelected = DOC_TEMPLATES.some((t) => t.id === defaultValue)
+    ? defaultValue
+    : DOC_TEMPLATES[0].id;
+  const [selected, setSelected] = useState(initiallySelected);
   const rows = useRef<(HTMLDivElement | null)[]>([]);
 
   const choose = (id: string) => {
@@ -57,16 +56,20 @@ export function TemplateChoice({
     onChoose?.(id);
   };
 
+  const visibleTemplates = selectedFirst
+    ? [...DOC_TEMPLATES].sort((a, b) => Number(b.id === initiallySelected) - Number(a.id === initiallySelected))
+    : DOC_TEMPLATES;
+  const isGallery = display === "gallery";
   const move = (from: number, delta: number) => {
-    const next = (from + delta + DOC_TEMPLATES.length) % DOC_TEMPLATES.length;
-    setSelected(DOC_TEMPLATES[next].id);
+    const next = (from + delta + visibleTemplates.length) % visibleTemplates.length;
+    setSelected(visibleTemplates[next].id);
     rows.current[next]?.focus();
   };
 
   return (
     <div className={className}>
-      <div role="radiogroup" aria-label="Template" className="flex flex-col gap-2">
-        {DOC_TEMPLATES.map((template, index) => {
+      <div role="radiogroup" aria-label="Template" className={isGallery ? "grid grid-cols-3 gap-3" : "flex flex-col gap-2"}>
+        {visibleTemplates.map((template, index) => {
           const active = template.id === selected;
           return (
             <div
@@ -90,7 +93,7 @@ export function TemplateChoice({
                   move(0, 0);
                 } else if (event.key === "End") {
                   event.preventDefault();
-                  move(DOC_TEMPLATES.length - 1, 0);
+                  move(visibleTemplates.length - 1, 0);
                 } else if (event.key === " " || event.key === "Enter") {
                   event.preventDefault();
                   choose(template.id);
@@ -104,28 +107,25 @@ export function TemplateChoice({
                 "focus-visible:ring-2 focus-visible:ring-brand/45",
               )}
             >
-              <div className="flex items-start gap-1.5">
-                {PAGE_CAPTIONS.map(([page, caption]) => (
-                  <span key={page} className="block min-w-0 flex-1">
-                    <span className="block overflow-hidden rounded-[3px] border border-n92 bg-white shadow-[0_1px_2px_rgb(13_17_27/0.08)]">
-                      <span className="block aspect-[210/297]">
-                        <TemplatePagePreview template={template} page={page} />
-                      </span>
-                    </span>
-                    {captions ? (
-                      <span className="mt-1 block text-center text-[8.5px] uppercase tracking-[0.08em] text-n35">
-                        {caption}
-                      </span>
-                    ) : null}
+              <div className={isGallery ? "flex h-full flex-col" : "flex items-start gap-3"}>
+                <span className={cn(
+                  "block shrink-0 overflow-hidden rounded-[3px] border border-n92 bg-white shadow-[0_1px_2px_rgb(13_17_27/0.08)]",
+                  isGallery ? "w-full" : "w-[154px]",
+                )}>
+                  <span className="block aspect-[210/297]">
+                    <TemplatePagePreview template={template} />
                   </span>
-                ))}
+                </span>
+                <div className={cn("min-w-0 flex-1", isGallery ? "pt-2" : "pt-0.5")}>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-[11.5px] font-medium text-content">{template.name}</span>
+                    <span className="text-[10px] text-n35">{template.category}</span>
+                    {active ? <Check className="ml-auto size-3.5 shrink-0 text-brand" aria-hidden="true" /> : null}
+                  </div>
+                  <p className="mt-1 text-[10.5px] leading-snug text-n35">{template.description}</p>
+                  {!isGallery ? <span className="mt-3 block text-[8.5px] uppercase tracking-[0.08em] text-n35">Actual template preview</span> : null}
+                </div>
               </div>
-              <div className="mt-1.5 flex items-baseline gap-1.5">
-                <span className="text-[11.5px] font-medium text-content">{template.name}</span>
-                <span className="text-[10px] text-n35">{template.category}</span>
-                {active ? <Check className="ml-auto size-3.5 shrink-0 text-brand" aria-hidden="true" /> : null}
-              </div>
-              <p className="mt-0.5 text-[10.5px] leading-snug text-n35">{template.description}</p>
             </div>
           );
         })}
@@ -135,8 +135,8 @@ export function TemplateChoice({
   );
 }
 
-export function NewResumeDialog({ profileId, trigger }: { profileId: string; trigger?: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function NewResumeDialog({ profileId, trigger, defaultOpen = false }: { profileId: string; trigger?: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
   const [description, setDescription] = useState("");

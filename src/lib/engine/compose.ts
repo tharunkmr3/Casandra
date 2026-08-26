@@ -1,4 +1,4 @@
-import { BEHAVIORS } from "./behaviors";
+import { BEHAVIORS, migrateSectionOrder } from "./behaviors";
 import { dateRange, formatMetric } from "@/lib/utils";
 import { DEFAULT_PAGE_PRESENTATION } from "@/lib/templates";
 import type {
@@ -346,11 +346,15 @@ export type ComposeOptions = {
   /** Editor overrides for section order and visibility. */
   sections?: {
     order?: SectionKey[];
+    orderVersion?: number;
     hidden?: SectionKey[];
     roleOrder?: string[];
     projectOrder?: string[];
     bulletOrder?: string[];
+    educationOrder?: string[];
     customBlocks?: CanvasCustomBlock[];
+    hiddenContentItems?: string[];
+    sectionTitles?: Partial<Record<SectionKey, string>>;
   };
   style?: DocStyle;
   templates?: { doc: string; sections: Record<string, string> };
@@ -395,7 +399,10 @@ export function compose(vault: Vault, opts: ComposeOptions): ComposedResume {
   const target = parseTarget(opts.company ?? "", opts.role ?? "", opts.jd ?? "");
   const sel = opts.selections ?? {};
   const budget = opts.behavior === "executive" ? 165 : 195;
-  const order = resolveOrder(spec.layout.order, opts.sections);
+  const order = resolveOrder(spec.layout.order, {
+    ...opts.sections,
+    order: migrateSectionOrder(opts.behavior, opts.sections),
+  });
   const shows = (k: SectionKey) => order.includes(k);
 
   const scored = vault.achievements.map((a) => scoreAchievement(a, opts.behavior, target));
@@ -527,7 +534,7 @@ export function compose(vault: Vault, opts: ComposeOptions): ComposedResume {
   /* --- skills ------------------------------------------------------------- */
   const skills =
     spec.layout.showSkills && shows("skills")
-      ? groupedSkills(vault.skills, vault.profile.extras?.skillGroups ?? [], spec.skillGroups)
+      ? groupedSkills([...vault.skills].sort((a, b) => (a.sort_index ?? 0) - (b.sort_index ?? 0)), vault.profile.extras?.skillGroups ?? [], spec.skillGroups)
       : [];
 
   /* --- page budget -------------------------------------------------------- */
@@ -560,6 +567,9 @@ export function compose(vault: Vault, opts: ComposeOptions): ComposedResume {
     .replace(/^www\./, "")
     .replace(/\/$/, "");
   const profileWebsite = canonicalWebsite(vault.profile.website);
+  const hiddenContentItems = new Set(opts.sections?.hiddenContentItems ?? []);
+  const hiddenRecord = (kind: string, id: string) => hiddenContentItems.has(`${kind}:${id}`);
+  const hiddenDescription = (id: string) => hiddenContentItems.has(`achievement:${id}:headline`);
 
   return {
     behavior: opts.behavior,
@@ -573,21 +583,36 @@ export function compose(vault: Vault, opts: ComposeOptions): ComposedResume {
       website: vault.profile.website,
       links: [...vault.links]
         .filter((link) => !profileWebsite || canonicalWebsite(link.url) !== profileWebsite)
+        .filter((link) => !hiddenContentItems.has(`link:${link.id}`))
         .sort((a, b) => a.sort_index - b.sort_index)
         .map((l) => ({ id: l.id, label: l.label || l.url, url: l.url, kind: l.kind })),
     },
     summary:
       spec.layout.showSummary && shows("summary") ? vault.profile.summary : "",
     order,
-    customBlocks: opts.sections?.customBlocks ?? [],
+    sectionTitles: opts.sections?.sectionTitles,
+    customBlocks: (opts.sections?.customBlocks ?? []).filter((block) => !hiddenRecord("custom", block.id)),
     style: opts.style ?? DEFAULT_STYLE,
     templates: opts.templates ?? { doc: "minimal", sections: {} },
     blocks: opts.blocks ?? {},
-    roles,
-    projects,
-    skills,
+    roles: roles
+      .filter((role) => !hiddenRecord("role", role.id))
+      .map((role) => ({ ...role, bullets: role.bullets.filter((bullet) => !hiddenDescription(bullet.id)) })),
+    projects: projects
+      .filter((project) => !hiddenRecord("project", project.id))
+      .map((project) => ({ ...project, bullets: project.bullets.filter((bullet) => !hiddenDescription(bullet.id)) })),
+    skills: skills
+      .map((group) => ({ ...group, items: group.items.filter((item) => !hiddenContentItems.has(`skill:${item}`)) }))
+      .filter((group) => group.items.length > 0),
     education: [...vault.education]
-      .sort((a, b) => a.sort_index - b.sort_index)
+      .filter((entry) => !hiddenRecord("education", entry.id))
+      .sort((a, b) => {
+        const order = opts.sections?.educationOrder ?? [];
+        const ai = order.indexOf(a.id);
+        const bi = order.indexOf(b.id);
+        if (ai !== -1 || bi !== -1) return ai === -1 ? 1 : bi === -1 ? -1 : ai - bi;
+        return a.sort_index - b.sort_index;
+      })
       .map((e) => ({
         id: e.id,
         school: e.school,

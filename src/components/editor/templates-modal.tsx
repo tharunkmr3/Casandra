@@ -38,7 +38,7 @@ export function TemplatesModal({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[min(760px,calc(100dvh-32px))] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[16px] border border-n92 bg-white shadow-2xl focus:outline-none">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[min(800px,calc(100dvh-32px))] w-[min(1180px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[16px] border border-n92 bg-white shadow-2xl focus:outline-none">
           <header className="flex items-start justify-between border-b border-n92 px-5 py-4">
             <div>
               <Dialog.Title className="text-[18px] font-semibold">Template</Dialog.Title>
@@ -58,7 +58,7 @@ export function TemplatesModal({
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
             {/* Arrow keys only move the highlight; `onChoose` fires on click or
                 Enter, so arrowing past a template cannot close the dialog. */}
-            <TemplateChoice defaultValue={active.id} onChoose={apply} />
+            <TemplateChoice defaultValue={active.id} onChoose={apply} display="gallery" selectedFirst />
           </div>
         </Dialog.Content>
       </Dialog.Portal>
